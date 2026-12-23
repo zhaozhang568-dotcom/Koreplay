@@ -290,7 +290,7 @@ public class ApiConfig {
     }
 
     public void loadLiveConfig(boolean useCache, LoadConfigCallback callback) {
-        String apiUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        String apiUrl = HistoryHelper.getLiveApiUrl();
         if (apiUrl.isEmpty()) {
             apiUrl = HistoryHelper.getApiUrl();
         }
@@ -358,17 +358,17 @@ public class ApiConfig {
     }
 
     public boolean shouldReloadLiveConfig() {
-        String apiUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        String apiUrl = HistoryHelper.getLiveApiUrl();
         if (apiUrl.isEmpty()) apiUrl = HistoryHelper.getApiUrl();
         return liveChannelGroupList == null || liveChannelGroupList.isEmpty() || !apiUrl.equals(loadedLiveConfigUrl);
     }
 
     public static String getLiveGroupIndexKey() {
-        String liveApiUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        String liveApiUrl = HistoryHelper.getLiveApiUrl();
         if (liveApiUrl == null || liveApiUrl.length() == 0) {
             return HawkConfig.LIVE_GROUP_INDEX;
         }
-        return HawkConfig.LIVE_GROUP_INDEX + "_" + liveApiUrl;
+        return HawkConfig.LIVE_GROUP_INDEX + "_" + MD5.string2MD5(liveApiUrl);
     }
 
     public static int getLiveGroupIndex() {
@@ -686,9 +686,9 @@ public class ApiConfig {
         Hawk.put(HawkConfig.API_LINE_SOURCE, com.github.tvbox.osc.util.ApiLinkCrypto.encryptForStorage(apiUrl));
         HistoryHelper.putApiUrl(firstApi);
         HistoryHelper.setApiHistory(apiUrl);
-        String liveApiUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        String liveApiUrl = HistoryHelper.getLiveApiUrl();
         if (TextUtils.isEmpty(liveApiUrl) || liveApiUrl.equals(apiUrl)) {
-            Hawk.put(HawkConfig.LIVE_API_URL, firstApi);
+            HistoryHelper.putLiveApiUrl(firstApi);
             HistoryHelper.setLiveApiHistory(firstApi);
         }
         return true;
@@ -864,7 +864,7 @@ public class ApiConfig {
         }
 
         // 直播源
-        String live_api_url=Hawk.get(HawkConfig.LIVE_API_URL,"");
+        String live_api_url=HistoryHelper.getLiveApiUrl();
         if(live_api_url.isEmpty() || apiUrl.equals(live_api_url)){
             LOG.i("echo-load-config_live");
             initLiveSettings();
@@ -1266,7 +1266,7 @@ public class ApiConfig {
     public void refreshLiveApiHistoryItems() {
         if (liveSettingGroupList.size() < 7) return;
         ArrayList<LiveSettingItem> liveSettingItemList = new ArrayList<>();
-        ArrayList<String> history = Hawk.get(HawkConfig.LIVE_API_HISTORY, new ArrayList<String>());
+        ArrayList<String> history = HistoryHelper.getLiveApiHistory();
         for (int i = 0; i < history.size(); i++) {
             LiveSettingItem liveSettingItem = new LiveSettingItem();
             liveSettingItem.setItemIndex(i);

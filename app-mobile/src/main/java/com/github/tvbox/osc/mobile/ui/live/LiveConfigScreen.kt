@@ -162,7 +162,7 @@ fun LiveConfigScreen(onBack: () -> Unit, onSaved: () -> Unit) {
                         },
                         onCopy = {
                             (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
-                                ?.setPrimaryClip(ClipData.newPlainText("live", entry.url))
+                                ?.setPrimaryClip(ClipData.newPlainText("live", com.github.tvbox.osc.util.ApiLinkCrypto.maskForDisplay(entry.url)))
                             Toast.makeText(context, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
                         },
                         onDelete = { deleting = entry },
@@ -356,7 +356,8 @@ private fun ConfigCard(
     }
 }
 
-private fun displayUrl(url: String): String = com.github.tvbox.osc.mobile.ui.local.LocalConfig.display(url)
+private fun displayUrl(url: String): String =
+    com.github.tvbox.osc.util.ApiLinkCrypto.maskForDisplay(com.github.tvbox.osc.mobile.ui.local.LocalConfig.display(url))
 
 // ---------------------------------------------------------------- 编辑
 
@@ -369,7 +370,7 @@ private fun LiveConfigEditor(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(original?.name.orEmpty()) }
-    var url by remember { mutableStateOf(original?.url.orEmpty()) }
+    var url by remember { mutableStateOf(com.github.tvbox.osc.util.ApiLinkCrypto.maskForDisplay(original?.url.orEmpty())) }
     var ua by remember { mutableStateOf(original?.ua.orEmpty()) }
     var epg by remember { mutableStateOf(original?.epg.orEmpty()) }
     var logo by remember { mutableStateOf(original?.logo.orEmpty()) }
@@ -384,7 +385,7 @@ private fun LiveConfigEditor(
     }
 
     fun submit() {
-        val cleanUrl = url.trim()
+        val cleanUrl = if (url.trim() == com.github.tvbox.osc.util.ApiLinkCrypto.MASK) original?.url.orEmpty() else url.trim()
         if (cleanUrl.isEmpty()) {
             urlError = "填写直播源链接，或者选择一个本地文件"
             return

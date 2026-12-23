@@ -40,15 +40,35 @@ public class HistoryHelper {
         Hawk.put(HawkConfig.SEARCH_HISTORY, new ArrayList<String>());
     }
 
+    /** 直播链接落盘加密（全部直播源），读取解密；旧明文/误存密文均可读。 */
+    public static String getLiveApiUrl() {
+        return ApiLinkCrypto.decryptSecret(Hawk.get(HawkConfig.LIVE_API_URL, ""));
+    }
+
+    public static void putLiveApiUrl(String url) {
+        Hawk.put(HawkConfig.LIVE_API_URL, ApiLinkCrypto.encryptSecret(url == null ? "" : url));
+    }
+
     public static void setLiveApiHistory(String value){
+        if (value == null || value.isEmpty()) return;
+        String plain = ApiLinkCrypto.decryptSecret(value);
         ArrayList<String> history = Hawk.get(HawkConfig.LIVE_API_HISTORY, new ArrayList<String>());
-        if (!history.contains(value)) {
-            history.add(0, value);
-        }
+        history.removeIf(h -> ApiLinkCrypto.decryptSecret(h).equals(plain));
+        history.add(0, ApiLinkCrypto.encryptSecret(plain));
         if (history.size() > 30) {
             history.remove(30);
         }
         Hawk.put(HawkConfig.LIVE_API_HISTORY, history);
+    }
+
+    public static ArrayList<String> getLiveApiHistory() {
+        ArrayList<String> raw = Hawk.get(HawkConfig.LIVE_API_HISTORY, new ArrayList<String>());
+        ArrayList<String> out = new ArrayList<>();
+        for (String h : raw) {
+            String plain = ApiLinkCrypto.decryptSecret(h);
+            if (!plain.isEmpty() && !out.contains(plain)) out.add(plain);
+        }
+        return out;
     }
 
     /** 当前接口链接：敏感链接落盘加密，读取解密（旧明文兼容）。 */

@@ -2,6 +2,7 @@ package com.github.tvbox.osc.mobile.data.live
 
 import com.github.tvbox.osc.api.ApiConfig
 import com.github.tvbox.osc.util.HawkConfig
+import com.github.tvbox.osc.util.ApiLinkCrypto
 import com.github.tvbox.osc.util.HistoryHelper
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -66,7 +67,7 @@ object LiveConfigStore {
         _configs.value = _configs.value.filterNot { it.id == id }
         if (_currentId.value == id) {
             _currentId.value = _configs.value.firstOrNull()?.id
-            Hawk.put(KEY_CURRENT, _currentId.value.orEmpty())
+            Hawk.put(KEY_CURRENT, ApiLinkCrypto.encryptSecret(_currentId.value.orEmpty()))
             syncTvKeys()
             bump()
         }
@@ -77,7 +78,7 @@ object LiveConfigStore {
         if (_configs.value.none { it.id == id }) return
         if (_currentId.value == id) return
         _currentId.value = id
-        Hawk.put(KEY_CURRENT, id)
+        Hawk.put(KEY_CURRENT, ApiLinkCrypto.encryptSecret(id))
         syncTvKeys()
         bump()
     }
@@ -87,7 +88,7 @@ object LiveConfigStore {
      * 换了接口就把上一条自动登记的撤掉。
      */
     fun syncFromApiConfig() {
-        val url = Hawk.get(HawkConfig.API_URL, "").orEmpty().trim()
+        val url = HistoryHelper.getApiUrl().trim()
         if (url.isEmpty()) return
         val variants = apiLivesVariants()
         pruneApiEntries(url)
@@ -145,13 +146,13 @@ object LiveConfigStore {
     /** JSON 根配置里 lives[] 的子项下标，按地址分开存 */
     fun setVariantIndex(entry: LiveConfigEntry, index: Int) {
         if (variantIndex(entry) == index) return
-        Hawk.put(HawkConfig.LIVE_GROUP_INDEX + "_" + entry.url, index)
+        Hawk.put(variantKey(entry.url), index)
         _variantIndexes.value = _variantIndexes.value + (entry.url to index)
         if (entry.id == _currentId.value) bump()
     }
 
     fun variantIndex(entry: LiveConfigEntry): Int =
-        _variantIndexes.value[entry.url] ?: Hawk.get(HawkConfig.LIVE_GROUP_INDEX + "_" + entry.url, 0)
+        _variantIndexes.value[entry.url] ?: Hawk.get(variantKey(entry.url), 0)
 
     /** 频道页里切子配置后回写，配置页的选中态跟着变 */
     fun syncVariantIndex(url: String, index: Int) {
@@ -160,37 +161,56 @@ object LiveConfigStore {
 
     private fun syncTvKeys() {
         val entry = current
-        Hawk.put(HawkConfig.LIVE_API_URL, entry?.url.orEmpty())
+        HistoryHelper.putLiveApiUrl(entry?.url.orEmpty())
         if (entry != null) HistoryHelper.setLiveApiHistory(entry.url)
     }
 
+    /** 直播源落盘加密：链接与 id（含接口地址）密文存储，内存/界面用解密后的。 */
     private fun persist() {
-        Hawk.put(KEY_CONFIGS, gson.toJson(_configs.value))
+        val stored = _configs.value.map {
+            it.copy(id = ApiLinkCrypto.encryptSecret(it.id), url = ApiLinkCrypto.encryptSecret(it.url))
+        }
+        Hawk.put(KEY_CONFIGS, gson.toJson(stored))
     }
+
+    private fun variantKey(url: String): String =
+        HawkConfig.LIVE_GROUP_INDEX + "_" + com.github.tvbox.osc.util.MD5.string2MD5(url)
 
     private fun read(): List<LiveConfigEntry> {
         val raw = Hawk.get<String>(KEY_CONFIGS, "")
         if (!raw.isNullOrBlank()) {
             val type = object : TypeToken<List<LiveConfigEntry>>() {}.type
             runCatching { gson.fromJson<List<LiveConfigEntry>>(raw, type) }.getOrNull()
+                ?.map { e ->
+                    val plainUrl = ApiLinkCrypto.decryptSecret(e.url)
+                    val plainId = ApiLinkCrypto.decryptSecret(e.id)
+                    // 修复旧版把接口密文当直播链接登记的条目：名称是密文碎片时重算
+                    val brokenName = e.fromApi && !e.name.endsWith("· 直播")
+                    e.copy(
+                        id = if (e.fromApi) "api:$plainUrl" else plainId,
+                        url = plainUrl,
+                        name = if (brokenName) apiLiveName(plainUrl) else e.name,
+                    )
+                }
                 ?.filter { it.url.isNotBlank() }
+                ?.distinctBy { it.id }
                 ?.let { return it }
         }
         // 首次进入：把已有的直播地址/历史迁成配置项
-        val current = Hawk.get(HawkConfig.LIVE_API_URL, "").orEmpty().trim()
-        val history = runCatching { Hawk.get(HawkConfig.LIVE_API_HISTORY, ArrayList<String>()) }.getOrNull().orEmpty()
+        val current = HistoryHelper.getLiveApiUrl().trim()
+        val history = runCatching { HistoryHelper.getLiveApiHistory() }.getOrNull().orEmpty()
         val urls = (listOf(current) + history).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val migrated = urls.mapIndexed { i, url ->
             LiveConfigEntry(id = "migrated_$i", name = defaultName(url), url = url)
         }
-        if (migrated.isNotEmpty()) Hawk.put(KEY_CONFIGS, gson.toJson(migrated))
+        if (migrated.isNotEmpty()) Hawk.put(KEY_CONFIGS, gson.toJson(migrated.map { it.copy(id = ApiLinkCrypto.encryptSecret(it.id), url = ApiLinkCrypto.encryptSecret(it.url)) }))
         return migrated
     }
 
     private fun readCurrent(list: List<LiveConfigEntry>): String? {
-        val saved = Hawk.get<String>(KEY_CURRENT, "")
+        val saved = ApiLinkCrypto.decryptSecret(Hawk.get<String>(KEY_CURRENT, ""))
         if (!saved.isNullOrBlank() && list.any { it.id == saved }) return saved
-        val url = Hawk.get(HawkConfig.LIVE_API_URL, "").orEmpty()
+        val url = HistoryHelper.getLiveApiUrl()
         return (list.firstOrNull { it.url == url } ?: list.firstOrNull())?.id
     }
 

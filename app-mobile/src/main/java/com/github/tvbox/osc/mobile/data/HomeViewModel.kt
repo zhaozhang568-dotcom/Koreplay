@@ -1498,7 +1498,7 @@ class HomeViewModel : ViewModel() {
                 _actionMessage.value = initError
                 return false
             }
-            val liveUrl = Hawk.get<String>(HawkConfig.LIVE_API_URL, "")
+            val liveUrl = HistoryHelper.getLiveApiUrl()
             if (liveUrl.isNotBlank()) {
                 try {
                     refreshedLiveUrl = withContext(Dispatchers.IO) {
@@ -1567,7 +1567,7 @@ class HomeViewModel : ViewModel() {
 
     /** A stable local URL can keep both core and the channel screen on the previous parsed data. */
     private suspend fun reloadRefreshedLiveConfig(url: String?) {
-        if (url == null || Hawk.get<String>(HawkConfig.LIVE_API_URL, "") != url) return
+        if (url == null || HistoryHelper.getLiveApiUrl() != url) return
         val error = withContext(Dispatchers.IO) {
             suspendCancellableCoroutine<String?> { cont ->
                 ApiConfig.get().loadLiveConfig(false, object : ApiConfig.LoadConfigCallback {
@@ -1583,7 +1583,7 @@ class HomeViewModel : ViewModel() {
                 })
             }
         }
-        if (Hawk.get<String>(HawkConfig.LIVE_API_URL, "") != url) return
+        if (HistoryHelper.getLiveApiUrl() != url) return
         if (error == null) LiveConfigStore.bump()
         else {
             localConfigRefreshMessage = "直播配置已更新，但频道重新加载失败：$error"

@@ -8,9 +8,15 @@ import android.text.TextUtils;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 
+import java.io.InputStream;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import dev.jdtech.mpv.MPVLib;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
 import xyz.doikki.videoplayer.player.AbstractPlayer;
 import xyz.doikki.videoplayer.player.PlaybackEventLog;
 
@@ -40,6 +46,11 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
     private volatile boolean mBuffering;
     private float mSpeed = 1f;
     private volatile boolean mHwFallbackTried;
+    private volatile boolean mStreamRetryTried;
+    private volatile boolean mHls;
+    private Map<String, String> mHeaders;
+    private String mUserAgent;
+    private String mReferer;
     private final java.util.ArrayDeque<String> mRecentWarn = new java.util.ArrayDeque<>();
     private int mVideoWidth;
     private int mVideoHeight;
@@ -104,14 +115,13 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         mPath = path;
         mPrepared = false;
         mHwFallbackTried = false;
+        mStreamRetryTried = false;
         synchronized (mRecentWarn) { mRecentWarn.clear(); }
-        if (mMpv == null) return;
-        StringBuilder fields = new StringBuilder();
+        mHeaders = headers == null ? null : new LinkedHashMap<>(headers);
+        mUserAgent = null;
+        mReferer = null;
         String format = "";
         StringBuilder headerKeys = new StringBuilder();
-        // 先清上个源的 UA/Referer，避免残留串到新源
-        mMpv.setPropertyString("user-agent", "");
-        mMpv.setPropertyString("referrer", "");
         if (headers != null) {
             for (Map.Entry<String, String> entry : headers.entrySet()) {
                 String key = entry.getKey() == null ? null : entry.getKey().trim();
@@ -123,31 +133,99 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
                 }
                 if (headerKeys.length() > 0) headerKeys.append('/');
                 headerKeys.append(key);
-                if ("User-Agent".equalsIgnoreCase(key)) {
-                    mMpv.setPropertyString("user-agent", value);
-                    continue;
-                }
+                if ("User-Agent".equalsIgnoreCase(key)) mUserAgent = value;
+                if ("Referer".equalsIgnoreCase(key) || "Referrer".equalsIgnoreCase(key)) mReferer = value;
+            }
+        }
+        // 本地代理 m3u8 地址无 .m3u8 后缀（如 127.0.0.1/proxy?kind=m3u8），
+        // mpv 靠探测可能不按 HLS 打开而直接 END_FILE_ERROR；按 TVBox-Format/地址强制 demuxer
+        mHls = format.equals("hls") || format.contains("mpegurl") || format.contains("m3u8")
+                || (path != null && (path.contains("kind=m3u8") || path.toLowerCase(java.util.Locale.ROOT).contains(".m3u8")));
+        if (mMpv == null) return;
+        mMpv.setPropertyString("demuxer-lavf-format", mHls ? "hls" : "");
+        applyHeaders(false);
+        PlaybackEventLog.log("MPV 源 format=" + (format.isEmpty() ? "无" : format)
+                + " hls=" + mHls + " 请求头=" + (headerKeys.length() == 0 ? "无" : headerKeys));
+    }
+
+    /**
+     * 请求头对齐 EXO（OkHttp）实际发出的头集。EXO 与 MPV 线上差异：
+     * EXO 无 UA 时 OkHttp 自动发 okhttp/3.12.11，MPV 之前清成空串可能发空 UA 被本地代理拒；
+     * ffmpeg 默认多发 Icy-MetaData/Range，代理转发校验时可能拒；解析头里的
+     * Accept-Encoding/Connection/Host/Range 等逐跳头 OkHttp 会覆盖或自动解压，ffmpeg 照单全收会出问题。
+     * variant=true 为开流失败后的第二种发法：Referer 改走 header-fields（防 referrer 选项
+     * 未被 lavf HLS 转发）、关持久连接重连。
+     */
+    private void applyHeaders(boolean variant) {
+        if (mMpv == null) return;
+        StringBuilder fields = new StringBuilder();
+        if (mHeaders != null) {
+            for (Map.Entry<String, String> entry : mHeaders.entrySet()) {
+                String key = entry.getKey() == null ? null : entry.getKey().trim();
+                String value = entry.getValue() == null ? null : entry.getValue().trim();
+                if (key == null || key.isEmpty() || value == null || value.isEmpty()) continue;
+                if ("TVBox-Format".equalsIgnoreCase(key) || "User-Agent".equalsIgnoreCase(key)) continue;
                 if ("Referer".equalsIgnoreCase(key) || "Referrer".equalsIgnoreCase(key)) {
-                    // 只走 mpv 专用 referrer 选项（分片也带）；不再重复塞 header-fields，
-                    // 否则 ffmpeg 发两个 Referer 头，本地代理（127.0.0.1）严格校验直接拒开流
-                    mMpv.setPropertyString("referrer", value);
-                    continue;
+                    if (!variant) continue;
+                    key = "Referer";
                 }
+                // 逐跳/自动协商头不透传，与 OkHttp 行为一致
+                if ("Accept-Encoding".equalsIgnoreCase(key) || "Connection".equalsIgnoreCase(key)
+                        || "Host".equalsIgnoreCase(key) || "Range".equalsIgnoreCase(key)
+                        || "Content-Length".equalsIgnoreCase(key) || "Transfer-Encoding".equalsIgnoreCase(key)) continue;
                 if (fields.length() > 0) fields.append(',');
-                // http-header-fields 是逗号分隔的 list 选项：先转义反斜杠再转义逗号，
-                // 否则 Cookie 等含逗号/反斜杠的值会被拆成假头导致代理 400
                 fields.append(key).append(": ")
                         .append(value.replace("\\", "\\\\").replace(",", "\\,"));
             }
         }
+        mMpv.setPropertyString("user-agent", mUserAgent != null ? mUserAgent : "okhttp/3.12.11");
+        mMpv.setPropertyString("referrer", !variant && mReferer != null ? mReferer : "");
         mMpv.setPropertyString("http-header-fields", fields.toString());
-        // 本地代理 m3u8 地址无 .m3u8 后缀（如 127.0.0.1/proxy?kind=m3u8），
-        // mpv 靠探测可能不按 HLS 打开而直接 END_FILE_ERROR；按 TVBox-Format/地址强制 demuxer
-        boolean hls = format.equals("hls") || format.contains("mpegurl") || format.contains("m3u8")
-                || (path != null && (path.contains("kind=m3u8") || path.toLowerCase(java.util.Locale.ROOT).contains(".m3u8")));
-        mMpv.setPropertyString("demuxer-lavf-format", hls ? "hls" : "");
-        PlaybackEventLog.log("MPV 源 format=" + (format.isEmpty() ? "无" : format)
-                + " hls=" + hls + " 请求头=" + (headerKeys.length() == 0 ? "无" : headerKeys));
+        if (mHls) {
+            mMpv.setPropertyString("demuxer-lavf-o", variant
+                    ? "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5,http_persistent=0"
+                    : "icy=0,seekable=0,reconnect=1,reconnect_streamed=1,reconnect_delay_max=5");
+        } else {
+            mMpv.setPropertyString("demuxer-lavf-o", "");
+        }
+    }
+
+    /** MPV 开流最终失败时用与 EXO 相同的 OkHttp 头集预取一次，把 HTTP 状态附到报错里定界 */
+    private String prefetchDiagnostic() {
+        try {
+            Request.Builder builder = new Request.Builder().url(mPath);
+            builder.header("User-Agent", mUserAgent != null ? mUserAgent : "okhttp/3.12.11");
+            if (mReferer != null) builder.header("Referer", mReferer);
+            if (mHeaders != null) {
+                for (Map.Entry<String, String> entry : mHeaders.entrySet()) {
+                    String key = entry.getKey() == null ? null : entry.getKey().trim();
+                    String value = entry.getValue() == null ? null : entry.getValue().trim();
+                    if (key == null || key.isEmpty() || value == null || value.isEmpty()) continue;
+                    if ("TVBox-Format".equalsIgnoreCase(key) || "User-Agent".equalsIgnoreCase(key)
+                            || "Referer".equalsIgnoreCase(key) || "Referrer".equalsIgnoreCase(key)
+                            || "Accept-Encoding".equalsIgnoreCase(key) || "Connection".equalsIgnoreCase(key)
+                            || "Host".equalsIgnoreCase(key) || "Range".equalsIgnoreCase(key)) continue;
+                    builder.header(key, value);
+                }
+            }
+            OkHttpClient client = new OkHttpClient.Builder()
+                    .connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).build();
+            try (Response response = client.newCall(builder.build()).execute()) {
+                String head = "";
+                if (response.body() != null) {
+                    try (InputStream in = response.body().byteStream()) {
+                        byte[] buf = new byte[64];
+                        int n = in.read(buf);
+                        if (n > 0) head = new String(buf, 0, n, "UTF-8");
+                    }
+                }
+                return "预取 HTTP " + response.code()
+                        + " CT=" + response.header("Content-Type", "无")
+                        + " m3u8头=" + (head.startsWith("#EXTM3U") ? "是" : "否");
+            }
+        } catch (Throwable e) {
+            return "预取失败 " + e.getClass().getSimpleName() + ": " + e.getMessage();
+        }
     }
 
     @Override
@@ -352,6 +430,16 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
             });
         } else if (reason == END_FILE_ERROR) {
             PlaybackEventLog.log("MPV 错误 reason=" + reason + " error=" + error);
+            // error=-16 为开流失败（本地代理拒 ffmpeg 头集），换第二种头发法重试一次，硬解兜底对它无用
+            if (error == -16 && !mStreamRetryTried && mMpv != null
+                    && mPath != null && mPath.startsWith("http")) {
+                mStreamRetryTried = true;
+                PlaybackEventLog.log("MPV 开流失败，换请求头发法重试");
+                applyHeaders(true);
+                mMpv.setPropertyBoolean("pause", false);
+                mMpv.command(new String[]{"loadfile", mPath, "replace"});
+                return;
+            }
             // 硬解失败兜底：关硬解软解重播一次（带不动是卡，不该直接出错）
             if (!mHwFallbackTried && mMpv != null && !TextUtils.isEmpty(mPath)) {
                 mHwFallbackTried = true;
@@ -370,10 +458,22 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
             synchronized (mRecentWarn) {
                 for (String line : mRecentWarn) detail.append('\n').append(line);
             }
-            PlaybackEventLog.setLastErrorDetail(detail.toString());
-            post(() -> {
-                if (mPlayerEventListener != null) mPlayerEventListener.onError();
-            });
+            if (mPath != null && mPath.startsWith("http")) {
+                // 附 OkHttp（EXO 同头集）预取结果：预取 200 而 MPV 失败=ffmpeg 头集问题，
+                // 预取也失败=代理/令牌问题，截图即可定界，不用再猜
+                new Thread(() -> {
+                    detail.append('\n').append(prefetchDiagnostic());
+                    PlaybackEventLog.setLastErrorDetail(detail.toString());
+                    post(() -> {
+                        if (mPlayerEventListener != null) mPlayerEventListener.onError();
+                    });
+                }, "mpv-prefetch-diag").start();
+            } else {
+                PlaybackEventLog.setLastErrorDetail(detail.toString());
+                post(() -> {
+                    if (mPlayerEventListener != null) mPlayerEventListener.onError();
+                });
+            }
         }
     }
 

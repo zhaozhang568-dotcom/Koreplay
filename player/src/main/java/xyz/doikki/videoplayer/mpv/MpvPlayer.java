@@ -109,13 +109,16 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         StringBuilder fields = new StringBuilder();
         String format = "";
         StringBuilder headerKeys = new StringBuilder();
+        // 先清上个源的 UA/Referer，避免残留串到新源
+        mMpv.setPropertyString("user-agent", "");
+        mMpv.setPropertyString("referrer", "");
         if (headers != null) {
             for (Map.Entry<String, String> entry : headers.entrySet()) {
-                String key = entry.getKey();
-                String value = entry.getValue();
-                if (key == null || value == null) continue;
+                String key = entry.getKey() == null ? null : entry.getKey().trim();
+                String value = entry.getValue() == null ? null : entry.getValue().trim();
+                if (key == null || key.isEmpty() || value == null || value.isEmpty()) continue;
                 if ("TVBox-Format".equalsIgnoreCase(key)) {
-                    format = value.trim().toLowerCase(java.util.Locale.ROOT);
+                    format = value.toLowerCase(java.util.Locale.ROOT);
                     continue;
                 }
                 if (headerKeys.length() > 0) headerKeys.append('/');
@@ -125,11 +128,16 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
                     continue;
                 }
                 if ("Referer".equalsIgnoreCase(key) || "Referrer".equalsIgnoreCase(key)) {
-                    // mpv 专用 referrer 选项，分片请求也带；同时保留在 header-fields 里
+                    // 只走 mpv 专用 referrer 选项（分片也带）；不再重复塞 header-fields，
+                    // 否则 ffmpeg 发两个 Referer 头，本地代理（127.0.0.1）严格校验直接拒开流
                     mMpv.setPropertyString("referrer", value);
+                    continue;
                 }
                 if (fields.length() > 0) fields.append(',');
-                fields.append(key).append(": ").append(value.replace(",", "\\,"));
+                // http-header-fields 是逗号分隔的 list 选项：先转义反斜杠再转义逗号，
+                // 否则 Cookie 等含逗号/反斜杠的值会被拆成假头导致代理 400
+                fields.append(key).append(": ")
+                        .append(value.replace("\\", "\\\\").replace(",", "\\,"));
             }
         }
         mMpv.setPropertyString("http-header-fields", fields.toString());

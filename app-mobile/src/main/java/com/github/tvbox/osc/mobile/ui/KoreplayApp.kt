@@ -52,12 +52,14 @@ fun KoreplayApp(onDecline: () -> Unit = {}) {
     }
 
     KoreplayTheme(config) {
-        // Internal build: no disclaimer gate, straight to login.
+        // Internal build: splash, then straight to login.
+        SplashGate {
         InternalLoginGate {
             MobileRoot()
             if (activity != null && pluginManagerVisible) {
                 activity.PluginToolsContent()
             }
+        }
         }
     }
 }

@@ -46,16 +46,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.mobile.ui.adaptive.horizontalSafePadding
 import com.github.tvbox.osc.mobile.ui.adaptive.readableWidth
+import com.github.tvbox.osc.api.ApiConfig
+import com.github.tvbox.osc.util.HawkConfig
+import com.github.tvbox.osc.util.HistoryHelper
 import com.orhanobut.hawk.Hawk
 import java.net.URLEncoder
+import java.security.MessageDigest
 
-/** 内部专用登录：填账号即进，保存后生成登录链接存 Hawk，不做服务器校验。 */
+/** 内部专用登录：填账号即进，保存后生成登录链接，并在接口配置里生成「影视车」接口设为当前使用，不做服务器校验。 */
 object InternalAuth {
     private const val KEY_USER = "internalLoginUser"
     private const val KEY_PASS = "internalLoginPass"
     private const val KEY_IMEI = "internalLoginImei"
     private const val KEY_OK = "internalLoginOk"
     private const val KEY_URL = "internalLoginUrl"
+    private const val API_NAME = "影视车"
 
     data class Saved(val user: String, val pass: String, val imei: String)
 
@@ -72,7 +77,50 @@ object InternalAuth {
         Hawk.put(KEY_PASS, pass)
         Hawk.put(KEY_IMEI, imei)
         Hawk.put(KEY_OK, true)
-        Hawk.put(KEY_URL, buildLoginUrl(user, pass, imei))
+        val url = buildLoginUrl(user, pass, imei)
+        Hawk.put(KEY_URL, url)
+        ensureApiLine(url)
+    }
+
+    /**
+     * 在接口配置里生成「影视车」接口并设为当前使用。
+     * 已有同名接口只更新链接（位置不变），没有则加到列表末尾；
+     * 用户其他接口原样保留，重复登录不产生重复条目。
+     */
+    private fun ensureApiLine(url: String) {
+        val lines = Hawk.get(HawkConfig.API_LINE_LIST, ArrayList<String>())
+            .filter { it.isNotBlank() }
+            .toMutableList()
+        val line = HistoryHelper.buildApiLine(API_NAME, url)
+        val index = lines.indexOfFirst { HistoryHelper.getApiLineName(it) == API_NAME }
+        if (index >= 0) {
+            lines[index] = line
+            // 同名条目只留一条，清掉历史上可能重复生成的
+            val seen = lines[index]
+            lines.removeAll { it != seen && HistoryHelper.getApiLineName(it) == API_NAME }
+        } else {
+            lines.removeAll { HistoryHelper.getApiLineUrl(it) == url }
+            lines.add(line)
+        }
+        Hawk.put(HawkConfig.API_LINE_LIST, ArrayList(lines))
+
+        val previous = Hawk.get(HawkConfig.API_URL, "").orEmpty().trim()
+        if (previous != url) {
+            // 同 ApiConfigViewModel.activate：记住旧接口的首页源，恢复新接口的
+            if (previous.isNotEmpty()) {
+                Hawk.put("api_home_" + md5(previous), Hawk.get(HawkConfig.HOME_API, ""))
+            }
+            Hawk.put(HawkConfig.HOME_API, Hawk.get("api_home_" + md5(url), ""))
+            Hawk.put(HawkConfig.API_URL, url)
+            HistoryHelper.setApiHistory(url)
+            // 清掉旧接口的站源，首页挂载时按新接口重新 loadConfig
+            ApiConfig.get().clearAllSources()
+        }
+    }
+
+    private fun md5(text: String): String {
+        val bytes = MessageDigest.getInstance("MD5").digest(text.toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }
     }
 
     fun buildLoginUrl(user: String, pass: String, imei: String): String {

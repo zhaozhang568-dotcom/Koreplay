@@ -255,4 +255,74 @@ object AiAssistant {
     } catch (_: Exception) {
         emptyList()
     }
+
+    // 最新热片内存缓存：5 分钟内重进 AI 页不重复拉首页源
+    private var hotCache: List<VodItem> = emptyList()
+    private var hotCacheKey: String = ""
+    private var hotCacheAt: Long = 0L
+
+    /**
+     * 最新热片：拉首页源 homeContent 的推荐（与首页精选同步），
+     * 首页源没推荐就依次试后面几个可见源，取到非空为止。
+     */
+    suspend fun hotVod(force: Boolean = false): List<VodItem> {
+        val beans = runCatching { ApiConfig.get().sourceBeanList.visibleSources() }
+            .getOrDefault(emptyList())
+        if (beans.isEmpty()) return emptyList()
+        val homeKey = runCatching { ApiConfig.get().homeSourceBean?.key }.getOrNull()
+        if (!force && hotCache.isNotEmpty() && hotCacheKey == homeKey &&
+            System.currentTimeMillis() - hotCacheAt < 5 * 60_000L
+        ) return hotCache
+        val targets = beans.sortedByDescending { it.key == homeKey }.take(4)
+        for (bean in targets) {
+            val items = runCatching { hotOne(bean.key) }.getOrDefault(emptyList())
+            if (items.isNotEmpty()) {
+                hotCache = items
+                hotCacheKey = homeKey.orEmpty()
+                hotCacheAt = System.currentTimeMillis()
+                return items
+            }
+        }
+        return hotCache
+    }
+
+    private suspend fun hotOne(sourceKey: String): List<VodItem> {
+        val source = SourceViewModel()
+        // 同 searchOne：awaitNext 观察者必须在主线程注册，先注册再发请求
+        val xml = withContext(Dispatchers.Main) {
+            withTimeoutOrNull(15_000L) {
+                coroutineScope {
+                    val result = async(start = CoroutineStart.UNDISPATCHED) {
+                        source.sortResult.awaitNext()
+                    }
+                    launch(Dispatchers.IO) { source.getSort(sourceKey) }
+                    result.await()
+                }
+            }
+        } ?: return emptyList()
+        if (xml.requestFailed) return emptyList()
+        val merged = ArrayList<com.github.tvbox.osc.bean.Movie.Video>()
+        xml.videoList?.let(merged::addAll)
+        xml.list?.videoList?.let(merged::addAll)
+        return merged
+            .filter { !it.id.isNullOrBlank() && !it.name.isNullOrBlank() }
+            .filter { it.tag != "folder" && it.tag != "cover" }
+            .distinctBy { it.id }
+            .take(20)
+            .map { video ->
+                VodItem(
+                    id = video.id.orEmpty(),
+                    name = video.name.orEmpty(),
+                    pic = video.pic.orEmpty(),
+                    note = video.note.orEmpty(),
+                    year = video.year,
+                    type = video.type.orEmpty(),
+                    area = video.area.orEmpty(),
+                    sourceKey = video.sourceKey.orEmpty().ifEmpty { sourceKey },
+                    tag = video.tag.orEmpty(),
+                    yearText = video.yearText.orEmpty(),
+                    action = video.action,
+                )
+            }
+    }
 }

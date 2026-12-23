@@ -81,12 +81,21 @@ fun AiChatScreen(
             )
         )
     }
+    var hot by remember { mutableStateOf<List<VodItem>>(emptyList()) }
+    var hotLoading by remember { mutableStateOf(true) }
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
+    // 打开 AI 页同步最新热片（首页源推荐，5 分钟缓存）
+    LaunchedEffect(Unit) {
+        hot = runCatching { AiAssistant.hotVod() }.getOrDefault(emptyList())
+        hotLoading = false
+    }
+
     LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+        // 首条欢迎语不滚动，免得把热片顶出屏幕
+        if (messages.size > 1) listState.animateScrollToItem(messages.lastIndex + 1)
     }
 
     fun send() {
@@ -175,6 +184,56 @@ fun AiChatScreen(
             contentPadding = PaddingValues(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            item {
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "最新热片",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = scheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (hotLoading) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text(
+                                "刷新",
+                                fontSize = 13.sp,
+                                color = scheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        hotLoading = true
+                                        scope.launch {
+                                            hot = runCatching { AiAssistant.hotVod(force = true) }
+                                                .getOrDefault(emptyList())
+                                            hotLoading = false
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (hot.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(hot) { item ->
+                                VodResultCard(item) { onOpenDetail(item) }
+                            }
+                        }
+                    } else if (!hotLoading) {
+                        Text(
+                            "热片同步失败，点刷新重试",
+                            color = scheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+            }
             items(messages) { msg ->
                 MessageBubble(msg, onOpenDetail)
             }

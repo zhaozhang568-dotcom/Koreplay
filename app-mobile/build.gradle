@@ -365,9 +365,8 @@ tasks.matching { it.name in ['preBuild', 'preUniversalDebugBuild', 'preUniversal
 // libmpv's FFmpeg must win over Media3's same-named libs (private avutil symbols).
 // App-module jniLibs are merged first, so stage libmpv's native libs there.
 def stageMpvNativeLibs = tasks.register('stageMpvNativeLibs', Copy) {
-    def mpvAar = configurations.debugRuntimeClasspath.incoming.artifactView {
-        attributes { attribute(org.gradle.api.attributes.Attribute.of('artifactType', String), 'aar') }
-    }.files.find { it.name.startsWith('libmpv') }
+    def mpvAar = configurations.detachedConfiguration(
+        dependencies.create('io.github.midasvo:libmpv:1.5.1@aar')).files.find { it.name.startsWith('libmpv') }
     from(zipTree(mpvAar)) {
         include 'jni/arm64-v8a/libav*.so', 'jni/arm64-v8a/libsw*.so', 'jni/arm64-v8a/libc++_shared.so',
                 'jni/armeabi-v7a/libav*.so', 'jni/armeabi-v7a/libsw*.so', 'jni/armeabi-v7a/libc++_shared.so'

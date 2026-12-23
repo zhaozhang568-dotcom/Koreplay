@@ -39,6 +39,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver {
     private volatile boolean mReleased;
     private volatile boolean mBuffering;
     private float mSpeed = 1f;
+    private volatile boolean mHwFallbackTried;
     private int mVideoWidth;
     private int mVideoHeight;
 
@@ -69,7 +70,9 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver {
         if (mMpv == null) return;
         mMpv.setOptionString("vo", "gpu");
         mMpv.setOptionString("gpu-context", "android");
-        mMpv.setOptionString("hwdec", "mediacodec");
+        // 硬解链降级：直出失败自动换 copy 模式，再不行 mpv 内部回退软解，
+        // 避免 4K HEVC 硬解初始化失败直接 END_FILE_ERROR 黑屏
+        mMpv.setOptionString("hwdec", "mediacodec,mediacodec-copy");
         mMpv.setOptionString("hwdec-codecs", "all");
         mMpv.setOptionString("scale", "bilinear");
         mMpv.setOptionString("cscale", "bilinear");
@@ -96,6 +99,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver {
         PlaybackEventLog.log("设置播放源（MPV 内核）");
         mPath = path;
         mPrepared = false;
+        mHwFallbackTried = false;
         if (mMpv == null) return;
         StringBuilder fields = new StringBuilder();
         if (headers != null) {
@@ -316,6 +320,20 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver {
             });
         } else if (reason == END_FILE_ERROR) {
             PlaybackEventLog.log("MPV 错误 reason=" + reason + " error=" + error);
+            // 硬解失败兜底：关硬解软解重播一次（带不动是卡，不该直接出错）
+            if (!mHwFallbackTried && mMpv != null && !TextUtils.isEmpty(mPath)) {
+                mHwFallbackTried = true;
+                PlaybackEventLog.log("MPV 硬解失败，切换软解重试");
+                long pos = getCurrentPosition();
+                if (pos > 0 && !isLive()) {
+                    mMpv.setPropertyString("start", String.valueOf(pos / 1000.0));
+                }
+                mMpv.setPropertyString("hwdec", "no");
+                mMpv.setPropertyString("framedrop", "decoder+vo");
+                mMpv.setPropertyBoolean("pause", false);
+                mMpv.command(new String[]{"loadfile", mPath, "replace"});
+                return;
+            }
             post(() -> {
                 if (mPlayerEventListener != null) mPlayerEventListener.onError();
             });

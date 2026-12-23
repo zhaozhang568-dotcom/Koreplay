@@ -329,7 +329,7 @@ object MobilePlayResolver {
 
     private object RuntimeBackend : Backend {
         private val fallbackClient by lazy { OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build() }
-        private val extensionExecutor = Executors.newFixedThreadPool(3) { runnable -> Thread(runnable, "mobile-play-parser").apply { isDaemon = true } }
+        private val extensionExecutor = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "mobile-play-parser").apply { isDaemon = true } }
 
         override fun configuration(): Configuration {
             fun com.github.tvbox.osc.bean.ParseBean.snapshot() = Parser(name.orEmpty(), url.orEmpty(), type, ext.orEmpty(), click.orEmpty())

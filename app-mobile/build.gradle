@@ -375,7 +375,7 @@ def stageMpvNativeLibs = tasks.register('stageMpvNativeLibs', Copy) {
     }
     into layout.buildDirectory.dir('generated/mpv-jnilibs')
 }
-android.sourceSets.main.jniLibs.srcDir layout.buildDirectory.dir('generated/mpv-jnilibs')
+android.sourceSets.main.jniLibs.srcDir layout.buildDirectory.dir('generated/mpv-jnilibs').get().asFile
 tasks.matching { it.name.startsWith('merge') && it.name.endsWith('NativeLibs') }.configureEach {
     dependsOn stageMpvNativeLibs
 }

@@ -193,7 +193,7 @@ private fun LoginForm(
                 .padding(horizontal = 22.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.Center,
         ) {
-            Text("内部专用", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = scheme.onBackground)
+            Text("影视车内部专用", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = scheme.onBackground)
             Spacer(Modifier.height(8.dp))
             Text("请登录后使用", fontSize = 15.sp, color = scheme.onSurfaceVariant)
             Spacer(Modifier.height(28.dp))

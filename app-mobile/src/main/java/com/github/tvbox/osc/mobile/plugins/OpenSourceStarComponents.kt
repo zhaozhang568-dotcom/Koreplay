@@ -228,7 +228,7 @@ internal fun OpenSourceStarStartupDialog(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    text = if (state.unlocked) "千星开源已达成" else "Star 满 1,000 全部开源",
+                                    text = if (state.unlocked) "888 星达成 · PC 端开源已解锁" else "Star 满 ${formatStarInt(state.goal)} 解锁 PC 端开源",
                                     fontSize = 16.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = colors.onSurface,
@@ -241,7 +241,7 @@ internal fun OpenSourceStarStartupDialog(
                                 )
                             }
                             Text(
-                                text = "Koreplay-site · 点亮 Star 助力开源",
+                                text = "Koreplay Android 源码仓库 · 点亮 Star 助力 PC 端开源",
                                 fontSize = 12.sp,
                                 color = colors.onSurfaceVariant,
                                 maxLines = 1,
@@ -285,7 +285,7 @@ internal fun OpenSourceStarStartupDialog(
                                     color = colors.onSurface,
                                 )
                                 Text(
-                                    " / 1,000 ★",
+                                    " / ${formatStarInt(state.goal)} ★",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = colors.onSurfaceVariant,
@@ -405,8 +405,9 @@ internal fun OpenSourceStarMarketBanner(
     val colors = MaterialTheme.colorScheme
     val dark = pluginUiDark()
     val context = LocalContext.current
-    val accent = StarAmber
+    val accent = if (state.unlocked) toneColor(PluginTone.Success) else StarAmber
     val shape = themedShape(18.dp)
+    val goalText = formatStarInt(state.goal)
 
     Surface(
         onClick = onStar,
@@ -432,57 +433,72 @@ internal fun OpenSourceStarMarketBanner(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(
-                        Modifier.weight(1.32f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    Column(
+                        Modifier.weight(1.36f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PluginGlyph(Icons.Rounded.Star, accent, size = 36.dp, radius = 11.dp)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            PluginGlyph(Icons.Rounded.Star, accent, size = 36.dp, radius = 11.dp)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = if (state.unlocked) {
+                                            "已达成 $goalText ★ · PC 端开源已解锁"
+                                        } else {
+                                            "满 $goalText ★ 解锁 PC 端源码开源"
+                                        },
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    PluginChip(
+                                        text = if (state.count != null) "${formatStarInt(state.count)} / $goalText ★" else "AGPL-3.0",
+                                        tone = if (state.unlocked) PluginTone.Success else PluginTone.Warning,
+                                    )
+                                }
                                 Text(
-                                    text = "Koreplay 源码已开源",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.onSurface,
+                                    text = when {
+                                        state.unlocked -> "Android 源码仓库目标已达成，感谢每一位点亮 Star 的朋友"
+                                        state.remaining != null -> "Android 端已开源 · 还差 ${formatStarInt(state.remaining)} ★ 解锁 PC 端开源"
+                                        else -> "Android 端已开源 · 主仓库满 $goalText Star 解锁 PC 端源码"
+                                    },
+                                    fontSize = 11.5.sp,
+                                    color = colors.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
                                 )
-                                if (state.count != null) {
-                                    PluginChip("${formatStarInt(state.count)} ★", tone = PluginTone.Warning)
-                                } else {
-                                    PluginChip("AGPL-3.0", tone = PluginTone.Success)
-                                }
                             }
-                            Text(
-                                text = "AGPL-3.0 · 欢迎去 GitHub 点个 Star 共建",
-                                fontSize = 11.5.sp,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            PluginButton(
+                                text = if (state.unlocked) "查看仓库" else "去 Star",
+                                onClick = onStar,
+                                style = PluginButtonStyle.Tonal,
+                                icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                                height = 32.dp,
                             )
                         }
-                        PluginButton(
-                            text = "去 Star",
-                            onClick = onStar,
-                            style = PluginButtonStyle.Tonal,
-                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                            height = 32.dp,
-                        )
+                        if (state.count != null) {
+                            StarProgressTrack(state.progress, state.unlocked, height = 5.dp)
+                        }
                     }
                     PluginSdkOpenRow(
                         onOpenSdk = { openOpenSourcePluginSdkRepo(context) },
                         compact = true,
                         fillHeight = true,
-                        modifier = Modifier.weight(0.92f),
+                        modifier = Modifier.weight(0.88f),
                     )
                 }
             } else {
-                // 竖屏 / 窄横屏：标题行绝不塞挤 Chip，标签与引导完整展示不截断
+                // 竖屏 / 窄横屏：标题行绝不塞挤 Chip，标签与进度条完整展示不截断
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -497,7 +513,11 @@ internal fun OpenSourceStarMarketBanner(
                         PluginGlyph(Icons.Rounded.Star, accent, size = if (compact) 34.dp else 38.dp, radius = 11.dp)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = if (wide) "Koreplay 源码已正式开源" else "Koreplay 源码已开源",
+                                text = when {
+                                    state.unlocked -> "$goalText ★ 达成 · PC 端开源已解锁"
+                                    wide -> "Android 已开源 · 满 $goalText ★ 解锁 PC 端开源"
+                                    else -> "满 $goalText ★ 解锁 PC 端开源"
+                                },
                                 fontSize = if (compact) 13.5.sp else 14.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.onSurface,
@@ -508,12 +528,15 @@ internal fun OpenSourceStarMarketBanner(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                PluginChip("AGPL-3.0", tone = PluginTone.Success)
-                                if (state.count != null) {
-                                    PluginChip("${formatStarInt(state.count)} ★", tone = PluginTone.Warning)
-                                } else {
-                                    Text(
-                                        text = "GitHub 源码仓库",
+                                PluginChip(
+                                    text = if (state.count != null) "${formatStarInt(state.count)} / $goalText ★" else "Android 已开源",
+                                    tone = if (state.unlocked) PluginTone.Success else PluginTone.Warning,
+                                )
+                                when {
+                                    state.unlocked -> PluginChip("已解锁", tone = PluginTone.Success)
+                                    state.remaining != null -> PluginChip("还差 ${formatStarInt(state.remaining)} ★", tone = PluginTone.Accent)
+                                    else -> Text(
+                                        text = "Koreplay 源码仓库",
                                         fontSize = 11.sp,
                                         color = colors.onSurfaceVariant,
                                         maxLines = 1,
@@ -523,18 +546,21 @@ internal fun OpenSourceStarMarketBanner(
                             }
                         }
                         PluginButton(
-                            text = if (compact) "Star" else "去 Star",
+                            text = if (state.unlocked) "查看" else if (compact) "Star" else "去 Star",
                             onClick = onStar,
                             style = PluginButtonStyle.Tonal,
                             icon = Icons.AutoMirrored.Rounded.OpenInNew,
                             height = 32.dp,
                         )
                     }
+                    if (state.count != null) {
+                        StarProgressTrack(state.progress, state.unlocked, height = 5.dp)
+                    }
                     Text(
-                        text = if (compact) {
-                            "欢迎去 GitHub 主仓库点个 Star 支持共建"
-                        } else {
-                            "觉得好用欢迎前往 GitHub 主仓库点个 Star 支持开源共建"
+                        text = when {
+                            state.unlocked -> "Android 源码仓库已达成 $goalText Star，PC 端开源计划已解锁"
+                            compact -> "Android 源码仓库满 $goalText Star 解锁 PC 端开源"
+                            else -> "Android 端已按 AGPL-3.0 开源，主仓库满 $goalText Star 即解锁 PC 端源码仓库"
                         },
                         fontSize = 11.5.sp,
                         color = colors.onSurfaceVariant,
@@ -563,9 +589,10 @@ internal fun OpenSourceStarUpdateStrip(
     val colors = MaterialTheme.colorScheme
     val dark = pluginUiDark()
     val context = LocalContext.current
-    val accent = if (dark) StarAmber else StarAmberDeep
+    val accent = if (state.unlocked) toneColor(PluginTone.Success) else if (dark) StarAmber else StarAmberDeep
     val green = toneColor(PluginTone.Success)
     val shape = themedShape(14.dp)
+    val goalText = formatStarInt(state.goal)
 
     BoxWithConstraints(
         modifier
@@ -589,10 +616,14 @@ internal fun OpenSourceStarUpdateStrip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                PluginGlyph(Icons.Rounded.Star, StarAmber, size = 30.dp, radius = 9.dp)
+                PluginGlyph(Icons.Rounded.Star, if (state.unlocked) green else StarAmber, size = 30.dp, radius = 9.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = if (wide) "Koreplay 源码已正式开源 · 欢迎点个 Star" else "Koreplay 源码已开源",
+                        text = when {
+                            state.unlocked -> "已达成 $goalText ★ · PC 端开源已解锁"
+                            wide -> "Android 已开源 · 满 $goalText ★ 解锁 PC 端开源"
+                            else -> "满 $goalText ★ 解锁 PC 端开源"
+                        },
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.onSurface,
@@ -601,9 +632,9 @@ internal fun OpenSourceStarUpdateStrip(
                     )
                     Text(
                         text = when {
-                            state.count != null && wide -> "GitHub 主仓库当前 ${formatStarInt(state.count)} ★ · AGPL-3.0 开源共建"
-                            state.count != null -> "主仓库 ${formatStarInt(state.count)} ★ · 顺手点个 Star"
-                            else -> "GitHub 主仓库 · 顺手点个 Star"
+                            state.unlocked && state.count != null -> "主仓库当前 ${formatStarInt(state.count)} ★ · 感谢支持开源"
+                            state.count != null && state.remaining != null -> "主仓库 ${formatStarInt(state.count)} / $goalText ★ · 还差 ${formatStarInt(state.remaining)} ★"
+                            else -> "Android 源码仓库满 $goalText Star 解锁 PC 端源码"
                         },
                         fontSize = 11.sp,
                         color = colors.onSurfaceVariant,
@@ -618,12 +649,15 @@ internal fun OpenSourceStarUpdateStrip(
                         .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 5.dp),
                 ) {
                     Text(
-                        if (compact) "Star" else "去 Star",
+                        if (state.unlocked) "查看" else if (compact) "Star" else "去 Star",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = accent,
                     )
                 }
+            }
+            if (state.count != null) {
+                StarProgressTrack(state.progress, state.unlocked, height = 4.dp)
             }
             Row(
                 Modifier

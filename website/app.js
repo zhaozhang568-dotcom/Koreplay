@@ -1,11 +1,18 @@
 // Koreplay Official Website — Minimal, High-Craft Runtime
-// All public downloads strictly target https://github.com/ingriddaleusag-dotcom/Koreplay-site/releases
+// Android open-source repo: ingriddaleusag-dotcom/Koreplay (888 Stars unlocks PC source)
+// Public site & desktop releases repo: ingriddaleusag-dotcom/Koreplay-site
 
-const PUBLIC_REPO = "ingriddaleusag-dotcom/Koreplay-site";
+const ANDROID_REPO = "ingriddaleusag-dotcom/Koreplay";
+const SITE_REPO = "ingriddaleusag-dotcom/Koreplay-site";
+const PC_UNLOCK_GOAL = 888;
+
 const LINKS = {
-  releases: `https://github.com/${PUBLIC_REPO}/releases`,
-  latestRelease: `https://github.com/${PUBLIC_REPO}/releases/latest`,
-  apiReleases: `https://api.github.com/repos/${PUBLIC_REPO}/releases?per_page=10`,
+  pcReleases: `https://github.com/${SITE_REPO}/releases`,
+  apiSiteReleases: `https://api.github.com/repos/${SITE_REPO}/releases?per_page=10`,
+  androidRepo: `https://github.com/${ANDROID_REPO}`,
+  androidReleases: `https://github.com/${ANDROID_REPO}/releases`,
+  androidLatestRelease: `https://github.com/${ANDROID_REPO}/releases/latest`,
+  androidIssues: `https://github.com/${ANDROID_REPO}/issues`,
 };
 
 const PLUGINS_META = {
@@ -671,6 +678,12 @@ function initDownloadUI() {
   const lbl = document.getElementById("hero-dl-label");
   if (lbl) lbl.textContent = ctaNames[state.os] || "下载 Koreplay";
 
+  const heroRel = document.getElementById("hero-release-btn");
+  if (heroRel) {
+    heroRel.href = isAndroid ? LINKS.androidLatestRelease : LINKS.pcReleases;
+    heroRel.textContent = isAndroid ? "Android 发布页" : "前往发布页";
+  }
+
   selectDownloadTab(isAndroid ? "android" : "desktop");
 
   if (!isAndroid) {
@@ -761,7 +774,7 @@ async function loadPublicReleases() {
   const cached = store.getJson(PC_CACHE_KEY, 5 * 60 * 1000);
   if (cached) applyPublicDesktopAssets(cached);
   try {
-    const res = await fetch(LINKS.apiReleases, { headers: { Accept: "application/vnd.github+json" } });
+    const res = await fetch(LINKS.apiSiteReleases, { headers: { Accept: "application/vnd.github+json" } });
     if (!res.ok) return;
     const data = await res.json();
     if (Array.isArray(data)) {
@@ -826,7 +839,7 @@ function renderAndroidCatalog() {
               ),
               el(
                 "a",
-                { class: "cat-dl", href: LINKS.latestRelease, target: "_blank", rel: "noreferrer" },
+                { class: "cat-dl", href: LINKS.androidLatestRelease, target: "_blank", rel: "noreferrer" },
                 "前往发布页",
               ),
             );
@@ -886,35 +899,91 @@ async function loadAndroidManifest() {
    ========================================================================== */
 
 async function fetchStars(repo) {
-  const cached = store.getJson(STAR_CACHE_PREFIX + repo, 10 * 60 * 1000);
-  if (typeof cached === "number") return cached;
+  const cached = store.getJson(STAR_CACHE_PREFIX + repo, 60 * 1000);
+  if (cached && typeof cached.count === "number") return cached;
 
-  const fromShields = fetch(`https://img.shields.io/github/stars/${repo}.json`)
-    .then((r) => (r.ok ? r.json() : Promise.reject()))
-    .then((d) => {
-      const raw = String(d?.value ?? d?.message ?? "").trim().toLowerCase().replace(/,/g, "");
-      const m = raw.match(/^([\d.]+)\s*([km])?$/);
-      if (!m) return Promise.reject();
-      const mul = m[2] === "m" ? 1e6 : m[2] === "k" ? 1e3 : 1;
-      return Math.round(Number(m[1]) * mul);
+  // Prefer GitHub REST API for exact integer stargazers_count; fall back to Shields.io
+  // only when the visitor's IP hits GitHub's unauthenticated rate limit.
+  try {
+    const res = await fetch(`https://api.github.com/repos/${repo}`, {
+      headers: { Accept: "application/vnd.github+json" },
+      cache: "no-store",
     });
+    if (res.ok) {
+      const data = await res.json();
+      if (typeof data?.stargazers_count === "number" && Number.isFinite(data.stargazers_count)) {
+        const result = { count: data.stargazers_count, exact: true, display: data.stargazers_count.toLocaleString("zh-CN") };
+        store.setJson(STAR_CACHE_PREFIX + repo, result);
+        return result;
+      }
+    }
+  } catch (_) {
+    // Fall through to Shields.io live mirror
+  }
 
-  const fromApi = fetch(`https://api.github.com/repos/${repo}`, {
-    headers: { Accept: "application/vnd.github+json" },
-  })
-    .then((r) => (r.ok ? r.json() : Promise.reject()))
-    .then((d) => (typeof d?.stargazers_count === "number" ? d.stargazers_count : Promise.reject()));
+  const res = await fetch(`https://img.shields.io/github/stars/${repo}.json`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const raw = String(data?.value ?? data?.message ?? "").trim();
+  const m = raw.toLowerCase().replace(/,/g, "").match(/^([\d.]+)\s*([km])?$/);
+  if (!m) throw new Error("Invalid star payload");
+  const suffix = m[2];
+  const mul = suffix === "m" ? 1e6 : suffix === "k" ? 1e3 : 1;
+  const count = Math.round(Number(m[1]) * mul);
+  const exact = !suffix;
+  const result = { count, exact, display: exact ? count.toLocaleString("zh-CN") : `${raw}+` };
+  store.setJson(STAR_CACHE_PREFIX + repo, result);
+  return result;
+}
 
-  const n = await Promise.any([fromShields, fromApi]);
-  store.setJson(STAR_CACHE_PREFIX + repo, n);
-  return n;
+function updateStarStrip(starData) {
+  const strip = document.getElementById("star-strip");
+  const textEl = document.getElementById("star-strip-text");
+  const fillEl = document.getElementById("star-strip-fill");
+  const countEl = document.getElementById("star-strip-count");
+  const linkEl = document.getElementById("star-strip-link");
+  if (!strip || !starData || typeof starData.count !== "number") return;
+
+  const { count, display } = starData;
+  const unlocked = count >= PC_UNLOCK_GOAL;
+  const pct = Math.min(100, Math.max(0, (count / PC_UNLOCK_GOAL) * 100));
+  strip.classList.toggle("is-unlocked", unlocked);
+  if (fillEl) fillEl.style.width = `${pct.toFixed(1)}%`;
+  if (countEl) countEl.textContent = `${display} / ${PC_UNLOCK_GOAL}`;
+
+  if (unlocked) {
+    if (textEl) textEl.innerHTML = "已达成 <strong>888 Star</strong> · PC 端源码开源已解锁";
+    if (linkEl) linkEl.textContent = "查看源码仓库";
+  } else {
+    const left = PC_UNLOCK_GOAL - count;
+    if (textEl) {
+      textEl.innerHTML = `Android 端已开源 · 源码仓库满 <strong>${PC_UNLOCK_GOAL} Star</strong> 解锁 PC 端开源（还差 ${left.toLocaleString("zh-CN")}）`;
+    }
+    if (linkEl) linkEl.textContent = "点亮 Star";
+  }
 }
 
 function initStars() {
+  const starPromiseByRepo = new Map();
+  const loadRepo = (repo) => {
+    if (!starPromiseByRepo.has(repo)) {
+      starPromiseByRepo.set(repo, fetchStars(repo));
+    }
+    return starPromiseByRepo.get(repo);
+  };
+
+  loadRepo(ANDROID_REPO)
+    .then((data) => updateStarStrip(data))
+    .catch(() => {});
+
   document.querySelectorAll("[data-star]").forEach((node) => {
-    fetchStars(node.dataset.star)
-      .then((n) => {
-        node.textContent = `★ ${n.toLocaleString("zh-CN")} →`;
+    const repo = node.dataset.star;
+    const goal = Number(node.dataset.starGoal || 0);
+    loadRepo(repo)
+      .then((data) => {
+        node.textContent = goal > 0
+          ? `★ ${data.display} / ${goal} →`
+          : `★ ${data.display} →`;
       })
       .catch(() => {});
   });

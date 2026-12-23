@@ -85,7 +85,7 @@ public class App extends MultiDexApplication {
     }
 
 
-    private VodInfo vodInfo;
+    private volatile VodInfo vodInfo;
     public void setVodInfo(VodInfo vodinfo){
         this.vodInfo = vodinfo;
     }

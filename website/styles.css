@@ -345,11 +345,101 @@ code {
 }
 
 /* ==========================================================================
+   Top 888-Star Announcement Strip (Apple-style restrained ribbon)
+   ========================================================================== */
+
+.star-strip {
+  margin-top: var(--nav-h);
+  background: var(--pearl);
+  border-bottom: 1px solid var(--line);
+}
+
+.star-strip-inner {
+  min-height: 44px;
+  padding: 9px 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 14px;
+  font-size: 13px;
+  color: var(--ink-2);
+  text-align: center;
+}
+
+.star-ico {
+  width: 14px;
+  height: 14px;
+  color: #e09f00;
+  flex-shrink: 0;
+}
+
+.star-strip-text strong {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.star-progress-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.star-meter {
+  width: 76px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+  display: inline-block;
+}
+.star-meter i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--cobalt);
+  transition: width 0.5s var(--ease);
+}
+
+.star-count {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.star-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 600;
+  color: var(--cobalt);
+  transition: color 0.18s;
+}
+.star-cta::after {
+  content: "›";
+  font-size: 15px;
+  line-height: 1;
+  transition: transform 0.18s var(--ease);
+}
+.star-cta:hover {
+  color: var(--cobalt-hover);
+}
+.star-cta:hover::after {
+  transform: translateX(2px);
+}
+
+.star-strip.is-unlocked .star-meter i {
+  background: #169c5d;
+}
+
+/* ==========================================================================
    1. Hero & Interactive Optical Cinema Frame
    ========================================================================== */
 
 .hero {
-  padding: calc(var(--nav-h) + clamp(36px, 4.8vw, 66px)) 0 clamp(60px, 6.5vw, 92px);
+  padding: clamp(36px, 4.6vw, 62px) 0 clamp(60px, 6.5vw, 92px);
   background: var(--paper);
 }
 

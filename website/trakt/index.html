@@ -58,7 +58,7 @@
   <a class="skip" href="#main">Skip to content</a>
   <header><div class="wrap bar">
     <a class="brand" href="../"><img src="../assets/koreplay-app.png" width="38" height="38" alt="">Koreplay</a>
-    <nav aria-label="Site navigation"><a href="../">Home / 官网</a><a href="../privacy/">Privacy / 隐私</a><a href="https://github.com/ingriddaleusag-dotcom/Koreplay-site/issues">Support / 反馈</a></nav>
+    <nav aria-label="Site navigation"><a href="../">Home / 官网</a><a href="../privacy/">Privacy / 隐私</a><a href="https://github.com/ingriddaleusag-dotcom/Koreplay/issues">Support / 反馈</a></nav>
   </div></header>
   <main class="wrap" id="main">
     <p class="eyebrow">Optional account integration</p>
@@ -84,12 +84,12 @@
           <dt>Platform</dt><dd>Android phones and tablets; Android 8.0 or later.</dd>
           <dt>Account sync</dt><dd>Trakt watchlists, episode watch history, watched progress, and personal calendars.</dd>
           <dt>Other data sources</dt><dd>TMDB metadata and artwork, optional Douban-based discovery and reviews, and user-configured content sources.</dd>
-          <dt>App source</dt><dd>The main application source repository is currently private; the public releases and website are hosted in <a href="https://github.com/ingriddaleusag-dotcom/Koreplay-site">Koreplay-site</a> and the plugin SDK is open-sourced at <a href="https://github.com/ingriddaleusag-dotcom/koreplay-plugin-sdk">koreplay-plugin-sdk</a>.</dd>
+          <dt>App source</dt><dd>The Android client is open-sourced under AGPL-3.0 at <a href="https://github.com/ingriddaleusag-dotcom/Koreplay">Koreplay</a>, and the plugin SDK is open-sourced at <a href="https://github.com/ingriddaleusag-dotcom/koreplay-plugin-sdk">koreplay-plugin-sdk</a>.</dd>
         </dl>
       </section>
       <section id="install">
         <h3>Install and account walkthrough</h3>
-        <p>Install packages for the current version are published on the <a href="https://github.com/ingriddaleusag-dotcom/Koreplay-site/releases/latest">public releases page</a> together with their SHA-256 checksums. Use the <a href="https://github.com/ingriddaleusag-dotcom/Koreplay-site/issues">support tracker</a> for installation problems, bugs, or questions about this walkthrough.</p>
+        <p>Install packages for the current version are published on the <a href="https://github.com/ingriddaleusag-dotcom/Koreplay/releases/latest">Koreplay releases page</a> together with their SHA-256 checksums. Use the <a href="https://github.com/ingriddaleusag-dotcom/Koreplay/issues">support tracker</a> for installation problems, bugs, or questions about this walkthrough.</p>
         <ol>
           <li>Download the current Koreplay Android APK from the releases page and install it. Use the matching ARM32 or ARM64 plugins indicated by the app's plugin manager.</li>
           <li>On first launch, the host opens a file manager. Long-press its “文件管理” heading to open plugin management. Install the interface (“界面”) plugin and the tracking (“追剧”) extension, then restart the app. Install a playback plugin and the appropriate runtime separately if you want to play content from your own sources.</li>
@@ -98,7 +98,7 @@
           <li>To stop synchronization, choose “断开连接” (Disconnect) on the same page. Local tracking records remain available. See the <a href="../privacy/#deletion">disconnect and deletion instructions</a> for removing device data or revoking access on Trakt.</li>
         </ol>
         <p>The app does not include a preconfigured video source. Browsing and playback require a source you are authorized to use. Access to account features also depends on Trakt granting access for the app and your account.</p>
-        <div class="actions"><a class="button" href="https://github.com/ingriddaleusag-dotcom/Koreplay-site/releases/latest">Download packages</a><a class="button secondary" href="../privacy/">Privacy policy</a></div>
+        <div class="actions"><a class="button" href="https://github.com/ingriddaleusag-dotcom/Koreplay/releases/latest">Download packages</a><a class="button secondary" href="../privacy/">Privacy policy</a></div>
       </section>
       <section>
         <h3>Privacy and account control</h3>
@@ -108,7 +108,7 @@
       </section>
       <section>
         <h3>Support and service credits</h3>
-        <p>For installation or integration help, use <a href="https://github.com/ingriddaleusag-dotcom/Koreplay-site/issues">Koreplay's public support tracker</a>. Do not post account tokens, authorization callback URLs, backups, or private viewing history.</p>
+        <p>For installation or integration help, use <a href="https://github.com/ingriddaleusag-dotcom/Koreplay/issues">Koreplay's public support tracker</a>. Do not post account tokens, authorization callback URLs, backups, or private viewing history.</p>
         <p>Trakt provides account tracking and calendar services. TMDB and other configured sources provide additional metadata. Each service retains its own identity, terms, and data policies. Koreplay does not supply films, shows, or streaming subscriptions; use only services and content you have permission to access.</p>
       </section>
     </article>
@@ -125,11 +125,11 @@
           <li>已追更且季集匹配成功的视频，时长不少于 60 秒、播放达到 85% 时自动标记已看，并在连接状态下同步。无法匹配季集号的内容不会按此规则上报。</li>
         </ul>
         <p>追更或取消追更还可能取消隐藏或隐藏该剧的 Trakt 日历条目。原有本机独有条目可通过“上传本机追更”单独上传。这里使用观看历史同步接口，不把它描述为实时播放上报功能。</p>
-        <p>影视资料还会来自 TMDB、可选的豆瓣相关服务及你配置的内容接口；它们与 Trakt 账号同步是不同的功能。当前追更账号状态与 Trakt 同步。主应用源码仓库当前为私有，安装包统一发布在 <a href="https://github.com/ingriddaleusag-dotcom/Koreplay-site/releases">Koreplay-site 发布页</a>。</p>
+        <p>影视资料还会来自 TMDB、可选的豆瓣相关服务及你配置的内容接口；它们与 Trakt 账号同步是不同的功能。当前追更账号状态与 Trakt 同步。Android 客户端已按 AGPL-3.0 协议开源，安装包与源码发布在 <a href="https://github.com/ingriddaleusag-dotcom/Koreplay">Koreplay 仓库</a>。</p>
       </section>
       <section>
         <h3>安装、连接与断开</h3>
-        <p>当前版本的安装包和 SHA-256 校验值都发布在<a href="https://github.com/ingriddaleusag-dotcom/Koreplay-site/releases/latest">发布页</a>，可直接下载。安装和接入问题请走<a href="https://github.com/ingriddaleusag-dotcom/Koreplay-site/issues">反馈入口</a>。</p>
+        <p>当前版本的安装包和 SHA-256 校验值都发布在<a href="https://github.com/ingriddaleusag-dotcom/Koreplay/releases/latest">发布页</a>，可直接下载。安装和接入问题请走<a href="https://github.com/ingriddaleusag-dotcom/Koreplay/issues">反馈入口</a>。</p>
         <ol>
           <li>从发布页下载当前版本的本体 APK，在 Android 8.0 及以上设备安装。插件架构以软件插件管理页显示的 ARM32 或 ARM64 为准。</li>
           <li>首次启动显示文件管理时，长按顶部“文件管理”进入插件管理，安装“界面”和“追剧”扩展后重启。需要播放自行配置的内容时，再安装播放插件及接口所需的运行时。</li>
@@ -143,10 +143,10 @@
         <h3>数据、声明与支持</h3>
         <p>Trakt 令牌及同步状态保存在应用本机数据中。断开时会清理本机授权信息与待同步状态，并尝试向 Trakt 撤销授权；本机追更与 Trakt 历史不会随断开而删除。如果设置 Trakt 中转，授权和 API 请求会经过该服务；导出备份可能包含已保存凭据。完整处理方式见<a href="../privacy/">隐私政策</a>。</p>
         <p>本页顶部的英文 Trakt 声明也显示在软件的“关于 Koreplay”信息中。Koreplay 不声称获得 Trakt 的背书或认证，不提供影视内容或流媒体订阅。请只使用有权访问的内容及服务。</p>
-        <p>安装和接入问题请通过<a href="https://github.com/ingriddaleusag-dotcom/Koreplay-site/issues">公开反馈入口</a>联系。请勿提交账号令牌、授权回调链接、备份或私人观看历史。</p>
+        <p>安装和接入问题请通过<a href="https://github.com/ingriddaleusag-dotcom/Koreplay/issues">公开反馈入口</a>联系。请勿提交账号令牌、授权回调链接、备份或私人观看历史。</p>
       </section>
     </article>
   </main>
-  <footer><div class="wrap"><p><a href="../">Koreplay home</a> · <a href="../privacy/">Privacy policy</a> · <a href="https://github.com/ingriddaleusag-dotcom/Koreplay-site">Public repository</a></p><p>© 2026 Koreplay. This page is available without signing in.</p></div></footer>
+  <footer><div class="wrap"><p><a href="../">Koreplay home</a> · <a href="../privacy/">Privacy policy</a> · <a href="https://github.com/ingriddaleusag-dotcom/Koreplay">Android repository</a></p><p>© 2026 Koreplay. This page is available without signing in.</p></div></footer>
 </body>
 </html>

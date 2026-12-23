@@ -86,6 +86,9 @@ private val ContentPadding = 16.dp
 /** 网格/列表底部的留白，避开底部导航 */
 private val ListBottomPadding = 100.dp
 
+internal fun HomeUiState.shouldShowNativeCategory(): Boolean =
+    phase == LoadPhase.Ready && recommend.isEmpty() && classes.size == 1
+
 @Composable
 fun HomeScreen(
     state: HomeUiState,
@@ -137,7 +140,7 @@ fun HomeScreen(
         dark = rfwDark,
         minuteOfDay = rfwMinute,
     )
-    val rfwResolved = remember(rfwRevision, rfwEnv) {
+    val rfwResolved = if (state.shouldShowNativeCategory()) null else remember(rfwRevision, rfwEnv) {
         com.github.tvbox.osc.mobile.ui.home.rfw.RfwThemeStore.resolve(rfwContext, rfwEnv)?.let { (rule, theme) ->
             com.github.tvbox.osc.mobile.ui.home.rfw.RfwThemeStore.compile(theme)?.let { rule to it }
         }

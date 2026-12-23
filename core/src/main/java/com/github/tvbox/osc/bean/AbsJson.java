@@ -97,6 +97,7 @@ public class AbsJson implements Serializable {
         public String vod_status; //: 1
         public String vod_sub; //: "Mr.Salted Fish Miss Ross 2,咸鱼先生，Rose小姐 第二季,咸鱼先生，Rose小姐之彗星来了"
         public String vod_tag; //: ""
+        public JsonElement cate; // Node 源的目录标记，空对象也有效
         public String vod_time; //: "2021-04-12 19:13:27"
         public String vod_time_add; //: 1618053726
         public String vod_time_hits; //: 0
@@ -131,6 +132,10 @@ public class AbsJson implements Serializable {
         public Movie.Video toXmlVideo() {
             Movie.Video video = new Movie.Video();
             video.tag = vod_tag;
+            if (cate != null && cate.isJsonObject() && vod_id != null && !vod_id.trim().isEmpty()
+                    && firstNonBlank(vod_tag, action, vod_play_url).isEmpty()) {
+                video.tag = "folder";
+            }
             video.yearText = nonNumericYearText();
             video.action = action;
             video.last = vod_time;

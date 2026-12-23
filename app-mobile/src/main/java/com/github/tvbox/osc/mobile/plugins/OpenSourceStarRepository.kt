@@ -17,7 +17,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal const val OPEN_SOURCE_STAR_GOAL = 1000
+internal const val OPEN_SOURCE_STAR_GOAL = 888
 internal const val OPEN_SOURCE_STAR_REPO = "ingriddaleusag-dotcom/Koreplay"
 internal const val OPEN_SOURCE_STAR_URL = "https://github.com/$OPEN_SOURCE_STAR_REPO"
 internal const val OPEN_SOURCE_PLUGIN_SDK_REPO = "ingriddaleusag-dotcom/koreplay-plugin-sdk"
@@ -101,11 +101,23 @@ internal object OpenSourceStarRepository {
         if (!fetching.compareAndSet(false, true)) return
         _state.update { it.copy(loading = true) }
 
-        val delivered = AtomicBoolean(false)
+        val exactDelivered = AtomicBoolean(false)
+        val anyDelivered = AtomicBoolean(false)
         val remainingTasks = java.util.concurrent.atomic.AtomicInteger(2)
 
-        fun finishOne(result: Int?) {
-            if (result != null && result >= 0 && delivered.compareAndSet(false, true)) {
+        fun finishOne(result: Int?, exact: Boolean) {
+            val shouldAccept = if (result != null && result >= 0) {
+                if (exact) {
+                    exactDelivered.set(true)
+                    anyDelivered.set(true)
+                    true
+                } else {
+                    !exactDelivered.get() && anyDelivered.compareAndSet(false, true)
+                }
+            } else {
+                false
+            }
+            if (shouldAccept && result != null) {
                 val ts = System.currentTimeMillis()
                 lastFetchAt = ts
                 appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -117,14 +129,14 @@ internal object OpenSourceStarRepository {
             }
             if (remainingTasks.decrementAndGet() == 0) {
                 fetching.set(false)
-                if (!delivered.get()) {
+                if (!anyDelivered.get()) {
                     _state.update { it.copy(loading = false) }
                 }
             }
         }
 
-        scope.launch { finishOne(fetchFromGitHub()) }
-        scope.launch { finishOne(fetchFromShields()) }
+        scope.launch { finishOne(fetchFromGitHub(), exact = true) }
+        scope.launch { finishOne(fetchFromShields(), exact = false) }
     }
 
     private fun fetchFromGitHub(): Int? = runCatching {

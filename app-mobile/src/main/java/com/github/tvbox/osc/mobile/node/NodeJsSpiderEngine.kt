@@ -43,7 +43,7 @@ import okhttp3.RequestBody
  * 1. 按 URL 准备 index.js（有缓存先启动，md5 只做限时检查）
  * 2. 复用常驻 libnode + service_manager，仅端口冲突时回收旧 Worker 并重试
  * 3. Worker 主动上报端口，/config 即就绪信号
- * 4. /msg 接收 toast / openInternalWebview / danmuPush / queryProfile / saveProfile
+ * 4. /msg 接收 toast / openInternalWebview / danmuPush / queryProfile / saveProfile / getPlayInfo
  */
 object NodeJsSpiderEngine : NodePlugin {
     private const val TAG = "NodeJsSpider"
@@ -884,12 +884,7 @@ object NodeJsSpiderEngine : NodePlugin {
                 }
                 ok()
             }
-            "getPlayInfo" -> JsonObject().apply {
-                addProperty("title", "")
-                addProperty("episodeName", "")
-                addProperty("fileName", "")
-                addProperty("flag", "")
-            }
+            "getPlayInfo" -> buildNodePlayInfo(App.getInstance().vodInfo)
             "t4NetworkLog" -> {
                 if (opt != null) {
                     val line = "${opt.get("method")?.asString ?: "GET"} ${opt.get("url")?.asString.orEmpty()} " +

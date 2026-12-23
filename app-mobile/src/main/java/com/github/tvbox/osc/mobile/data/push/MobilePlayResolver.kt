@@ -233,8 +233,8 @@ object MobilePlayResolver {
         // Cold start: unlimited parallel WebViews/requests fail fast and all die.
         // Cap concurrency and retry one round (what manual refresh used to do).
         var failure: Throwable? = null
-        repeat(2) { round ->
-            if (round > 0) delay(800)
+        repeat(3) { round ->
+            if (round > 0) delay(800L * round)
             val gate = Semaphore(4)
             val results = Channel<kotlin.Result<Result>>(Channel.UNLIMITED)
             val jobs = candidates.map { parser -> launch {

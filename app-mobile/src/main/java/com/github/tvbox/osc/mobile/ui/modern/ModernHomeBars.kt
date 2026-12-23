@@ -114,7 +114,15 @@ internal fun ModernHomeHeader(
         // 外层吃掉全部剩余宽度；里面的「站源名 ⌄」只按内容宽，过长时省略，右边空白不误触换源
         Box(Modifier.weight(1f).padding(end = 8.dp), contentAlignment = Alignment.CenterStart) {
             Row(
-                Modifier.modernClick(pressed = 0.97f, onClick = onTitleClick).padding(vertical = 6.dp),
+                Modifier.modernClick(
+                        pressed = 0.97f,
+                        // 站名长按强制刷新接口：不依赖主题图标，换主题也在；点按仍是换源
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLogoLongClick()
+                        },
+                        onClick = onTitleClick,
+                    ).padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(

@@ -121,7 +121,14 @@ fun HomeTopBar(
         Box(
             Modifier
                 .weight(1f)
-                .clickable(onClick = onTitleClick),
+                // 站名长按强制刷新接口：不依赖主题图标，换主题也在；点按仍是换源
+                .combinedClickable(
+                    onClick = onTitleClick,
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLogoLongClick()
+                    },
+                ),
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(

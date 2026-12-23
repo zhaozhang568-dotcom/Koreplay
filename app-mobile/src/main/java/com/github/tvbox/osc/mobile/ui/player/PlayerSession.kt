@@ -183,10 +183,13 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                 liveRecoveryAttempted = true
                 if (refreshLivePlayback()) return@Runnable
             }
+            if (recoverMpvLoopback()) return@Runnable
             message = playbackErrorMessage()
         }
     }
     private var liveRecoveryAttempted = false
+    /** MPV 本地代理恢复阶段：0 未恢复 1 已重新解析 2 已切 EXO，换集重置 */
+    private var mpvRecoveryStage = 0
     private var pendingLiveRefresh: PlayRequest? = null
     private var preloadRecoveryAttempted = false
     private var preloadPreparedOnce = false
@@ -537,6 +540,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         val continuingLiveRecovery = pendingLiveRefresh?.title == request.title
         pendingLiveRefresh = null
         if (!continuingLiveRecovery) liveRecoveryAttempted = false
+        if (previous?.title != request.title) mpvRecoveryStage = 0
         preloadRecoveryAttempted = false
         preloadPreparedOnce = false
         lastPreloadHitSummary = request.preloadHitSummary
@@ -1930,6 +1934,42 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         play(current.copy(startPositionMs = 0L))
     }
 
+    private fun isLoopbackUrl(url: String): Boolean {
+        val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase() ?: return false
+        return host == "127.0.0.1" || host == "localhost" || host == "::1"
+    }
+
+    /**
+     * MPV 播本地代理失败恢复：代理令牌可能一次性/短时效，解析后被预加载等消费。
+     * 先重新解析拿新链接用 MPV 再播；仍失败自动切 EXO 播同一集（不改默认内核设置）。
+     */
+    private fun recoverMpvLoopback(): Boolean {
+        val current = request ?: return false
+        if (current.isLive || !isLoopbackUrl(current.url)) return false
+        if (engine == 3 && mpvRecoveryStage == 0 && current.origin != null && !reparseBusy) {
+            mpvRecoveryStage = 1
+            message = "MPV 打开失败，正在重新解析…"
+            reparse(MobilePlayResolver.ParseTarget.Default, onFailure = { fallbackToExo() })
+            return true
+        }
+        if (engine == 3 && mpvRecoveryStage < 2) {
+            fallbackToExo()
+            return true
+        }
+        return false
+    }
+
+    private fun fallbackToExo() {
+        val current = request ?: return
+        mpvRecoveryStage = 2
+        engine = 2
+        toast("MPV 播不了，已自动切 EXO")
+        message = ""
+        val position = videoView.currentPosition.coerceAtLeast(0L)
+        releasePlayer()
+        play(current.copy(startPositionMs = position))
+    }
+
     private fun refreshLivePlayback(): Boolean {
         val current = request?.takeIf { it.isLive } ?: return false
         val refresh = onRefreshLive ?: return false
@@ -1964,7 +2004,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     }
 
     /** 换解析：用原始页面地址重跑指定解析器，成功后接着播当前位置 */
-    internal fun reparse(target: MobilePlayResolver.ParseTarget) {
+    internal fun reparse(target: MobilePlayResolver.ParseTarget, onFailure: (() -> Unit)? = null) {
         val current = request ?: return
         val origin = current.origin
         if (origin == null) {
@@ -2000,7 +2040,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                         if (resolved.from.isBlank()) toast("已切到直连")
                     },
                     onFailure = { error ->
-                        toast(error.message?.takeIf(String::isNotBlank) ?: "换解析失败")
+                        if (onFailure != null) onFailure() else toast(error.message?.takeIf(String::isNotBlank) ?: "换解析失败")
                     },
                 )
             }

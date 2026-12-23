@@ -40,6 +40,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
     private volatile boolean mBuffering;
     private float mSpeed = 1f;
     private volatile boolean mHwFallbackTried;
+    private final java.util.ArrayDeque<String> mRecentWarn = new java.util.ArrayDeque<>();
     private int mVideoWidth;
     private int mVideoHeight;
 
@@ -103,6 +104,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         mPath = path;
         mPrepared = false;
         mHwFallbackTried = false;
+        synchronized (mRecentWarn) { mRecentWarn.clear(); }
         if (mMpv == null) return;
         StringBuilder fields = new StringBuilder();
         String format = "";
@@ -356,6 +358,11 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
                 mMpv.command(new String[]{"loadfile", mPath, "replace"});
                 return;
             }
+            StringBuilder detail = new StringBuilder("MPV error=").append(error);
+            synchronized (mRecentWarn) {
+                for (String line : mRecentWarn) detail.append('\n').append(line);
+            }
+            PlaybackEventLog.setLastErrorDetail(detail.toString());
             post(() -> {
                 if (mPlayerEventListener != null) mPlayerEventListener.onError();
             });
@@ -413,6 +420,10 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         // 只记 warn/error（level<=30），避免流水被刷满
         if (level > 30) return;
         PlaybackEventLog.log("MPV[" + prefix + "] " + line);
+        synchronized (mRecentWarn) {
+            if (mRecentWarn.size() >= 4) mRecentWarn.pollFirst();
+            mRecentWarn.addLast("[" + prefix + "] " + line);
+        }
         android.util.Log.w("MpvPlayer", prefix + ": " + line);
     }
 

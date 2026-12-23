@@ -11,6 +11,7 @@ public final class PlaybackEventLog {
 
     private static final int MAX_EVENTS = 200;
     private static final Deque<String> EVENTS = new ArrayDeque<>(MAX_EVENTS + 8);
+    private static volatile String lastErrorDetail = "";
     private static final SimpleDateFormat TIME =
             new SimpleDateFormat("HH:mm:ss.SSS", Locale.CHINA);
 
@@ -24,6 +25,16 @@ public final class PlaybackEventLog {
 
     public static synchronized void clear() {
         EVENTS.clear();
+        lastErrorDetail = "";
+    }
+
+    /** 内核出错详情（error 码+最后几条日志），错误提示直接显示，用户不用找诊断报告 */
+    public static void setLastErrorDetail(String detail) {
+        lastErrorDetail = detail == null ? "" : detail;
+    }
+
+    public static String lastErrorDetail() {
+        return lastErrorDetail;
     }
 
     public static synchronized String dump(String linePrefix) {

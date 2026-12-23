@@ -69,7 +69,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver {
         if (mMpv == null) return;
         mMpv.setOptionString("vo", "gpu");
         mMpv.setOptionString("gpu-context", "android");
-        mMpv.setOptionString("hwdec", "mediacodec");
+        mMpv.setOptionString("hwdec", "mediacodec-copy");
         mMpv.setOptionString("video-sync", "audio");
         mMpv.setOptionString("framedrop", "vo");
         mMpv.setOptionString("idle", "yes");

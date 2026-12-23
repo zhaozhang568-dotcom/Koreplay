@@ -26,7 +26,7 @@ extern "C" bool kpDecryptGcm(const unsigned char *key, int keyLength, const unsi
 // usable string, and the master is rebuilt from the certificate the running APK actually carries.
 namespace {
 
-const char *kPackageName = "com.koreplay.mobile";
+const char *kPackageName = "com.yingshiche.mobile";
 const int kFragmentSize = 4;
 
 unsigned char xtime(unsigned char value) {

@@ -44,7 +44,7 @@ android {
     namespace 'com.github.tvbox.osc.mobile'
     defaultConfig {
         missingDimensionStrategy 'playbackEngine', 'media3'
-        applicationId 'com.koreplay.mobile'
+        applicationId 'com.yingshiche.mobile'
         targetSdk 28
         versionName '1.6.0'
         versionCode productPackageVersionCode(versionName)
@@ -269,7 +269,7 @@ androidComponents {
         tasks.matching { it.name == "merge${taskSuffix}JniLibFolders" }.configureEach {
             dependsOn "externalNativeBuild${taskSuffix}"
         }
-        def fileName = "Koreplay_Mobile_${variant.buildType}-${variant.flavorName}.apk"
+        def fileName = "Yingshiche_Mobile_${variant.buildType}-${variant.flavorName}.apk"
         variant.outputs.forEach { output ->
             if (variant.buildType == 'debug') {
                 output.versionCode.set(debugPackageVersionCode)

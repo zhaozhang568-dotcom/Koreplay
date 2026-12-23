@@ -64,6 +64,24 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
+                - name: Build universal debug APK
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew ':app-mobile:assembleUniversalDebug' --no-daemon --max-workers=2 \
+            "-PpythonExe=$(command -v python3)" \
+            "-PpyWheelDir=$GITHUB_WORKSPACE/build/pywheels" 2>&1 | tee build.log
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
           name: koreplay-debug-apk
           path: app-mobile/build/outputs/apk/**/*.apk
           if-no-files-found: error

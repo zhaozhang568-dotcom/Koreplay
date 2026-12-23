@@ -1208,18 +1208,71 @@ fun MobileRoot() {
                                             .tabContentPadding(),
                                     ) {
                                         androidx.compose.runtime.CompositionLocalProvider(LocalTabPaddingApplied provides true) {
-                                            // 扩展 tab 首帧抛错只显示错误，不连累整个界面闪退
+                                            // 扩展 tab 隔离在独立 ComposeView + 独立 Recomposer 里组合：
+                                            // Compose 不许 try/catch 包 Composable 调用，首帧异常改在
+                                            // 非 Composable 上下文（post 的 setContent）捕获，后续重组
+                                            // 异常由 Recomposer 循环的 catch 兜底，只显示错误不闪退。
                                             val extError = remember(current.key) { mutableStateOf<String?>(null) }
-                                            if (extError.value == null) {
+                                            val extContent = current.extension?.content
+                                            val extBottomPadding =
+                                                com.github.tvbox.osc.mobile.ui.adaptive.bottomNavClearance(48.dp)
+                                            val extTypography = MaterialTheme.typography
+                                            val extShapes = MaterialTheme.shapes
+                                            val extRecomposer = remember(current.key) {
+                                                androidx.compose.runtime.Recomposer(Dispatchers.Main)
+                                            }
+                                            LaunchedEffect(current.key) {
                                                 try {
-                                                    current.extension?.content?.invoke(
-                                                        com.github.tvbox.osc.mobile.ui.adaptive.bottomNavClearance(48.dp),
-                                                    )
+                                                    extRecomposer.runRecomposeAndApplyChanges()
                                                 } catch (error: Throwable) {
-                                                    android.util.Log.e("MobileRoot", "Extension tab failed", error)
-                                                    extError.value = error.message ?: error.javaClass.simpleName
+                                                    if (error is kotlinx.coroutines.CancellationException) throw error
+                                                    android.util.Log.e("MobileRoot", "Extension tab recompose failed", error)
+                                                    if (extError.value == null) {
+                                                        extError.value = error.message ?: error.javaClass.simpleName
+                                                    }
                                                 }
-                                            } else {
+                                            }
+                                            DisposableEffect(current.key) {
+                                                onDispose { extRecomposer.cancel() }
+                                            }
+                                            if (extError.value == null && extContent != null) {
+                                                androidx.compose.runtime.key(current.key) {
+                                                    androidx.compose.ui.viewinterop.AndroidView(
+                                                        modifier = Modifier.fillMaxSize(),
+                                                        factory = { ctx ->
+                                                            androidx.compose.ui.platform.ComposeView(ctx).apply {
+                                                                layoutParams = android.view.ViewGroup.LayoutParams(
+                                                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                                                )
+                                                                setParentCompositionContext(extRecomposer)
+                                                                // attach 后再 setContent，初始组合同步发生在 try/catch 内
+                                                                post {
+                                                                    try {
+                                                                        setContent {
+                                                                            MaterialTheme(
+                                                                                colorScheme = extScheme,
+                                                                                typography = extTypography,
+                                                                                shapes = extShapes,
+                                                                            ) {
+                                                                                CompositionLocalProvider(
+                                                                                    com.github.tvbox.osc.mobile.extension.LocalExtensionNavigator provides extensionNavigator,
+                                                                                    LocalTabPaddingApplied provides true,
+                                                                                ) {
+                                                                                    extContent(extBottomPadding)
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    } catch (error: Throwable) {
+                                                                        android.util.Log.e("MobileRoot", "Extension tab failed", error)
+                                                                        extError.value = error.message ?: error.javaClass.simpleName
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                    )
+                                                }
+                                            } else if (extError.value != null) {
                                                 Text("插件页面打开失败：${extError.value}")
                                             }
                                         }

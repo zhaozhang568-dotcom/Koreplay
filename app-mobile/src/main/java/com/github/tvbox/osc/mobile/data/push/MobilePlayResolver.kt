@@ -246,7 +246,7 @@ object MobilePlayResolver {
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    results.send(kotlin.Result.failure(error))
+                    results.send(kotlin.Result.failure(IOException("${parser.name.ifBlank { "解析器" }}: ${error.message}", error)))
                 }
             } }
             try {
@@ -260,7 +260,7 @@ object MobilePlayResolver {
                 results.close()
             }
         }
-        throw IOException("所有解析器均未找到播放地址", failure)
+        throw IOException("所有解析器均未找到播放地址（${failure?.message}）", failure)
     }
 
     private suspend fun resolveJson(

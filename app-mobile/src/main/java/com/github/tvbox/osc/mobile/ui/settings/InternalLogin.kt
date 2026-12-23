@@ -217,8 +217,8 @@ private fun LoginForm(
             Spacer(Modifier.height(14.dp))
             OutlinedTextField(
                 value = imei,
-                onValueChange = { imei = it.filter { c -> c.isDigit() }.take(6) },
-                label = { Text("imei（6位数字）") },
+                onValueChange = { imei = it.filter { c -> c.isDigit() }.take(5) },
+                label = { Text("imei（5位数字）") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
@@ -233,7 +233,7 @@ private fun LoginForm(
                     when {
                         user.isBlank() -> error = "请输入用户名"
                         pass.isBlank() -> error = "请输入密码"
-                        imei.length != 6 -> error = "imei 须为 6 位数字"
+                        imei.length != 5 -> error = "imei 须为 5 位数字"
                         else -> {
                             busy = true
                             error = null

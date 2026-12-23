@@ -67,3 +67,13 @@ android {
         }
     }
 }
+
+// The renamed-jniLibs dir must exist before native-lib merging, otherwise the
+// IJK .so files silently drop out of the APK (live playback then crashes with
+// UnsatisfiedLinkError on IjkMediaPlayer.native_init).
+tasks.matching { it.name.startsWith('merge') && (it.name.endsWith('NativeLibs') || it.name.endsWith('JniLibFolders')) }.configureEach {
+    dependsOn prepareRenamedJniLibs
+}
+tasks.matching { it.name == 'preBuild' }.configureEach {
+    dependsOn prepareRenamedJniLibs
+}

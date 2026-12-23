@@ -152,12 +152,21 @@ class LivePlayer(context: Context) {
         videoAspect = 0f
         main.removeCallbacks(stall)
         val header = HashMap(headers).takeIf { it.isNotEmpty() }
-        if (videoView.currentPlayState != VideoView.STATE_IDLE) {
+        try {
+            if (videoView.currentPlayState != VideoView.STATE_IDLE) {
+                videoView.setUrl(url, header)
+                videoView.replay(true)
+            } else {
+                videoView.setUrl(url, header)
+                videoView.start()
+            }
+        } catch (error: LinkageError) {
+            // 内核 native 库缺失：回退 EXO 再播，不闪退
+            videoView.release()
+            manager.changeLivePlayerType(videoView, 2)
+            decoder = manager.livePlayerType
             videoView.setUrl(url, header)
-            videoView.replay(true)
-        } else {
-            videoView.setUrl(url, header)
-            videoView.start()
+            runCatching { videoView.start() }
         }
         videoView.setSpeed(speed)
     }
@@ -169,9 +178,7 @@ class LivePlayer(context: Context) {
         videoView.release()
         if (!manager.switchLivePlayer(videoView)) return false
         decoder = manager.livePlayerType
-        videoView.setUrl(url, HashMap(headers).takeIf { it.isNotEmpty() })
-        videoView.start()
-        return true
+        return startSafely()
     }
 
     fun changeDecoder(index: Int) {
@@ -180,9 +187,21 @@ class LivePlayer(context: Context) {
         videoView.release()
         manager.changeLivePlayerType(videoView, index)
         decoder = manager.livePlayerType
-        if (url.isNotBlank()) {
-            videoView.setUrl(url, HashMap(headers).takeIf { it.isNotEmpty() })
+        if (url.isNotBlank()) startSafely()
+    }
+
+    /** 内核 native 库缺失（如 IJK .so 没进包）时回退 EXO 重播，不闪退 */
+    private fun startSafely(): Boolean {
+        videoView.setUrl(url, HashMap(headers).takeIf { it.isNotEmpty() })
+        return try {
             videoView.start()
+            true
+        } catch (error: LinkageError) {
+            videoView.release()
+            manager.changeLivePlayerType(videoView, 2)
+            decoder = manager.livePlayerType
+            videoView.setUrl(url, HashMap(headers).takeIf { it.isNotEmpty() })
+            runCatching { videoView.start() }.isSuccess
         }
     }
 

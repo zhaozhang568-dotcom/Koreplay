@@ -113,9 +113,11 @@ object InternalAuth {
             Hawk.put(HawkConfig.HOME_API, Hawk.get("api_home_" + md5(url), ""))
             Hawk.put(HawkConfig.API_URL, url)
             HistoryHelper.setApiHistory(url)
-            // 清掉旧接口的站源，首页挂载时按新接口重新 loadConfig
-            ApiConfig.get().clearAllSources()
         }
+        // 每次登录都强制刷新一遍接口：清站源缓存并置标记，
+        // 首页挂载时按新链接重新 loadConfig（不用缓存），避免旧接口/旧解析缓存残留
+        ApiConfig.get().clearAllSources()
+        Hawk.put(HawkConfig.API_FORCE_REFRESH, true)
     }
 
     private fun md5(text: String): String {

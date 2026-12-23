@@ -7,6 +7,8 @@ package com.github.tvbox.osc.util;
  */
 public class HawkConfig {
     public static final String API_URL = "api_url";
+    // 登录生成接口后置位：首页下次 load 强制重拉接口配置（不用缓存），消费后清除
+    public static final String API_FORCE_REFRESH = "api_force_refresh";
     public static final String EPG_URL = "epg_url";
     public static final String SHOW_PREVIEW = "show_preview";
     public static final String API_HISTORY = "api_history";

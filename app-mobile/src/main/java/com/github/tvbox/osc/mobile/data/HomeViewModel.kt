@@ -136,8 +136,10 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    /** force 为真时重新拉取接口配置 */
+    /** force 为真时重新拉取接口配置；登录刚生成接口时也强制刷新一遍 */
     fun load(activity: Activity, force: Boolean = false) {
+        val force = force || Hawk.get(HawkConfig.API_FORCE_REFRESH, false)
+        if (force) Hawk.delete(HawkConfig.API_FORCE_REFRESH)
         _configurationReady.value = false
         localConfigRefreshMessage = null
         startHomeLoad load@{

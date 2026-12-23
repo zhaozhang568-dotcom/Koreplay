@@ -203,6 +203,8 @@ android {
         jniLibs {
             useLegacyPackaging true
             excludes += ['lib/*/libp2p.so', 'lib/*/libxl_thunder_sdk.so', 'lib/*/libxl_stat.so']
+            // libmpv and media3 decoder_ffmpeg ship the same FFmpeg libs; keep one copy.
+            pickFirsts += ['lib/*/libavcodec.so', 'lib/*/libavdevice.so', 'lib/*/libavfilter.so', 'lib/*/libavformat.so', 'lib/*/libavutil.so', 'lib/*/libswresample.so', 'lib/*/libswscale.so', 'lib/*/libc++_shared.so']
         }
     }
 

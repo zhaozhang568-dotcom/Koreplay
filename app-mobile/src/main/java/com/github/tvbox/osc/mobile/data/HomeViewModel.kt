@@ -139,13 +139,18 @@ class HomeViewModel : ViewModel() {
     /** force 为真时重新拉取接口配置；登录刚生成接口时也强制刷新一遍 */
     fun load(activity: Activity, force: Boolean = false) {
         val force = force || Hawk.get(HawkConfig.API_FORCE_REFRESH, false)
-        if (force) Hawk.delete(HawkConfig.API_FORCE_REFRESH)
+        if (force) {
+            Hawk.delete(HawkConfig.API_FORCE_REFRESH)
+            // 强制刷新不铺旧快照，加载态明确可见，避免看起来没刷新
+            shownSnapshot = null
+            android.util.Log.i("HomeVM", "force refresh api config")
+        }
         _configurationReady.value = false
         localConfigRefreshMessage = null
         startHomeLoad load@{
             // 已经铺着快照就别切回加载态，不然会闪一下骨架屏
             val snapshotOnScreen = !force && shownSnapshot != null && _state.value.phase == LoadPhase.Ready
-            if (!snapshotOnScreen) _state.update { it.copy(phase = LoadPhase.Loading, message = "") }
+            if (!snapshotOnScreen) _state.update { it.copy(phase = LoadPhase.Loading, message = if (force) "正在刷新接口…" else "") }
 
             if (Hawk.get(HawkConfig.API_URL, "").isBlank()) {
                 _state.update { it.copy(phase = LoadPhase.NeedApi, sites = emptyList(), canManageSites = false) }
@@ -171,6 +176,7 @@ class HomeViewModel : ViewModel() {
                 }
                 // 接口自带 lives 时自动登记成直播源
                 LiveConfigStore.syncFromApiConfig()
+                if (force) _actionMessage.value = "接口已刷新"
             }
             loadHome()
             localConfigRefreshMessage?.let { _actionMessage.value = it }

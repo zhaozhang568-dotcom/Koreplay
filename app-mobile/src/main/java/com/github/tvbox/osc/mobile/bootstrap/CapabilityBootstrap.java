@@ -73,7 +73,8 @@ public final class CapabilityBootstrap {
     }
 
     public static synchronized void install(Context context) throws Exception {
-        if (BuildConfig.DEBUG || installed) return;
+        if (installed) return;
+        if (BuildConfig.DEBUG) { installUnsignedExtensions(context); installed = true; return; }
         long started = android.os.SystemClock.elapsedRealtime();
         if (!NativeIdentity.INSTANCE.verify(context)) throw new SecurityException("Invalid release issuer");
         byte[] identifier = NativeIdentity.INSTANCE.keyId(context);
@@ -393,6 +394,80 @@ public final class CapabilityBootstrap {
         pluginFailures.put(id, "IJK 准备失败：" + cause.getClass().getSimpleName() + (detail == null ? "" : "：" + detail));
         android.util.Log.e("CapabilityBootstrap", "Rejected IJK during startup", cause);
         return true;
+    }
+
+
+    /**
+     * 未签直装（自编 debug 版）：扫描 plugins/*.unsigned.zip，明文 dex 直接挂到宿主
+     * class loader，extension id 登记供 MobileExtensions 发现。签发包路径不受影响。
+     */
+    private static void installUnsignedExtensions(Context context) {
+        File dir = new File(context.getNoBackupFilesDir(), "plugins");
+        File[] files = dir.listFiles((d, name) -> name.endsWith(".unsigned.zip"));
+        if (files == null || files.length == 0) return;
+        Arrays.sort(files);
+        List<File> dexFiles = new ArrayList<>();
+        List<String> ids = new ArrayList<>();
+        for (File file : files) {
+            try {
+                String id = null;
+                List<String> dexNames = new ArrayList<>();
+                try (ZipFile zip = new ZipFile(file)) {
+                    ZipEntry requestEntry = zip.getEntry("plugin-request.json");
+                    if (requestEntry == null) continue;
+                    JSONObject request = new JSONObject(new String(readAll(zip.getInputStream(requestEntry)), StandardCharsets.UTF_8));
+                    id = request.getString("pluginId");
+                    Enumeration<? extends ZipEntry> entries = zip.entries();
+                    while (entries.hasMoreElements()) {
+                        String name = entries.nextElement().getName();
+                        if (dexEntry(name)) dexNames.add(name);
+                    }
+                }
+                if (id == null || !id.matches("[a-z][a-z0-9-]{0,39}") || dexNames.isEmpty()) continue;
+                Collections.sort(dexNames, Comparator.comparingInt(CapabilityBootstrap::dexIndex));
+                // 目录名带包哈希，换包自动换目录，不吃旧 dex。
+                String stamp = hex(sha(readFile(file))).substring(0, 16);
+                File stage = new File(context.getNoBackupFilesDir(), "capabilities/unsigned/" + id + "-" + stamp);
+                if (!stage.isDirectory() && !stage.mkdirs()) throw new IOException("Cannot stage unsigned plugin");
+                try (ZipFile zip = new ZipFile(file)) {
+                    for (String name : dexNames) {
+                        File dex = new File(stage, name);
+                        if (!dex.isFile() || dex.length() != zip.getEntry(name).getSize()) {
+                            atomicWrite(dex, zip.getInputStream(zip.getEntry(name)));
+                        }
+                        dex.setReadOnly();
+                        dexFiles.add(dex);
+                    }
+                }
+                ids.add(id);
+            } catch (Exception error) {
+                android.util.Log.e("CapabilityBootstrap", "Unsigned plugin failed: " + file.getName(), error);
+            }
+        }
+        if (dexFiles.isEmpty()) return;
+        try {
+            StringBuilder paths = new StringBuilder();
+            for (File dex : dexFiles) {
+                if (paths.length() > 0) paths.append(File.pathSeparator);
+                paths.append(dex.getAbsolutePath());
+            }
+            ClassLoader host = context.getClassLoader();
+            Field pathList = BaseDexClassLoader.class.getDeclaredField("pathList");
+            pathList.setAccessible(true);
+            Object hostPaths = pathList.get(host);
+            if (!addDexPath(hostPaths, paths.toString())) {
+                DexClassLoader plugins = new DexClassLoader(paths.toString(),
+                        context.getCodeCacheDir().getAbsolutePath(), null, host);
+                append(hostPaths, elementsOf(pathList.get(plugins), "dexElements"), "dexElements");
+            }
+            for (String id : ids) {
+                extensionIds.add(id);
+                installedCapabilities.add(id);
+            }
+            android.util.Log.i("CapabilityBootstrap", "Unsigned extensions loaded: " + ids);
+        } catch (Exception error) {
+            android.util.Log.e("CapabilityBootstrap", "Unsigned extensions attach failed", error);
+        }
     }
 
     private static void dropMissingExtensions(Map<String, JSONObject> candidates, Set<String> extensions) throws Exception {

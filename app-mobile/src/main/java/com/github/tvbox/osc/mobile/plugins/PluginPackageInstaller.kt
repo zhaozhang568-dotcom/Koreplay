@@ -34,7 +34,27 @@ object PluginPackageInstaller {
     /** 验证通过的插件：清单来自官方签名，[payloadKey] 只能由 native 解出。 */
     class Validated(val manifest: JSONObject, val payloadKey: ByteArray, val manifestBytes: ByteArray, val signature: ByteArray)
 
-    fun installedPlugins(context: Context): List<InstalledPlugin> = File(context.noBackupFilesDir, "plugins")
+    fun installedPlugins(context: Context): List<InstalledPlugin> = (signedPlugins(context) + unsignedPlugins(context))
+        .sortedBy { it.id }
+
+    private fun unsignedPlugins(context: Context): List<InstalledPlugin> = File(context.noBackupFilesDir, "plugins")
+        .listFiles { file -> file.isFile && file.name.endsWith(".unsigned.zip") }
+        ?.mapNotNull { file ->
+            runCatching {
+                val request = readUnsignedRequest(file) ?: return@runCatching null
+                val id = request.getString("pluginId")
+                val abi = pickAbi(request)
+                require(file.name == "$id-$abi.unsigned.zip")
+                InstalledPlugin(
+                    id, abi, request.optString("pluginVersion", "未知"), file,
+                    extension = true,
+                    title = request.optString("title").ifBlank { id },
+                    description = request.optString("description"),
+                )
+            }.getOrNull()
+        } ?: emptyList()
+
+    private fun signedPlugins(context: Context): List<InstalledPlugin> = File(context.noBackupFilesDir, "plugins")
         .listFiles { file -> file.isFile && file.name.endsWith(".koreplugin") }
         ?.mapNotNull { file ->
             runCatching {
@@ -50,7 +70,7 @@ object PluginPackageInstaller {
                 )
             }.getOrNull()
         }
-        ?.sortedBy { it.id } ?: emptyList()
+        ?: emptyList()
 
     fun installedIds(context: Context): Set<String> = installedPlugins(context).mapTo(mutableSetOf()) { it.id }
 
@@ -58,15 +78,14 @@ object PluginPackageInstaller {
     fun uninstall(context: Context, id: String): Boolean {
         require(id.matches(Regex("[a-z][a-z0-9-]{0,39}"))) { "插件编号无效" }
         val files = File(context.noBackupFilesDir, "plugins").listFiles { file ->
-            file.isFile && file.name.startsWith("$id-") && file.name.endsWith(".koreplugin")
+            file.isFile && file.name.startsWith("$id-") &&
+                (file.name.endsWith(".koreplugin") || file.name.endsWith(".unsigned.zip"))
         } ?: return true
         return files.all { it.delete() }
     }
 
     @Synchronized
     fun install(context: Context, uri: Uri): InstalledPlugin {
-        check(!BuildConfig.DEBUG) { "发行插件只能安装到官方发行版" }
-        check(NativeIdentity.verify(context)) { "本体发行签名校验失败" }
         val root = File(context.noBackupFilesDir, "plugins")
         check(root.isDirectory || root.mkdirs()) { "无法创建插件目录" }
         val temporary = File.createTempFile("incoming-", ".koreplugin", root)
@@ -86,6 +105,24 @@ object PluginPackageInstaller {
                 }
             } ?: error("无法读取插件文件")
 
+            // 未签直装（自编版）：plugin-request.json + classes*.dex 的明文包，
+            // 与市场签发包并行，签发包原校验路径不变。
+            readUnsignedRequest(temporary)?.let { request ->
+                val id = request.getString("pluginId")
+                require(id.matches(Regex("[a-z][a-z0-9-]{0,39}"))) { "插件编号无效" }
+                val abi = pickAbi(request)
+                val destination = File(root, "$id-$abi.unsigned.zip")
+                Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                android.util.Log.i("PluginInstaller", "Installed unsigned $id ($abi)")
+                return InstalledPlugin(
+                    id, abi, request.optString("pluginVersion", "未知"), destination,
+                    extension = true,
+                    title = request.optString("title").ifBlank { id },
+                    description = request.optString("description"),
+                )
+            }
+            check(!BuildConfig.DEBUG) { "发行插件只能安装到官方发行版" }
+            check(NativeIdentity.verify(context)) { "本体发行签名校验失败" }
             val validated = validate(context, temporary)
             val manifest = validated.manifest
             ZipFile(temporary).use { zip ->
@@ -117,6 +154,25 @@ object PluginPackageInstaller {
         } finally {
             if (temporary.exists()) temporary.delete()
         }
+    }
+
+    /** 未签包识别：有 plugin-request.json 与 classes*.dex，且不是签发包结构。 */
+    internal fun readUnsignedRequest(file: File): JSONObject? = runCatching {
+        ZipFile(file).use { zip ->
+            if (zip.getEntry("plugin.json") != null) return@use null
+            val requestEntry = zip.getEntry("plugin-request.json") ?: return@use null
+            val hasDex = zip.entries().asSequence().any { it.name.matches(Regex("classes[0-9]*\\.dex")) }
+            if (!hasDex) return@use null
+            JSONObject(String(zip.getInputStream(requestEntry).use { it.readBytes() }, Charsets.UTF_8))
+        }
+    }.getOrNull()
+
+    private fun pickAbi(request: JSONObject): String {
+        val supported = if (Process.is64Bit()) Build.SUPPORTED_64_BIT_ABIS else Build.SUPPORTED_32_BIT_ABIS
+        val declared = request.optJSONArray("abis")?.let { array ->
+            (0 until array.length()).map { array.getString(it) }
+        } ?: emptyList()
+        return supported.firstOrNull { it in declared } ?: supported.first()
     }
 
     internal fun verifyIncomingPayload(input: java.io.InputStream, size: Long, expected: String) {

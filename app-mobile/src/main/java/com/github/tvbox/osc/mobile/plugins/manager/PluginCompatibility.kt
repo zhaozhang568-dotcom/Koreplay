@@ -47,6 +47,8 @@ object PluginCompatibility {
 
     @JvmStatic
     fun checkPair(consumer: JSONObject, provider: JSONObject) {
+        // 未签直装包没有签发兼容信息，不参与符号配对检查。
+        if (consumer.optBoolean("unsigned") || provider.optBoolean("unsigned")) return
         val required = consumer.getJSONObject("compatibility").getJSONObject("imports").optString(provider.getString("pluginId"))
         checkSymbols(required, provider.getJSONObject("compatibility").getString("exports"),
             "${consumer.getString("pluginId")} 与 ${provider.getString("pluginId")} 插件接口不兼容，请更新受影响的插件")

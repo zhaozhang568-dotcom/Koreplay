@@ -20,7 +20,8 @@ object MobileExtensions {
     val registry: ExtensionRegistry by lazy { load() }
 
     private fun installedIds(): List<String> =
-        if (BuildConfig.DEBUG) BuildConfig.DEBUG_EXTENSIONS.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (BuildConfig.DEBUG) (BuildConfig.DEBUG_EXTENSIONS.split(',').map { it.trim() }.filter { it.isNotEmpty() } +
+            CapabilityBootstrap.extensionIds()).distinct().sorted()
         else CapabilityBootstrap.extensionIds().sorted()
 
     @Synchronized

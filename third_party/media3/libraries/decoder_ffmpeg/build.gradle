@@ -1,1 +1,11 @@
 apply from: rootProject.file('third_party/media3/module.gradle')
+
+// libmpv ships its own FFmpeg builds; drop this module's copies so the APK
+// contains exactly one set (libmpv's). ffmpegJNI links the same sonames.
+android {
+    sourceSets {
+        main {
+            jniLibs.srcDirs = []
+        }
+    }
+}

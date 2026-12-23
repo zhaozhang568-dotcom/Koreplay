@@ -10,6 +10,11 @@ if (hasReleaseSigning) {
     keystorePropsFile.withInputStream { keystoreProps.load(it) }
 }
 
+// 固定 Debug 签名：CI 每次生成随机 debug keystore 会导致签名不一致、不能覆盖安装。
+// workflow 把固定 keystore 解码后通过 DEBUG_KEYSTORE_PATH 传入；未设置时走 AGP 默认 debug 签名。
+def debugKeystorePath = System.getenv('DEBUG_KEYSTORE_PATH')
+def hasFixedDebugSigning = debugKeystorePath != null && new File(debugKeystorePath).isFile()
+
 // Match the sealing task's input exactly. Product versionName and the APK's legacy debug
 // versionCode are separate from the independently released host component identity.
 def hostComponentVersionsFile = rootProject.file(providers.gradleProperty('mobileReleaseVersionFile').getOrElse('tools/plugin-api/versions.json'))
@@ -72,6 +77,16 @@ android {
     }
 
     signingConfigs {
+        if (hasFixedDebugSigning) {
+            debugFixed {
+                storeFile new File(debugKeystorePath)
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+                v1SigningEnabled true
+                v2SigningEnabled true
+            }
+        }
         if (hasReleaseSigning) {
             release {
                 storeFile rootProject.file(keystoreProps['storeFile'])
@@ -222,6 +237,9 @@ android {
             applicationIdSuffix '.debug'
             versionNameSuffix '.debug'
             manifestPlaceholders.deepLinkScheme = 'koreplay-debug'
+            if (hasFixedDebugSigning) {
+                signingConfig signingConfigs.debugFixed
+            }
         }
         release {
             externalNativeBuild.cmake.arguments "-DNODE_RUNNER_STAGE=${layout.buildDirectory.get().asFile.absolutePath.replace('\\', '/')}/generated/node-runner/release"

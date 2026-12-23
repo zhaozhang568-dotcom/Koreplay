@@ -92,7 +92,7 @@ object MobilePlayResolver {
         flag: String = response.optString("flag"),
         url: String = response.optString("url"),
         headers: Map<String, String> = resultHeaders(response),
-        timeoutMs: Long = 20_000,
+        timeoutMs: Long = 45_000,
         allowInteractiveChallenge: Boolean = true,
     ): Result = resolve(response, sourceKey, flag, url, headers, timeoutMs, RuntimeBackend, allowInteractiveChallenge)
 
@@ -142,7 +142,7 @@ object MobilePlayResolver {
         headers: Map<String, String>,
         click: String,
         target: ParseTarget,
-        timeoutMs: Long = 20_000,
+        timeoutMs: Long = 45_000,
     ): Result = reparse(pageUrl, sourceKey, flag, headers, click, target, timeoutMs, RuntimeBackend)
 
     internal suspend fun reparse(

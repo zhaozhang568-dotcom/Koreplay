@@ -52,3 +52,18 @@ dependencies {
     implementation 'io.github.midasvo:libmpv:1.5.1'
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.4.21'
 }
+
+// libmpv's wrapper is also named libplayer.so; rename the prebuilt IJK one at build time.
+def renamedJniLibsDir = layout.buildDirectory.dir('generated/renamedJniLibs')
+def prepareRenamedJniLibs = tasks.register('prepareRenamedJniLibs', Copy) {
+    from('src/main/jniLibs')
+    into(renamedJniLibsDir)
+    rename { String name -> name == 'libplayer.so' ? 'libijkplayer.so' : name }
+}
+android {
+    sourceSets {
+        main {
+            jniLibs.srcDirs = [files(renamedJniLibsDir).builtBy(prepareRenamedJniLibs)]
+        }
+    }
+}

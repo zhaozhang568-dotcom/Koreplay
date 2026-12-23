@@ -8,7 +8,19 @@ import android.text.TextUtils;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -49,6 +61,8 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
     private volatile boolean mStreamRetryTried;
     private volatile boolean mHls;
     private Map<String, String> mHeaders;
+    private String mPlayPath;
+    private HlsRelay mRelay;
     private String mUserAgent;
     private String mReferer;
     private final java.util.ArrayDeque<String> mRecentWarn = new java.util.ArrayDeque<>();
@@ -112,7 +126,9 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
     public void setDataSource(String path, Map<String, String> headers) {
         PlaybackEventLog.clear();
         PlaybackEventLog.log("设置播放源（MPV 内核）");
+        stopRelay();
         mPath = path;
+        mPlayPath = path;
         mPrepared = false;
         mHwFallbackTried = false;
         mStreamRetryTried = false;
@@ -248,7 +264,35 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
             mMpv.setPropertyString("start", "none");
         }
         mMpv.setPropertyBoolean("pause", false);
-        mMpv.command(new String[]{"loadfile", mPath, "replace"});
+        mPlayPath = mPath;
+        // 本地代理对 mpv/curl 返回 502（EXO 的 OkHttp 能播）：HLS 走应用内 OkHttp 中继，
+        // mpv 只连中继，中继带原请求头转发并改写 m3u8 内的分片/子列表/密钥地址
+        if (mHls && isLoopbackHttp(mPath)) {
+            try {
+                mRelay = new HlsRelay(mHeaders, mUserAgent, mReferer);
+                mPlayPath = mRelay.urlFor(mPath);
+                PlaybackEventLog.log("MPV 本地代理 HLS 走 OkHttp 中继");
+            } catch (Throwable e) {
+                PlaybackEventLog.log("MPV 中继启动失败，直连: " + e.getMessage());
+                mRelay = null;
+                mPlayPath = mPath;
+            }
+        }
+        mMpv.command(new String[]{"loadfile", mPlayPath, "replace"});
+    }
+
+    private static boolean isLoopbackHttp(String path) {
+        if (path == null) return false;
+        try {
+            URI uri = URI.create(path);
+            String host = uri.getHost();
+            return ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                    && ("127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host) || "::1".equals(host));
+        } catch (Throwable e) { return false; }
+    }
+
+    private void stopRelay() {
+        if (mRelay != null) { mRelay.close(); mRelay = null; }
     }
 
     @Override
@@ -269,6 +313,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
 
     @Override
     public void reset() {
+        stopRelay();
         if (mMpv != null) mMpv.command(new String[]{"stop"});
         mPrepared = false;
         mBuffering = false;
@@ -303,6 +348,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
 
     @Override
     public void release() {
+        stopRelay();
         mReleased = true;
         mPrepared = false;
         final MPVLib mpv = mMpv;
@@ -437,7 +483,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
                 PlaybackEventLog.log("MPV 开流失败，换请求头发法重试");
                 applyHeaders(true);
                 mMpv.setPropertyBoolean("pause", false);
-                mMpv.command(new String[]{"loadfile", mPath, "replace"});
+                mMpv.command(new String[]{"loadfile", mPlayPath != null ? mPlayPath : mPath, "replace"});
                 return;
             }
             // 硬解失败兜底：关硬解软解重播一次（带不动是卡，不该直接出错）
@@ -451,7 +497,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
                 mMpv.setPropertyString("hwdec", "no");
                 mMpv.setPropertyString("framedrop", "decoder+vo");
                 mMpv.setPropertyBoolean("pause", false);
-                mMpv.command(new String[]{"loadfile", mPath, "replace"});
+                mMpv.command(new String[]{"loadfile", mPlayPath != null ? mPlayPath : mPath, "replace"});
                 return;
             }
             StringBuilder detail = new StringBuilder("MPV error=").append(error);
@@ -540,6 +586,214 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
             runnable.run();
         } else {
             mMain.post(runnable);
+        }
+    }
+
+    /**
+     * 应用内 OkHttp 中继：mpv/curl 直连本地代理被 502，EXO 的 OkHttp 却能播，
+     * 故让 mpv 只连本中继，中继用与 EXO 相同的头集转发，并把 m3u8 里
+     * 分片/子列表/密钥（URI="..."）地址改写回中继，保证全程走 OkHttp。
+     */
+    private static final class HlsRelay {
+        private final ServerSocket mServer;
+        private final ExecutorService mPool;
+        private final Map<String, String> mHeaders;
+        private final String mUserAgent;
+        private final String mReferer;
+        private final OkHttpClient mClient;
+        private volatile boolean mClosed;
+
+        HlsRelay(Map<String, String> headers, String userAgent, String referer) throws Exception {
+            mHeaders = headers == null ? null : new LinkedHashMap<>(headers);
+            mUserAgent = userAgent;
+            mReferer = referer;
+            mClient = new OkHttpClient.Builder()
+                    .connectTimeout(10, TimeUnit.SECONDS)
+                    .readTimeout(30, TimeUnit.SECONDS)
+                    .build();
+            mServer = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
+            mPool = Executors.newCachedThreadPool(r -> {
+                Thread t = new Thread(r, "mpv-hls-relay");
+                t.setDaemon(true);
+                return t;
+            });
+            Thread accept = new Thread(this::acceptLoop, "mpv-hls-relay-accept");
+            accept.setDaemon(true);
+            accept.start();
+        }
+
+        String urlFor(String upstream) {
+            String token = Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(upstream.getBytes(StandardCharsets.UTF_8));
+            return "http://127.0.0.1:" + mServer.getLocalPort() + "/r?u=" + token;
+        }
+
+        void close() {
+            mClosed = true;
+            try { mServer.close(); } catch (Throwable ignored) {}
+            mPool.shutdownNow();
+        }
+
+        private void acceptLoop() {
+            while (!mClosed) {
+                try {
+                    Socket socket = mServer.accept();
+                    mPool.execute(() -> handle(socket));
+                } catch (Throwable e) {
+                    if (mClosed) return;
+                }
+            }
+        }
+
+        private void handle(Socket socket) {
+            try (Socket s = socket) {
+                s.setSoTimeout(30000);
+                BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(s.getInputStream(), StandardCharsets.ISO_8859_1));
+                String requestLine = reader.readLine();
+                if (requestLine == null) return;
+                String[] parts = requestLine.split(" ");
+                if (parts.length < 2) return;
+                String method = parts[0];
+                String target = parts[1];
+                String range = null;
+                String line;
+                while ((line = reader.readLine()) != null && !line.isEmpty()) {
+                    int colon = line.indexOf(':');
+                    if (colon > 0 && "Range".equalsIgnoreCase(line.substring(0, colon).trim())) {
+                        range = line.substring(colon + 1).trim();
+                    }
+                }
+                String upstream = decodeTarget(target);
+                if (upstream == null) { writeStatus(s, 400, "Bad Request"); return; }
+                forward(s, method, upstream, range);
+            } catch (Throwable ignored) {
+                // mpv 主动断开（seek/切集）属正常，静默
+            }
+        }
+
+        private String decodeTarget(String target) {
+            try {
+                int i = target.indexOf("u=");
+                if (i < 0) return null;
+                String token = target.substring(i + 2);
+                int amp = token.indexOf('&');
+                if (amp >= 0) token = token.substring(0, amp);
+                return new String(Base64.getUrlDecoder().decode(token), StandardCharsets.UTF_8);
+            } catch (Throwable e) { return null; }
+        }
+
+        private void forward(Socket socket, String method, String upstream, String range) throws Exception {
+            Request.Builder builder = new Request.Builder().url(upstream);
+            builder.header("User-Agent", mUserAgent != null ? mUserAgent : "okhttp/3.12.11");
+            if (mReferer != null) builder.header("Referer", mReferer);
+            if (mHeaders != null) {
+                for (Map.Entry<String, String> entry : mHeaders.entrySet()) {
+                    String key = entry.getKey() == null ? null : entry.getKey().trim();
+                    String value = entry.getValue() == null ? null : entry.getValue().trim();
+                    if (key == null || key.isEmpty() || value == null || value.isEmpty()) continue;
+                    if ("TVBox-Format".equalsIgnoreCase(key) || "User-Agent".equalsIgnoreCase(key)
+                            || "Referer".equalsIgnoreCase(key) || "Referrer".equalsIgnoreCase(key)
+                            || "Accept-Encoding".equalsIgnoreCase(key) || "Connection".equalsIgnoreCase(key)
+                            || "Host".equalsIgnoreCase(key) || "Range".equalsIgnoreCase(key)
+                            || "Content-Length".equalsIgnoreCase(key)
+                            || "Transfer-Encoding".equalsIgnoreCase(key)) continue;
+                    builder.header(key, value);
+                }
+            }
+            if (range != null && !range.isEmpty()) builder.header("Range", range);
+            if ("HEAD".equalsIgnoreCase(method)) builder.head();
+
+            try (Response response = mClient.newCall(builder.build()).execute()) {
+                String contentType = response.header("Content-Type", "");
+                boolean playlist = contentType.toLowerCase(java.util.Locale.ROOT).contains("mpegurl")
+                        || upstream.contains("kind=m3u8")
+                        || upstream.toLowerCase(java.util.Locale.ROOT).contains(".m3u8");
+                OutputStream out = socket.getOutputStream();
+                if (playlist && response.isSuccessful() && response.body() != null
+                        && !"HEAD".equalsIgnoreCase(method)) {
+                    String text = response.body().string();
+                    if (text.startsWith("#EXTM3U")) {
+                        String base = response.request().url().toString();
+                        byte[] body = rewritePlaylist(text, base).getBytes(StandardCharsets.UTF_8);
+                        writeHead(out, response.code(), "application/vnd.apple.mpegurl", body.length, null);
+                        out.write(body);
+                        out.flush();
+                        return;
+                    }
+                    byte[] body = text.getBytes(StandardCharsets.UTF_8);
+                    writeHead(out, response.code(), contentType, body.length, null);
+                    out.write(body);
+                    out.flush();
+                    return;
+                }
+                long length = response.body() != null ? response.body().contentLength() : -1;
+                writeHead(out, response.code(),
+                        contentType.isEmpty() ? "application/octet-stream" : contentType,
+                        length, response.header("Content-Range"));
+                if (response.body() != null && !"HEAD".equalsIgnoreCase(method)) {
+                    try (InputStream in = response.body().byteStream()) {
+                        byte[] buf = new byte[64 * 1024];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    }
+                }
+                out.flush();
+            }
+        }
+
+        private String rewritePlaylist(String text, String base) {
+            StringBuilder sb = new StringBuilder(text.length() + 1024);
+            for (String raw : text.split("\n", -1)) {
+                String line = raw.endsWith("\r") ? raw.substring(0, raw.length() - 1) : raw;
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) {
+                    sb.append(line).append('\n');
+                } else if (trimmed.startsWith("#")) {
+                    sb.append(rewriteUriAttribute(line, base)).append('\n');
+                } else {
+                    sb.append(urlFor(resolve(base, trimmed))).append('\n');
+                }
+            }
+            return sb.toString();
+        }
+
+        private String rewriteUriAttribute(String line, String base) {
+            int i = line.indexOf("URI=\"");
+            if (i < 0) return line;
+            int start = i + 5;
+            int end = line.indexOf('"', start);
+            if (end < 0) return line;
+            String uri = line.substring(start, end);
+            if (uri.isEmpty() || uri.startsWith("data:")) return line;
+            return line.substring(0, start) + urlFor(resolve(base, uri)) + line.substring(end);
+        }
+
+        private String resolve(String base, String ref) {
+            try {
+                return URI.create(base).resolve(ref).toString();
+            } catch (Throwable e) {
+                return ref;
+            }
+        }
+
+        private void writeStatus(Socket socket, int code, String text) throws Exception {
+            OutputStream out = socket.getOutputStream();
+            writeHead(out, code, "text/plain", 0, null);
+            out.flush();
+        }
+
+        private void writeHead(OutputStream out, int code, String contentType,
+                               long length, String contentRange) throws Exception {
+            StringBuilder head = new StringBuilder();
+            head.append("HTTP/1.1 ").append(code).append(' ')
+                    .append(code == 200 ? "OK" : code == 206 ? "Partial Content" : "Status").append("\r\n");
+            head.append("Content-Type: ").append(contentType).append("\r\n");
+            if (length >= 0) head.append("Content-Length: ").append(length).append("\r\n");
+            if (contentRange != null) head.append("Content-Range: ").append(contentRange).append("\r\n");
+            head.append("Accept-Ranges: bytes\r\n");
+            head.append("Connection: close\r\n\r\n");
+            out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
         }
     }
 }

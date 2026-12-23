@@ -177,7 +177,7 @@ android {
         if (prebuilt) {
             logger.lifecycle('mobile_guard 使用预先编好的混淆版本（跳过本地编译）')
             // 合并任务要每次都跑，否则切换模式后仍会用上次的产物
-            tasks.matching { it.name.startsWith('merge') && it.name.endsWith('NativeLibs') }.configureEach {
+            tasks.matching { it.name.startsWith('merge') && (it.name.endsWith('NativeLibs') || it.name.endsWith('JniLibFolders')) }.configureEach {
                 outputs.upToDateWhen { false }
             }
             // 换模式时 build/intermediates 里可能留着上次 CMake 编的 guard，合并时会撞成重复文件
@@ -376,6 +376,6 @@ def stageMpvNativeLibs = tasks.register('stageMpvNativeLibs', Copy) {
     into layout.buildDirectory.dir('generated/mpv-jnilibs')
 }
 android.sourceSets.main.jniLibs.srcDir layout.buildDirectory.dir('generated/mpv-jnilibs').get().asFile
-tasks.matching { it.name.startsWith('merge') && it.name.endsWith('NativeLibs') }.configureEach {
+tasks.matching { it.name.startsWith('merge') && (it.name.endsWith('NativeLibs') || it.name.endsWith('JniLibFolders')) }.configureEach {
     dependsOn stageMpvNativeLibs
 }

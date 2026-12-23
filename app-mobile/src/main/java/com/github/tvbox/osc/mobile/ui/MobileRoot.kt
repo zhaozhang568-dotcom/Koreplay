@@ -1211,11 +1211,11 @@ fun MobileRoot() {
                                             // 扩展 tab 首帧抛错只显示错误，不连累整个界面闪退
                                             val extError = remember(current.key) { mutableStateOf<String?>(null) }
                                             if (extError.value == null) {
-                                                runCatching {
+                                                try {
                                                     current.extension?.content?.invoke(
                                                         com.github.tvbox.osc.mobile.ui.adaptive.bottomNavClearance(48.dp),
                                                     )
-                                                }.onFailure { error ->
+                                                } catch (error: Throwable) {
                                                     android.util.Log.e("MobileRoot", "Extension tab failed", error)
                                                     extError.value = error.message ?: error.javaClass.simpleName
                                                 }

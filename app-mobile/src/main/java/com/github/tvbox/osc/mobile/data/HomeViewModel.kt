@@ -136,11 +136,26 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    /** force 为真时重新拉取接口配置；登录刚生成接口时也强制刷新一遍 */
+    /** 登录后延迟强制刷新的任务，避免重复调度 */
+    private var loginRefreshJob: Job? = null
+
+    /** force 为真时重新拉取接口配置；登录进入接口后等 2 秒再强制刷新一遍：
+     * JAR 聚合解析首次命中不了，靠刷新重拉 JAR 并清站源/解析缓存后才能命中 */
     fun load(activity: Activity, force: Boolean = false) {
-        val force = force || Hawk.get(HawkConfig.API_FORCE_REFRESH, false)
-        if (force) {
+        val loginForce = Hawk.get(HawkConfig.API_FORCE_REFRESH, false)
+        if (loginForce) {
             Hawk.delete(HawkConfig.API_FORCE_REFRESH)
+            if (!force) {
+                // 先正常进入接口，2 秒后再强制刷新（useCache=false 重拉配置与 JAR）
+                loginRefreshJob?.cancel()
+                loginRefreshJob = viewModelScope.launch {
+                    delay(2000)
+                    android.util.Log.i("HomeVM", "login delayed force refresh")
+                    load(activity, force = true)
+                }
+            }
+        }
+        if (force) {
             // 强制刷新不铺旧快照，加载态明确可见，避免看起来没刷新
             shownSnapshot = null
             android.util.Log.i("HomeVM", "force refresh api config")

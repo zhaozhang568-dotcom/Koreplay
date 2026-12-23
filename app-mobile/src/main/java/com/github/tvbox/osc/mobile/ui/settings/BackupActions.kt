@@ -122,7 +122,7 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) cursor.getString(0) else null
         }
-    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Koreplay 备份"
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "影视车备份"
 }
 
 @Composable

@@ -241,7 +241,7 @@ internal class MarketViewModel(application: Application) : AndroidViewModel(appl
     private fun launchPendingApk() {
         val file = pendingApk ?: return
         val launched = repository.launchApkInstaller(file)
-        val target = pendingApkTarget ?: Triple("host", "Koreplay 本体", "")
+        val target = pendingApkTarget ?: Triple("host", "影视车本体", "")
         val status = if (launched) MarketResultStatus.APK_LAUNCHED else MarketResultStatus.APK_PERMISSION
         val text = if (launched) "已打开 Android 系统安装界面，请按系统提示完成安装。"
         else "请先在系统设置中允许本应用安装安装包，返回后点击「继续安装本体」。"

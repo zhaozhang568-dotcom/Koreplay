@@ -276,7 +276,7 @@ fun SettingsScreen(
                         (context as? android.app.Activity)?.recreate()
                     },
                 )
-                SettingsRow(icon = Icons.Rounded.Info, iconColor = SettingsTint.Blue, title = "关于 Koreplay",
+                SettingsRow(icon = Icons.Rounded.Info, iconColor = SettingsTint.Blue, title = "关于影视车",
                     value = "v${versionName(context)}",
                     onClick = onAbout,
                     divider = hasTrailing("其他"),

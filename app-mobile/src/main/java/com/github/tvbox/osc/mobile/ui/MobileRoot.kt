@@ -1303,7 +1303,7 @@ fun MobileRoot() {
                     val previewUpdateNames = if (com.github.tvbox.osc.mobile.BuildConfig.DEBUG &&
                         activity?.intent?.getBooleanExtra("debug_preview_update_notice", false) == true &&
                         updates.isEmpty()
-                    ) listOf("Koreplay 本体", "界面插件") else updates.map { it.name }
+                    ) listOf("影视车本体", "界面插件") else updates.map { it.name }
                     var updateNoticeHeight by remember { mutableStateOf(0.dp) }
                     if (previewUpdateNames.isNotEmpty()) {
                         Box(

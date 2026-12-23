@@ -176,7 +176,7 @@ fun LogSettingScreen(onBack: () -> Unit) {
                 Toast.makeText(context, "没有可导出的日志", Toast.LENGTH_SHORT).show()
             } else {
                 try {
-                    context.startActivity(DiagnosticLogger.shareIntent(context, zip, "Koreplay 诊断日志"))
+                    context.startActivity(DiagnosticLogger.shareIntent(context, zip, "影视车诊断日志"))
                 } catch (_: ActivityNotFoundException) {
                     Toast.makeText(context, "没有找到可以分享的应用", Toast.LENGTH_SHORT).show()
                 }
@@ -214,7 +214,7 @@ fun LogSettingScreen(onBack: () -> Unit) {
         bottomBar = if (selected != null) {
             {
                 LogDetailActionBar(
-                    onShare = { shareFile(selected!!, "Koreplay 日志 · ${selected!!.getName()}") },
+                    onShare = { shareFile(selected!!, "影视车日志 · ${selected!!.getName()}") },
                     onCopy = ::copyDetail,
                     onDelete = { confirmDeleteSelected = true },
                 )

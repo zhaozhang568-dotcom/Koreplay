@@ -110,7 +110,7 @@ object InternalAuth {
                     ?: return@withContext "服务器返回异常，请稍后重试"
                 val status = json.optString("status").trim().lowercase()
                 if (status in setOf("success", "ok", "1", "true")) null
-                else json.optString("message").ifBlank { "登录失败，请检查账号信息" }
+                else json.optString("message").ifBlank { "登录失败（status=$status）" }
             }
         } catch (e: Exception) {
             "网络连接失败，请检查网络后重试"

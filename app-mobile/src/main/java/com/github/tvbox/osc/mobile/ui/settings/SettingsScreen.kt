@@ -258,6 +258,17 @@ fun SettingsScreen(
                     onClick = onChangelog,
                 )
                 SettingsRow(icon = Icons.Rounded.Gavel, iconColor = SettingsTint.Brown, title = "免责声明", onClick = { showDisclaimer = true })
+                SettingsRow(icon = Icons.Rounded.Link, iconColor = SettingsTint.Blue, title = "复制登录链接",
+                    value = InternalAuth.savedUser().ifBlank { null },
+                    onClick = {
+                        val url = InternalAuth.loginUrl()
+                        if (url.isNotBlank()) {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("loginUrl", url))
+                            Toast.makeText(context, "登录链接已复制", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
                 SettingsRow(icon = Icons.Rounded.Logout, iconColor = SettingsTint.Red, title = "退出登录",
                     value = InternalAuth.savedUser().ifBlank { null },
                     onClick = {

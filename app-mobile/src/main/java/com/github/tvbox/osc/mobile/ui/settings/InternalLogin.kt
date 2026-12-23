@@ -26,16 +26,13 @@ import androidx.compose.material.icons.rounded.PhoneIphone
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,20 +48,14 @@ import com.github.tvbox.osc.mobile.ui.adaptive.horizontalSafePadding
 import com.github.tvbox.osc.mobile.ui.adaptive.readableWidth
 import com.orhanobut.hawk.Hawk
 import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.json.JSONObject
 
-/** 内部专用强制登录：启动先校验，未通过不进主界面。凭证存 Hawk 供下次自动复验。 */
+/** 内部专用登录：填账号即进，保存后生成登录链接存 Hawk，不做服务器校验。 */
 object InternalAuth {
     private const val KEY_USER = "internalLoginUser"
     private const val KEY_PASS = "internalLoginPass"
     private const val KEY_IMEI = "internalLoginImei"
     private const val KEY_OK = "internalLoginOk"
+    private const val KEY_URL = "internalLoginUrl"
 
     data class Saved(val user: String, val pass: String, val imei: String)
 
@@ -81,6 +72,19 @@ object InternalAuth {
         Hawk.put(KEY_PASS, pass)
         Hawk.put(KEY_IMEI, imei)
         Hawk.put(KEY_OK, true)
+        Hawk.put(KEY_URL, buildLoginUrl(user, pass, imei))
+    }
+
+    fun buildLoginUrl(user: String, pass: String, imei: String): String {
+        fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
+        return "https://vip.115yun.cc/login.php?username=${enc(user)}&password=${enc(pass)}&imei=${enc(imei)}"
+    }
+
+    fun loginUrl(): String {
+        val url = Hawk.get<String>(KEY_URL, "").orEmpty()
+        if (url.isNotBlank()) return url
+        val saved = saved() ?: return ""
+        return buildLoginUrl(saved.user, saved.pass, saved.imei)
     }
 
     fun clear() {
@@ -88,85 +92,27 @@ object InternalAuth {
         Hawk.delete(KEY_PASS)
         Hawk.delete(KEY_IMEI)
         Hawk.delete(KEY_OK)
+        Hawk.delete(KEY_URL)
     }
 
     fun savedUser(): String = Hawk.get<String>(KEY_USER, "").orEmpty()
 
-    private val client by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
-    }
-
-    /** 返回 null 表示成功，否则为要展示的失败原因。 */
-    suspend fun verify(user: String, pass: String, imei: String): String? = withContext(Dispatchers.IO) {
-        fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
-        val url = "https://vip.115yun.cc/login.php?username=${enc(user)}&password=${enc(pass)}&imei=${enc(imei)}"
-        try {
-            client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-                val body = resp.body()?.string().orEmpty()
-                val json = runCatching { JSONObject(body) }.getOrNull()
-                    ?: return@withContext "服务器返回异常，请稍后重试"
-                val status = json.optString("status").trim().lowercase()
-                if (status in setOf("success", "ok", "1", "true")) null
-                else json.optString("message").ifBlank { "登录失败（status=$status）" }
-            }
-        } catch (e: Exception) {
-            "网络连接失败，请检查网络后重试"
-        }
-    }
 }
 
-private enum class LoginState { Checking, Form, Authed }
+private enum class LoginState { Form, Authed }
 
 @Composable
 fun InternalLoginGate(content: @Composable () -> Unit) {
-    var state by remember { mutableStateOf(LoginState.Checking) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) {
-        val saved = InternalAuth.saved()
-        if (saved == null) {
-            state = LoginState.Form
-        } else {
-            val fail = InternalAuth.verify(saved.user, saved.pass, saved.imei)
-            if (fail == null) {
-                state = LoginState.Authed
-            } else {
-                error = fail
-                state = LoginState.Form
-            }
-        }
+    var state by remember {
+        mutableStateOf(if (InternalAuth.saved() != null) LoginState.Authed else LoginState.Form)
     }
-
     when (state) {
         LoginState.Authed -> content()
-        LoginState.Checking -> {
-            Box(
-                Modifier.fillMaxSize().background(CinemaBg),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = CinemaGold)
-                    Spacer(Modifier.height(16.dp))
-                    Text("正在验证登录…", fontSize = 15.sp, color = CinemaMuted)
-                }
-            }
-        }
         LoginState.Form -> LoginForm(
-            initialError = error,
-            onSubmit = { user, pass, imei, done ->
-                scope.launch {
-                    val fail = InternalAuth.verify(user, pass, imei)
-                    if (fail == null) {
-                        InternalAuth.save(user, pass, imei)
-                        state = LoginState.Authed
-                    } else {
-                        done(fail)
-                    }
-                }
+            initialError = null,
+            onSubmit = { user, pass, imei, _ ->
+                InternalAuth.save(user, pass, imei)
+                state = LoginState.Authed
             },
         )
     }

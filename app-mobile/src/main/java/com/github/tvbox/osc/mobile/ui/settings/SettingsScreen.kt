@@ -222,7 +222,8 @@ fun SettingsScreen(
                 ExtensionRows("服务与存储", before = true)
                 SettingsRow(icon = Icons.Rounded.SmartToy, iconColor = SettingsTint.Purple, title = "AI 助手",
                     value = remember(aiKeyVersion) {
-                        if (com.github.tvbox.osc.mobile.data.AiAssistant.hasKey()) "已填 Key · " + com.github.tvbox.osc.mobile.data.AiAssistant.model()
+                        if (com.github.tvbox.osc.mobile.data.AiAssistant.userKey().isNotBlank()) "自填 Key · " + com.github.tvbox.osc.mobile.data.AiAssistant.model()
+                        else if (com.github.tvbox.osc.mobile.data.AiAssistant.hasBuiltinKey()) "内置 Key · " + com.github.tvbox.osc.mobile.data.AiAssistant.model()
                         else "未填 Key"
                     },
                     onClick = { showAiKey = true })
@@ -321,7 +322,7 @@ private fun versionName(context: Context): String = runCatching {
 
 @Composable
 private fun AiKeyDialog(onDismiss: () -> Unit) {
-    var key by remember { mutableStateOf(com.github.tvbox.osc.mobile.data.AiAssistant.apiKey()) }
+    var key by remember { mutableStateOf(com.github.tvbox.osc.mobile.data.AiAssistant.userKey()) }
     var model by remember { mutableStateOf(com.github.tvbox.osc.mobile.data.AiAssistant.model()) }
     AlertDialog(
         onDismissRequest = onDismiss,

@@ -1,6 +1,8 @@
 package com.github.tvbox.osc.mobile.data
 
+import android.util.Base64
 import com.github.tvbox.osc.api.ApiConfig
+import com.github.tvbox.osc.mobile.BuildConfig
 import com.github.tvbox.osc.util.ApiLinkCrypto
 import com.github.tvbox.osc.viewmodel.SourceViewModel
 import com.orhanobut.hawk.Hawk
@@ -20,7 +22,7 @@ import java.net.URL
 
 /**
  * 壳内 AI：智谱 GLM-4.7-Flash（免费，OpenAI 兼容）。
- * API Key 加密存储（ApiLinkCrypto AES-GCM），设置页填写。
+ * Key 编译注入内置（混淆），设置页自填可覆盖（ApiLinkCrypto AES-GCM 加密存储）。
  * 聊天走 chat/completions；搜片意图由模型提取关键词后调站源搜索。
  */
 object AiAssistant {
@@ -29,7 +31,25 @@ object AiAssistant {
     const val DEFAULT_MODEL = "glm-4.7-flash"
     private const val ENDPOINT = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
 
-    fun apiKey(): String = ApiLinkCrypto.decryptSecret(Hawk.get<String>(KEY_API_KEY, "") ?: "")
+    /** 设置页自填的 Key（加密存储），为空则用内置。 */
+    fun userKey(): String = ApiLinkCrypto.decryptSecret(Hawk.get<String>(KEY_API_KEY, "") ?: "")
+
+    /** 编译注入的内置 Key（XOR+Base64 混淆，运行时解码），无明文落包。 */
+    private fun builtinKey(): String = runCatching {
+        val obf = BuildConfig.ZHIPU_KEY_OBF
+        if (obf.isBlank()) return ""
+        val mask = "yingshiche-ai-2026".toByteArray(Charsets.UTF_8)
+        val xored = Base64.decode(obf, Base64.DEFAULT)
+        val raw = ByteArray(xored.size) { i ->
+            (xored[i].toInt() xor mask[i % mask.size].toInt() xor (i and 0xFF)).toByte()
+        }
+        String(raw, Charsets.UTF_8)
+    }.getOrDefault("")
+
+    fun hasBuiltinKey(): Boolean = builtinKey().isNotBlank()
+
+    /** 生效 Key：设置自填优先覆盖内置，内部用户免填直接用内置。 */
+    fun apiKey(): String = userKey().ifBlank { builtinKey() }
     fun hasKey(): Boolean = apiKey().isNotBlank()
     fun saveKey(key: String) {
         val trimmed = key.trim()
@@ -53,7 +73,7 @@ object AiAssistant {
     /** 发一轮对话，返回回复与可选搜片关键词。失败抛异常带可读信息。 */
     suspend fun chat(history: List<Pair<String, String>>): Reply = withContext(Dispatchers.IO) {
         val key = apiKey()
-        if (key.isBlank()) throw IllegalStateException("还没填 API Key，去设置页「AI 助手」填写")
+        if (key.isBlank()) throw IllegalStateException("AI 未配置 Key，去设置页「AI 助手」填写")
         val messages = JSONArray()
         messages.put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
         history.takeLast(12).forEach { (role, content) ->

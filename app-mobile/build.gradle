@@ -54,6 +54,18 @@ android {
         versionName '1.6.0'
         versionCode productPackageVersionCode(versionName)
         buildConfigField 'String', 'HOST_COMPONENT_VERSION', '"' + hostComponentVersion + '"'
+        // 壳内 AI 内置智谱 Key：编译时从环境变量 ZHIPU_API_KEY 注入（GitHub Secret），
+        // XOR+Base64 混淆后进 BuildConfig，dex 里无明文；未设置则为空串，走设置页自填。
+        def zhipuKeyRaw = (System.getenv('ZHIPU_API_KEY') ?: '').trim()
+        def zhipuObf = ''
+        if (zhipuKeyRaw) {
+            def mask = 'yingshiche-ai-2026'.bytes
+            def raw = zhipuKeyRaw.bytes
+            def xored = new byte[raw.length]
+            for (int i = 0; i < raw.length; i++) xored[i] = (byte) (raw[i] ^ mask[i % mask.length] ^ (i & 0xFF))
+            zhipuObf = java.util.Base64.encoder.encodeToString(xored)
+        }
+        buildConfigField 'String', 'ZHIPU_KEY_OBF', '"' + zhipuObf + '"'
         buildConfigField 'int', 'HOST_COMPONENT_VERSION_CODE', hostComponentVersionCode.toString()
         multiDexEnabled true
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'

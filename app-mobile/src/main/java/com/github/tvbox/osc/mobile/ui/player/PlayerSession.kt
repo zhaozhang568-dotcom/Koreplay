@@ -588,7 +588,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         ) {
             resumePosition = videoView.currentPosition
         }
-        PlayerHelper.updateCfg(videoView)
+        PlayerHelper.updateCfg(videoView, engine)
         activeRender = PlaybackPrefs.render
         // 换成 SurfaceView 后左右翻转失效，状态也一起清掉
         if (!canMirror && mirrored) {

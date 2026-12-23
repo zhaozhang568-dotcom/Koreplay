@@ -98,7 +98,12 @@ public class PlayerHelper {
     }
 
     public static void updateCfg(VideoView videoView) {
-        int playType = Hawk.get(HawkConfig.PLAY_TYPE, 2);
+        updateCfg(videoView, -1);
+    }
+
+    /** forcePlayType >= 0 时按会话内核选工厂，不读 Hawk 默认值（MPV 失败自动切 EXO 用） */
+    public static void updateCfg(VideoView videoView, int forcePlayType) {
+        int playType = forcePlayType >= 0 ? forcePlayType : Hawk.get(HawkConfig.PLAY_TYPE, 2);
         PlayerFactory playerFactory;
         if (playType == 1) {
             com.github.tvbox.osc.security.ExecutionGuard.require("ijk");

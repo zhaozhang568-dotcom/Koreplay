@@ -63,6 +63,7 @@ object MobileWebSniffer {
         sourceKey: String = "",
         click: String = "",
         allowInteractiveChallenge: Boolean = true,
+        probe: Boolean = true,
     ): Result {
         val initialUrl = MobileWebSniffRules.httpUrl(url)
             ?: throw IOException("网页解析只支持 HTTP 或 HTTPS 地址")
@@ -96,7 +97,7 @@ object MobileWebSniffer {
         }
         fun remaining() = timeoutMs - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
         // MIME 探测只读取响应头，跳转时重新计算凭据；源自定义识别拥有最终决定权。
-        if (spider == null && remaining() > 0 && !rules.isExcluded(initialUrl, initialUrl)) {
+        if (probe && spider == null && remaining() > 0 && !rules.isExcluded(initialUrl, initialUrl)) {
             withTimeoutOrNull(minOf(remaining(), 2_500)) { probeMedia(initialUrl, initialHeaders, rules) }
                 ?.let { return it }
         }
@@ -121,6 +122,7 @@ object MobileWebSniffer {
         var generation = 0
         var rulesGeneration = -1
         var failed = false
+        var reloads = 0
         var closed = false
         var poll: Job? = null
         var automationCancel: (() -> Unit)? = null
@@ -278,7 +280,11 @@ object MobileWebSniffer {
                 }
 
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (request.isForMainFrame) loadError(browser, "网页加载失败，请检查地址和网络")
+                    if (!request.isForMainFrame) return
+                    val retryable = error.errorCode in intArrayOf(
+                        WebViewClient.ERROR_HOST_LOOKUP, WebViewClient.ERROR_CONNECT,
+                        WebViewClient.ERROR_TIMEOUT, WebViewClient.ERROR_IO)
+                    loadError(browser, "网页加载失败，请检查地址和网络", retryable)
                 }
 
                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -286,7 +292,7 @@ object MobileWebSniffer {
                         key.equals("cf-mitigated", true) && value.equals("challenge", true)
                     }
                     if (challenge) showChallenge(browser)
-                    else if (request.isForMainFrame && response.statusCode >= 400) loadError(browser, "网页加载失败：HTTP ${response.statusCode}")
+                    else if (request.isForMainFrame && response.statusCode >= 400) loadError(browser, "网页加载失败：HTTP ${response.statusCode}", response.statusCode == 403 || response.statusCode >= 500)
                 }
 
                 override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -330,7 +336,16 @@ object MobileWebSniffer {
             }
         }
 
-        private fun loadError(browser: Browser, message: String) {
+        private fun loadError(browser: Browser, message: String, retryable: Boolean = false) {
+            // Cold-start DNS/connect/403 failures often succeed on one reload.
+            if (retryable && browser.reloads < 1 && active.get() && !result.isCompleted && !browser.closed) {
+                browser.reloads++
+                handler.postDelayed({
+                    if (active.get() && !result.isCompleted && !browser.closed && !browser.failed)
+                        browser.view.loadUrl(browser.initialUrl, browser.headers)
+                }, 600)
+                return
+            }
             browser.failed = true
             browser.poll?.cancel()
             browser.automationCancel?.invoke()

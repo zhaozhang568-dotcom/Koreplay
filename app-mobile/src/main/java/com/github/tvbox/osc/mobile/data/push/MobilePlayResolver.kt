@@ -80,6 +80,7 @@ object MobilePlayResolver {
             sourceKey: String,
             click: String,
             allowInteractiveChallenge: Boolean,
+            probe: Boolean = true,
         ): Result = sniff(url, headers, timeoutMs, sourceKey, click)
         suspend fun json(url: String, headers: Map<String, String>): JSONObject
         suspend fun extension(parser: Parser, parsers: List<Parser>, flag: String, url: String): JSONObject?
@@ -194,11 +195,11 @@ object MobilePlayResolver {
     ): Result {
         val parserHeaders = headersOrFallback(parser.headers(), headers)
         val result = when (parser.type) {
-            0 -> backend.sniff(normalizeUrl(parser.url + input, backend), parserHeaders, timeoutMs, sourceKey, click, allowInteractiveChallenge).copy(parsed = true)
+            0 -> backend.sniff(normalizeUrl(parser.url + input, backend), parserHeaders, timeoutMs, sourceKey, click, allowInteractiveChallenge, probe = parser.url.isBlank()).copy(parsed = true)
             1 -> resolveJson(request(timeoutMs) { backend.json(parser.url + input, parserHeaders) }, parserHeaders, sourceKey, click, timeoutMs, backend, allowInteractiveChallenge)
             2, 3 -> resolveJson(request(timeoutMs) { backend.extension(parser, configuration.parsers, flag, input) }
                 ?: throw IOException("解析器未返回播放地址"), parserHeaders, sourceKey, click, timeoutMs, backend, allowInteractiveChallenge)
-            4 -> superParse(input, flag, timeoutMs, configuration, backend, allowInteractiveChallenge)
+            4 -> superParse(input, parserHeaders, sourceKey, flag, click, timeoutMs, configuration, backend, allowInteractiveChallenge)
             else -> throw IOException("不支持的解析器类型：${parser.type}")
         }
         return result.copy(from = result.from.ifBlank { parser.name })
@@ -215,7 +216,10 @@ object MobilePlayResolver {
 
     private suspend fun superParse(
         input: String,
+        headers: Map<String, String>,
+        sourceKey: String,
         flag: String,
+        click: String,
         timeoutMs: Long,
         configuration: Configuration,
         backend: Backend,
@@ -236,7 +240,7 @@ object MobilePlayResolver {
             val jobs = candidates.map { parser -> launch {
                 try {
                     val result = gate.withPermit {
-                        resolveParser(parser, input, emptyMap(), "", flag, parser.click, timeoutMs, configuration, backend, allowInteractiveChallenge)
+                        resolveParser(parser, input, headers, sourceKey, flag, click.ifBlank { parser.click }, timeoutMs, configuration, backend, allowInteractiveChallenge)
                     }
                     results.send(kotlin.Result.success(result))
                 } catch (error: CancellationException) {
@@ -277,7 +281,7 @@ object MobilePlayResolver {
         return if (rawUrl.startsWith("video://") || payload.optInt("parse", response.optInt("parse", 0)) == 1 ||
             payload.optInt("jx", response.optInt("jx", 0)) == 1) {
             val click = payload.optString("click").ifBlank { response.optString("click") }.ifBlank { fallbackClick }
-            backend.sniff(url, headers, timeoutMs, sourceKey, click, allowInteractiveChallenge).copy(parsed = true)
+            backend.sniff(url, headers, timeoutMs, sourceKey, click, allowInteractiveChallenge, probe = false).copy(parsed = true)
         } else Result(url, headers, true)
     }
 
@@ -345,8 +349,9 @@ object MobilePlayResolver {
             sourceKey: String,
             click: String,
             allowInteractiveChallenge: Boolean,
+            probe: Boolean,
         ): Result {
-            val sniffed = MobileWebSniffer.resolve(url, headers, timeoutMs, sourceKey, click, allowInteractiveChallenge)
+            val sniffed = MobileWebSniffer.resolve(url, headers, timeoutMs, sourceKey, click, allowInteractiveChallenge, probe)
             return Result(sniffed.url, sniffed.headers, true)
         }
 

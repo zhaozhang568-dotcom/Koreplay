@@ -1,0 +1,275 @@
+package com.github.tvbox.osc.mobile.ui.ai
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.SubcomposeAsyncImage
+import com.github.tvbox.osc.mobile.data.AiAssistant
+import com.github.tvbox.osc.mobile.data.VodItem
+import com.github.tvbox.osc.mobile.ui.adaptive.bottomNavClearance
+import kotlinx.coroutines.launch
+
+private data class AiMessage(
+    val role: String, // user / assistant
+    val text: String,
+    val results: List<VodItem> = emptyList(),
+    val searching: Boolean = false,
+)
+
+/** 壳内 AI 页：聊天 + 搜片结果卡片，点卡片进详情。 */
+@Composable
+fun AiChatScreen(
+    onOpenDetail: (VodItem) -> Unit,
+    onGoSettings: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val messages = remember {
+        mutableStateListOf(
+            AiMessage(
+                "assistant",
+                if (AiAssistant.hasKey()) "你好，我是影视车 AI。想看什么直接说，比如「找一下流浪地球」或「推荐几部悬疑剧」。"
+                else "还没填 API Key。去设置页「AI 助手」填智谱 Key（GLM-4.7-Flash 免费），填好就能聊天搜片。",
+            )
+        )
+    }
+    var input by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    }
+
+    fun send() {
+        val text = input.trim()
+        if (text.isEmpty() || busy) return
+        input = ""
+        messages.add(AiMessage("user", text))
+        busy = true
+        scope.launch {
+            try {
+                val history = messages
+                    .filter { it.text.isNotBlank() }
+                    .map { it.role to it.text }
+                val reply = AiAssistant.chat(history)
+                val keyword = reply.searchKeyword
+                if (keyword.isNullOrBlank()) {
+                    messages.add(AiMessage("assistant", reply.text))
+                } else {
+                    val index = messages.size
+                    messages.add(AiMessage("assistant", reply.text, searching = true))
+                    val results = runCatching { AiAssistant.searchVod(keyword) }
+                        .getOrDefault(emptyList())
+                    messages[index] = AiMessage(
+                        "assistant",
+                        if (results.isEmpty()) "${reply.text}\n没搜到「$keyword」，换个说法试试。"
+                        else reply.text,
+                        results = results,
+                    )
+                }
+            } catch (e: Exception) {
+                messages.add(AiMessage("assistant", e.message ?: "AI 出错了，稍后再试"))
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp),
+    ) {
+        Text(
+            "AI 助手",
+            fontSize = 30.sp,
+            fontWeight = FontWeight.Bold,
+            color = scheme.onSurface,
+            modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp),
+        )
+        if (!AiAssistant.hasKey()) {
+            Button(onClick = onGoSettings, modifier = Modifier.padding(bottom = 8.dp)) {
+                Text("去设置填 API Key")
+            }
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(messages) { msg ->
+                MessageBubble(msg, onOpenDetail)
+            }
+            if (busy) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("AI 思考中…", color = scheme.onSurfaceVariant, fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(
+                    top = 8.dp,
+                    bottom = bottomNavClearance(
+                        96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                    ),
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("想看什么，或随便聊聊") },
+                singleLine = true,
+                shape = RoundedCornerShape(24.dp),
+            )
+            IconButton(onClick = { send() }, enabled = !busy && input.isNotBlank()) {
+                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "发送")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageBubble(msg: AiMessage, onOpenDetail: (VodItem) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val isUser = msg.role == "user"
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
+    ) {
+        Box(
+            Modifier
+                .widthIn(max = 320.dp)
+                .clip(
+                    RoundedCornerShape(
+                        topStart = 18.dp, topEnd = 18.dp,
+                        bottomStart = if (isUser) 18.dp else 4.dp,
+                        bottomEnd = if (isUser) 4.dp else 18.dp,
+                    )
+                )
+                .background(if (isUser) scheme.primary else scheme.surfaceVariant)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Text(
+                msg.text,
+                color = if (isUser) scheme.onPrimary else scheme.onSurfaceVariant,
+                fontSize = 15.sp,
+            )
+        }
+        if (msg.searching) {
+            Row(
+                Modifier.padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("正在站源里搜…", color = scheme.onSurfaceVariant, fontSize = 13.sp)
+            }
+        }
+        if (msg.results.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(msg.results) { item ->
+                    VodResultCard(item) { onOpenDetail(item) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VodResultCard(item: VodItem, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .width(110.dp)
+            .clickable { onClick() },
+    ) {
+        SubcomposeAsyncImage(
+            model = item.pic,
+            contentDescription = item.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .width(110.dp)
+                .height(154.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(scheme.surfaceVariant),
+        )
+        Text(
+            item.name,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        val sub = listOf(item.note, item.year.takeIf { it > 0 }?.toString().orEmpty())
+            .filter { it.isNotBlank() }.joinToString(" · ")
+        if (sub.isNotBlank()) {
+            Text(
+                sub,
+                fontSize = 11.sp,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}

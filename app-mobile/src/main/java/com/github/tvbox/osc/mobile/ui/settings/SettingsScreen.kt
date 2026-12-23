@@ -12,6 +12,7 @@ import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -103,6 +104,8 @@ fun SettingsScreen(
         .collectAsStateWithLifecycle()
     var cacheSize by remember { mutableStateOf<String?>(null) }
     var showDisclaimer by remember { mutableStateOf(false) }
+    var showAiKey by remember { mutableStateOf(false) }
+    var aiKeyVersion by remember { mutableStateOf(0) }
     val tmdbConfigured = remember { com.github.tvbox.osc.mobile.tmdb.TmdbApi.isConfigured }
     var installedPluginCount by remember { mutableStateOf<Int?>(null) }
 
@@ -217,6 +220,12 @@ fun SettingsScreen(
 
             SettingsGroup("服务与存储") {
                 ExtensionRows("服务与存储", before = true)
+                SettingsRow(icon = Icons.Rounded.SmartToy, iconColor = SettingsTint.Purple, title = "AI 助手",
+                    value = remember(aiKeyVersion) {
+                        if (com.github.tvbox.osc.mobile.data.AiAssistant.hasKey()) "已填 Key · " + com.github.tvbox.osc.mobile.data.AiAssistant.model()
+                        else "未填 Key"
+                    },
+                    onClick = { showAiKey = true })
                 SettingsRow(icon = Icons.Rounded.Backup, iconColor = SettingsTint.Blue, title = "备份与同步",
                     value = "本地备份 · WebDAV", onClick = onBackupSync)
                 SettingsRow(icon = Icons.Rounded.CleaningServices, iconColor = SettingsTint.Teal, title = "存储与缓存",
@@ -294,6 +303,9 @@ fun SettingsScreen(
     if (showDisclaimer) {
         DisclaimerDialog(onDismiss = { showDisclaimer = false })
     }
+    if (showAiKey) {
+        AiKeyDialog(onDismiss = { showAiKey = false; aiKeyVersion++ })
+    }
 }
 
 /** 壁纸入口副标题：已启用 · 类型 / 未启用 */
@@ -305,3 +317,46 @@ private fun wallpaperSubtitle(
 private fun versionName(context: Context): String = runCatching {
     context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
 }.getOrDefault("")
+
+
+@Composable
+private fun AiKeyDialog(onDismiss: () -> Unit) {
+    var key by remember { mutableStateOf(com.github.tvbox.osc.mobile.data.AiAssistant.apiKey()) }
+    var model by remember { mutableStateOf(com.github.tvbox.osc.mobile.data.AiAssistant.model()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("AI 助手") },
+        text = {
+            Column {
+                Text("智谱 GLM-4.7-Flash 免费模型。在 open.bigmodel.cn 注册后建 API Key 填这里，加密存储。")
+                Spacer(Modifier.height(12.dp))
+                androidx.compose.material3.OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = it },
+                    label = { Text("API Key") },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                androidx.compose.material3.OutlinedTextField(
+                    value = model,
+                    onValueChange = { model = it },
+                    label = { Text("模型") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                com.github.tvbox.osc.mobile.data.AiAssistant.saveKey(key)
+                com.github.tvbox.osc.mobile.data.AiAssistant.saveModel(model)
+                onDismiss()
+            }) { Text("保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}

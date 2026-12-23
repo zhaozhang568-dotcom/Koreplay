@@ -171,6 +171,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.ui.text.style.TextOverflow
@@ -210,10 +212,11 @@ private class Tab private constructor(
 
     companion object {
         val Home = Tab("home", "首页", Icons.Outlined.Home, Icons.Rounded.Home, 0)
+        val Ai = Tab("ai", "AI", Icons.Outlined.SmartToy, Icons.Rounded.SmartToy, 20)
         val Channel = Tab("channel", "频道", Icons.Outlined.LiveTv, Icons.Rounded.LiveTv, 30)
         val ShortDrama = Tab("shortDrama", "短剧", Icons.Outlined.Movie, Icons.Rounded.Movie, 40)
         val Settings = Tab("settings", "设置", Icons.Outlined.Settings, Icons.Rounded.Settings, 100)
-        private val builtins = listOf(Home, Channel, ShortDrama, Settings)
+        private val builtins = listOf(Home, Ai, Channel, ShortDrama, Settings)
 
         fun of(tab: com.github.tvbox.osc.mobile.extension.NavTab) =
             Tab("ext:" + tab.id, tab.label, tab.icon, tab.activeIcon, tab.order, tab)
@@ -1108,6 +1111,11 @@ fun MobileRoot() {
                                 },
                                 onEnsureSections = homeVm::ensureSections,
                                 onSubPageChanged = { homeSubPage = it },
+                            )
+
+                            Tab.Ai -> com.github.tvbox.osc.mobile.ui.ai.AiChatScreen(
+                                onOpenDetail = { item -> openVodItem(item) },
+                                onGoSettings = { tab = Tab.Settings },
                             )
 
                             Tab.Channel -> LiveScreen(

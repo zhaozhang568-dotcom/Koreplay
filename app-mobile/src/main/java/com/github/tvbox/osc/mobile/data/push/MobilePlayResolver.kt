@@ -12,7 +12,10 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
@@ -223,28 +226,37 @@ object MobilePlayResolver {
             all.filter { it.matchesFlag(flag) }.ifEmpty { all }
         }
         if (candidates.isEmpty()) throw IOException("没有可用的网页或 JSON 解析器")
-        val results = Channel<kotlin.Result<Result>>(Channel.UNLIMITED)
-        val jobs = candidates.map { parser -> launch {
+        // Cold start: unlimited parallel WebViews/requests fail fast and all die.
+        // Cap concurrency and retry one round (what manual refresh used to do).
+        var failure: Throwable? = null
+        repeat(2) { round ->
+            if (round > 0) delay(800)
+            val gate = Semaphore(4)
+            val results = Channel<kotlin.Result<Result>>(Channel.UNLIMITED)
+            val jobs = candidates.map { parser -> launch {
+                try {
+                    val result = gate.withPermit {
+                        resolveParser(parser, input, emptyMap(), "", flag, parser.click, timeoutMs, configuration, backend, allowInteractiveChallenge)
+                    }
+                    results.send(kotlin.Result.success(result))
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    results.send(kotlin.Result.failure(error))
+                }
+            } }
             try {
-                results.send(kotlin.Result.success(resolveParser(parser, input, emptyMap(), "", flag, parser.click, timeoutMs, configuration, backend, allowInteractiveChallenge)))
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                results.send(kotlin.Result.failure(error))
+                repeat(candidates.size) {
+                    val result = results.receive()
+                    result.getOrNull()?.let { return@coroutineScope it }
+                    failure = result.exceptionOrNull()
+                }
+            } finally {
+                jobs.forEach { it.cancel() }
+                results.close()
             }
-        } }
-        try {
-            var failure: Throwable? = null
-            repeat(candidates.size) {
-                val result = results.receive()
-                result.getOrNull()?.let { return@coroutineScope it }
-                failure = result.exceptionOrNull()
-            }
-            throw IOException("所有解析器均未找到播放地址", failure)
-        } finally {
-            jobs.forEach { it.cancel() }
-            results.close()
         }
+        throw IOException("所有解析器均未找到播放地址", failure)
     }
 
     private suspend fun resolveJson(

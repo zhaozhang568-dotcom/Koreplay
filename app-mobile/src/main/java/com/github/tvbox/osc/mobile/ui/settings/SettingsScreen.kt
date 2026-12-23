@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.LiveTv
@@ -257,6 +258,13 @@ fun SettingsScreen(
                     onClick = onChangelog,
                 )
                 SettingsRow(icon = Icons.Rounded.Gavel, iconColor = SettingsTint.Brown, title = "免责声明", onClick = { showDisclaimer = true })
+                SettingsRow(icon = Icons.Rounded.Logout, iconColor = SettingsTint.Red, title = "退出登录",
+                    value = InternalAuth.savedUser().ifBlank { null },
+                    onClick = {
+                        InternalAuth.clear()
+                        (context as? android.app.Activity)?.recreate()
+                    },
+                )
                 SettingsRow(icon = Icons.Rounded.Info, iconColor = SettingsTint.Blue, title = "关于 Koreplay",
                     value = "v${versionName(context)}",
                     onClick = onAbout,

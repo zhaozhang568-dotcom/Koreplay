@@ -70,6 +70,14 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver {
         mMpv.setOptionString("vo", "gpu");
         mMpv.setOptionString("gpu-context", "android");
         mMpv.setOptionString("hwdec", "mediacodec");
+        mMpv.setOptionString("hwdec-codecs", "all");
+        mMpv.setOptionString("scale", "bilinear");
+        mMpv.setOptionString("cscale", "bilinear");
+        mMpv.setOptionString("dscale", "bilinear");
+        mMpv.setOptionString("correct-downscaling", "no");
+        mMpv.setOptionString("linear-downscaling", "no");
+        mMpv.setOptionString("sigmoid-upscaling", "no");
+        mMpv.setOptionString("deband", "no");
         mMpv.setOptionString("video-sync", "audio");
         mMpv.setOptionString("framedrop", "vo");
         mMpv.setOptionString("idle", "yes");

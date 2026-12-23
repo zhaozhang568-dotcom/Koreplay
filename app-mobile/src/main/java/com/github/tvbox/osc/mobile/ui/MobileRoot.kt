@@ -1208,9 +1208,20 @@ fun MobileRoot() {
                                             .tabContentPadding(),
                                     ) {
                                         androidx.compose.runtime.CompositionLocalProvider(LocalTabPaddingApplied provides true) {
-                                            current.extension?.content?.invoke(
-                                                com.github.tvbox.osc.mobile.ui.adaptive.bottomNavClearance(48.dp),
-                                            )
+                                            // 扩展 tab 首帧抛错只显示错误，不连累整个界面闪退
+                                            val extError = remember(current.key) { mutableStateOf<String?>(null) }
+                                            if (extError.value == null) {
+                                                runCatching {
+                                                    current.extension?.content?.invoke(
+                                                        com.github.tvbox.osc.mobile.ui.adaptive.bottomNavClearance(48.dp),
+                                                    )
+                                                }.onFailure { error ->
+                                                    android.util.Log.e("MobileRoot", "Extension tab failed", error)
+                                                    extError.value = error.message ?: error.javaClass.simpleName
+                                                }
+                                            } else {
+                                                Text("插件页面打开失败：${extError.value}")
+                                            }
                                         }
                                     }
                                 }

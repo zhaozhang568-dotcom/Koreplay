@@ -112,14 +112,16 @@ fun SettingsScreen(
         cacheSize = runCatching {
             formatBytes(com.github.tvbox.osc.mobile.cache.CacheCenter.scan(context).total)
         }.getOrNull()
-        installedPluginCount = withContext(Dispatchers.IO) {
-            com.github.tvbox.osc.mobile.plugins.PluginPackageInstaller.installedPlugins(context).size
-        }
+        installedPluginCount = runCatching {
+            withContext(Dispatchers.IO) {
+                com.github.tvbox.osc.mobile.plugins.PluginPackageInstaller.installedPlugins(context).size
+            }
+        }.getOrNull()
     }
 
     // 扩展插件登记的设置项：order < 0 排在该组本体行前面，其余排在后面；
     // 不认识的分组标题各自成组，放在「其他」前面
-    val extensionEntries = remember { com.github.tvbox.osc.mobile.extension.MobileExtensions.registry.settingsEntries }
+    val extensionEntries = remember { runCatching { com.github.tvbox.osc.mobile.extension.MobileExtensions.registry.settingsEntries }.getOrDefault(emptyList()) }
     val knownGroups = setOf("内容源", "播放", "个性化", "服务与存储", "其他")
     fun extensionRows(group: String, before: Boolean) = extensionEntries.filter { it.group == group && (it.order < 0) == before }
     /** 本体最后一行后面还有扩展行时，它要画分隔线 */
@@ -132,7 +134,7 @@ fun SettingsScreen(
                 icon = entry.icon,
                 iconColor = entry.iconColor,
                 title = entry.title,
-                value = entry.value(),
+                value = runCatching { entry.value() }.getOrNull(),
                 onClick = { onExtensionEntry(entry) },
                 divider = before || index < entries.lastIndex,
             )
@@ -238,7 +240,7 @@ fun SettingsScreen(
                             icon = entry.icon,
                             iconColor = entry.iconColor,
                             title = entry.title,
-                            value = entry.value(),
+                            value = runCatching { entry.value() }.getOrNull(),
                             onClick = { onExtensionEntry(entry) },
                             divider = index < entries.lastIndex,
                         )

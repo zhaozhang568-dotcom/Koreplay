@@ -158,6 +158,8 @@ class HomeViewModel : ViewModel() {
                 return@load
             }
             if (force || ApiConfig.get().sourceBeanList.isEmpty()) {
+                // 长按 logo / 登录强制刷新：先清站源缓存，再不用缓存重拉接口配置
+                if (force) ApiConfig.get().clearAllSources()
                 sourcesReady = false
                 // 冷启动：接口和爬虫还在初始化，先把上次的首页铺出来
                 if (!force) showLatestSnapshot()

@@ -59,7 +59,7 @@ import com.github.tvbox.osc.util.PlayerHelper
 fun playbackSubtitle(): String = buildList {
     if (PlaybackPrefs.cinema) add("影院界面")
     add(PlayerHelper.getRenderName(PlaybackPrefs.render))
-    add(if (PlaybackPrefs.engine == 1) "IJK" else "EXO")
+    add(when (PlaybackPrefs.engine) { 1 -> "IJK"; 3 -> "MPV"; else -> "EXO" })
     if (PlaybackPrefs.autoPip) add("自动画中画")
     if (PlaybackPrefs.backgroundPlay) add("后台播放")
 }.joinToString(" · ")
@@ -228,12 +228,14 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                 }
             }
             SettingsBlock(title = "点播默认内核", hint = "播放器里临时切换的内核也会记在这里") {
-                SettingsChoices(listOf(2 to "EXO", 1 to "IJK"), engine.value, { engine.set(it) })
+                SettingsChoices(listOf(2 to "EXO", 1 to "IJK", 3 to "MPV"), engine.value, { engine.set(it) })
             }
             if (engine.value == 1) {
                 SettingsBlock(title = "IJK 解码方式", hint = "软解兼容性最好，硬解更省电") {
                     SettingsChoices(ijkCodecs.map { it to it }, ijkCodec.value, { ijkCodec.set(it) })
                 }
+            } else if (engine.value == 3) {
+                SettingsBlock(title = "MPV 内核", hint = "硬解 mediacodec-copy，字幕走 MPV 内置渲染；预缓存与无缝衔播仍为 EXO 专属") {}
             } else {
                 SettingsBlock(title = "EXO 视频解码", hint = "自动优先系统解码；遇到可恢复的视频解码错误时尝试 FFmpeg") {
                     SettingsChoices(listOf(0 to "自动", 1 to "系统", 2 to "FFmpeg 软解"), videoDecode.value, videoDecode::set)
@@ -354,13 +356,13 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                 onCheckedChange = nextPreload::set,
             )
             if (nextPreload.value) {
-                val exoPrecacheReady = engine.value != 1 && media3Installed
+                val exoPrecacheReady = engine.value == 2 && media3Installed
                 SettingsSwitchRow(
                     title = "下一集预缓存",
                     subtitle = if (exoPrecacheReady) {
                         "提前缓冲下一集开头片段实现切集秒开，播完或退页后自动清理"
                     } else {
-                        "当前仅 EXO 内核支持预缓存，IJK 下仍可享受下一集地址预加载"
+                        "当前仅 EXO 内核支持预缓存，IJK/MPV 下仍可享受下一集地址预加载"
                     },
                     checked = nextPrecache.value && exoPrecacheReady,
                     enabled = exoPrecacheReady,

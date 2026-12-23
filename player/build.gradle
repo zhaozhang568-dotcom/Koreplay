@@ -49,4 +49,6 @@ dependencies {
     }
     media3Api project(':mobile-media3-decoder-ffmpeg')
     api 'xyz.doikki.android.dkplayer:dkplayer-ui:3.3.5'
+    implementation 'io.github.midasvo:libmpv:1.5.1'
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.4.21'
 }

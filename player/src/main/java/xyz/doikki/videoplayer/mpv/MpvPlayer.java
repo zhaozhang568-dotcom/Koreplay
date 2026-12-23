@@ -1,0 +1,365 @@
+package xyz.doikki.videoplayer.mpv;
+
+import android.content.Context;
+import android.content.res.AssetFileDescriptor;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+
+import java.util.Map;
+
+import dev.jdtech.mpv.MPVLib;
+import xyz.doikki.videoplayer.player.AbstractPlayer;
+import xyz.doikki.videoplayer.player.PlaybackEventLog;
+
+/**
+ * MPV 内核（libmpv）。字幕走 MPV 内置渲染，不接 EXO/IJK 的字幕链路。
+ * 事件常量取自 mpv client.h：MPV_EVENT_FILE_LOADED=8、PLAYBACK_RESTART=21、
+ * END_FILE reason: EOF=0、STOP=2、ERROR=4。
+ */
+public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver {
+
+    private static final int EVENT_FILE_LOADED = 8;
+    private static final int EVENT_PLAYBACK_RESTART = 21;
+    private static final int END_FILE_EOF = 0;
+    private static final int END_FILE_ERROR = 4;
+    // mpv format: NONE=0 STRING=1 FLAG=3 INT64=4 DOUBLE=5
+    private static final int FORMAT_FLAG = 3;
+    private static final int FORMAT_INT64 = 4;
+    private static final int FORMAT_DOUBLE = 5;
+
+    private final Context mAppContext;
+    private final Handler mMain = new Handler(Looper.getMainLooper());
+    private MPVLib mMpv;
+    private Surface mSurface;
+    private String mPath;
+    private volatile boolean mPrepared;
+    private volatile boolean mReleased;
+    private volatile boolean mBuffering;
+    private float mSpeed = 1f;
+    private int mVideoWidth;
+    private int mVideoHeight;
+
+    public MpvPlayer(Context context) {
+        mAppContext = context.getApplicationContext();
+    }
+
+    @Override
+    public void initPlayer() {
+        mReleased = false;
+        mMpv = MPVLib.create(mAppContext);
+        setOptions();
+        mMpv.init();
+        mMpv.addObserver(this);
+        mMpv.observeProperty("pause", FORMAT_FLAG);
+        mMpv.observeProperty("paused-for-cache", FORMAT_FLAG);
+        mMpv.observeProperty("cache-buffering-state", FORMAT_INT64);
+        mMpv.observeProperty("video-params/w", FORMAT_INT64);
+        mMpv.observeProperty("video-params/h", FORMAT_INT64);
+        mMpv.observeProperty("duration", FORMAT_DOUBLE);
+        if (mSurface != null && mSurface.isValid()) {
+            mMpv.attachSurface(mSurface);
+        }
+    }
+
+    @Override
+    public void setOptions() {
+        if (mMpv == null) return;
+        mMpv.setOptionString("vo", "gpu");
+        mMpv.setOptionString("gpu-context", "android");
+        mMpv.setOptionString("hwdec", "mediacodec-copy");
+        mMpv.setOptionString("idle", "yes");
+        mMpv.setOptionString("keep-open", "no");
+        mMpv.setOptionString("cache", "yes");
+        mMpv.setOptionString("demuxer-max-bytes", "64MiB");
+        mMpv.setOptionString("demuxer-max-back-bytes", "32MiB");
+        // 内置字幕渲染；外挂字幕由上层后续单独接 sub-add
+        mMpv.setOptionString("sub-auto", "fuzzy");
+        mMpv.setOptionString("subs-fallback", "yes");
+    }
+
+    @Override
+    public void setDataSource(String path, Map<String, String> headers) {
+        PlaybackEventLog.clear();
+        PlaybackEventLog.log("设置播放源（MPV 内核）");
+        mPath = path;
+        mPrepared = false;
+        if (mMpv == null) return;
+        StringBuilder fields = new StringBuilder();
+        if (headers != null) {
+            for (Map.Entry<String, String> entry : headers.entrySet()) {
+                String key = entry.getKey();
+                String value = entry.getValue();
+                if (key == null || value == null) continue;
+                if ("TVBox-Format".equalsIgnoreCase(key)) continue;
+                if ("User-Agent".equalsIgnoreCase(key)) {
+                    mMpv.setPropertyString("user-agent", value);
+                    continue;
+                }
+                if (fields.length() > 0) fields.append(',');
+                fields.append(key).append(": ").append(value.replace(",", "\\,"));
+            }
+        }
+        mMpv.setPropertyString("http-header-fields", fields.toString());
+    }
+
+    @Override
+    public void setDataSource(AssetFileDescriptor fd) {
+        // MPV 不支持 AssetFileDescriptor 数据源
+        if (mPlayerEventListener != null) mPlayerEventListener.onError();
+    }
+
+    @Override
+    public void prepareAsync() {
+        if (mMpv == null || TextUtils.isEmpty(mPath)) {
+            if (mPlayerEventListener != null) mPlayerEventListener.onError();
+            return;
+        }
+        mPrepared = false;
+        long start = getStartPosition();
+        if (start > 0 && !isLive()) {
+            mMpv.setPropertyString("start", String.valueOf(start / 1000.0));
+        } else {
+            mMpv.setPropertyString("start", "none");
+        }
+        mMpv.setPropertyBoolean("pause", false);
+        mMpv.command(new String[]{"loadfile", mPath, "replace"});
+    }
+
+    @Override
+    public void start() {
+        if (mMpv != null) mMpv.setPropertyBoolean("pause", false);
+    }
+
+    @Override
+    public void pause() {
+        if (mMpv != null) mMpv.setPropertyBoolean("pause", true);
+    }
+
+    @Override
+    public void stop() {
+        if (mMpv != null) mMpv.command(new String[]{"stop"});
+        mPrepared = false;
+    }
+
+    @Override
+    public void reset() {
+        if (mMpv != null) mMpv.command(new String[]{"stop"});
+        mPrepared = false;
+        mBuffering = false;
+        mVideoWidth = 0;
+        mVideoHeight = 0;
+    }
+
+    @Override
+    public boolean keepRenderViewOnReset() {
+        return true;
+    }
+
+    @Override
+    public boolean isPlaying() {
+        if (mMpv == null || !mPrepared) return false;
+        Boolean paused = mMpv.getPropertyBoolean("pause");
+        return paused == null || !paused;
+    }
+
+    @Override
+    public boolean isSeekable() {
+        if (!super.isSeekable() || mMpv == null) return false;
+        Boolean seekable = mMpv.getPropertyBoolean("seekable");
+        return seekable == null ? getDuration() > 0 : seekable;
+    }
+
+    @Override
+    public void seekTo(long time) {
+        if (mMpv == null) return;
+        mMpv.command(new String[]{"seek", String.valueOf(Math.max(0, time) / 1000.0), "absolute"});
+    }
+
+    @Override
+    public void release() {
+        mReleased = true;
+        mPrepared = false;
+        final MPVLib mpv = mMpv;
+        mMpv = null;
+        if (mpv == null) return;
+        new Thread(() -> {
+            try {
+                mpv.removeObserver(this);
+                mpv.detachSurface();
+                mpv.destroy();
+            } catch (Throwable e) {
+                e.printStackTrace();
+            }
+        }, "mpv-release").start();
+    }
+
+    @Override
+    public long getCurrentPosition() {
+        if (mMpv == null) return 0;
+        Double pos = mMpv.getPropertyDouble("time-pos");
+        return pos == null ? 0 : Math.max(0, (long) (pos * 1000));
+    }
+
+    @Override
+    public long getDuration() {
+        if (mMpv == null) return 0;
+        Double duration = mMpv.getPropertyDouble("duration");
+        return duration == null ? 0 : Math.max(0, (long) (duration * 1000));
+    }
+
+    @Override
+    public int getBufferedPercentage() {
+        if (mMpv == null) return 0;
+        Long state = mMpv.getPropertyLong("cache-buffering-state");
+        if (state != null) return (int) Math.max(0, Math.min(100, state));
+        Double percent = mMpv.getPropertyDouble("demuxer-cache-time");
+        Double duration = mMpv.getPropertyDouble("duration");
+        if (percent == null || duration == null || duration <= 0) return 0;
+        return (int) Math.max(0, Math.min(100, percent / duration * 100));
+    }
+
+    @Override
+    public void setSurface(Surface surface) {
+        mSurface = surface;
+        if (mMpv == null) return;
+        if (surface != null && surface.isValid()) {
+            mMpv.attachSurface(surface);
+        } else {
+            mMpv.detachSurface();
+        }
+    }
+
+    @Override
+    public void setDisplay(SurfaceHolder holder) {
+        setSurface(holder == null ? null : holder.getSurface());
+    }
+
+    @Override
+    public void setVolume(float v1, float v2) {
+        if (mMpv == null) return;
+        float volume = Math.max(v1, v2);
+        mMpv.setPropertyDouble("volume", Math.max(0, Math.min(1, volume)) * 100);
+        mMpv.setPropertyBoolean("mute", volume <= 0f);
+    }
+
+    @Override
+    public void setLooping(boolean isLooping) {
+        if (mMpv != null) mMpv.setPropertyString("loop-file", isLooping ? "inf" : "no");
+    }
+
+    @Override
+    public void setSpeed(float speed) {
+        mSpeed = speed;
+        if (mMpv != null) mMpv.setPropertyDouble("speed", speed);
+    }
+
+    @Override
+    public float getSpeed() {
+        if (mMpv != null) {
+            Double speed = mMpv.getPropertyDouble("speed");
+            if (speed != null) mSpeed = speed.floatValue();
+        }
+        return mSpeed;
+    }
+
+    @Override
+    public long getTcpSpeed() {
+        if (mMpv == null) return 0;
+        Long speed = mMpv.getPropertyLong("cache-speed");
+        return speed == null ? 0 : Math.max(0, speed);
+    }
+
+    /** 诊断报告用 */
+    public String describePlayerMeta() {
+        return "MPV";
+    }
+
+    @Override
+    public void event(int eventId) {
+        if (mReleased) return;
+        if (eventId == EVENT_FILE_LOADED) {
+            mPrepared = true;
+            markStartPositionApplied();
+            PlaybackEventLog.log("MPV 起播就绪");
+            post(() -> {
+                if (mPlayerEventListener != null) mPlayerEventListener.onPrepared();
+            });
+        } else if (eventId == EVENT_PLAYBACK_RESTART) {
+            post(() -> {
+                if (mPlayerEventListener != null) {
+                    mPlayerEventListener.onInfo(MEDIA_INFO_RENDERING_START, 0);
+                }
+            });
+        }
+    }
+
+    @Override
+    public void eventEndFile(int reason, int error) {
+        if (mReleased) return;
+        mPrepared = false;
+        if (reason == END_FILE_EOF) {
+            post(() -> {
+                if (mPlayerEventListener != null) mPlayerEventListener.onCompletion();
+            });
+        } else if (reason == END_FILE_ERROR) {
+            PlaybackEventLog.log("MPV 错误 reason=" + reason + " error=" + error);
+            post(() -> {
+                if (mPlayerEventListener != null) mPlayerEventListener.onError();
+            });
+        }
+    }
+
+    @Override
+    public void eventProperty(String name, boolean value) {
+        if (mReleased || name == null) return;
+        if ("paused-for-cache".equals(name)) {
+            if (value && !mBuffering) {
+                mBuffering = true;
+                post(() -> {
+                    if (mPlayerEventListener != null) {
+                        mPlayerEventListener.onInfo(MEDIA_INFO_BUFFERING_START, 0);
+                    }
+                });
+            } else if (!value && mBuffering) {
+                mBuffering = false;
+                post(() -> {
+                    if (mPlayerEventListener != null) {
+                        mPlayerEventListener.onInfo(MEDIA_INFO_BUFFERING_END, 0);
+                    }
+                });
+            }
+        }
+    }
+
+    @Override
+    public void eventProperty(String name, long value) {
+        if (mReleased || name == null) return;
+        if ("video-params/w".equals(name)) {
+            mVideoWidth = (int) value;
+            notifyVideoSize();
+        } else if ("video-params/h".equals(name)) {
+            mVideoHeight = (int) value;
+            notifyVideoSize();
+        }
+    }
+
+    private void notifyVideoSize() {
+        final int width = mVideoWidth;
+        final int height = mVideoHeight;
+        if (width <= 0 || height <= 0) return;
+        post(() -> {
+            if (mPlayerEventListener != null) mPlayerEventListener.onVideoSizeChanged(width, height);
+        });
+    }
+
+    private void post(Runnable runnable) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runnable.run();
+        } else {
+            mMain.post(runnable);
+        }
+    }
+}

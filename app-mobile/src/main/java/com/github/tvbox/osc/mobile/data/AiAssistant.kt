@@ -10,7 +10,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -28,7 +32,7 @@ import java.net.URL
 object AiAssistant {
     private const val KEY_API_KEY = "ai_zhipu_api_key"
     private const val KEY_MODEL = "ai_zhipu_model"
-    const val DEFAULT_MODEL = "glm-4.7-flash"
+    const val DEFAULT_MODEL = "glm-4-flash-250414"
     private const val ENDPOINT = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
 
     /** 设置页自填的 Key（加密存储），为空则用内置。 */
@@ -57,99 +61,176 @@ object AiAssistant {
         else Hawk.put(KEY_API_KEY, ApiLinkCrypto.encryptSecret(trimmed))
     }
 
-    fun model(): String = Hawk.get<String>(KEY_MODEL, DEFAULT_MODEL)?.ifBlank { DEFAULT_MODEL } ?: DEFAULT_MODEL
+    fun model(): String = Hawk.get<String>(KEY_MODEL, DEFAULT_MODEL)?.ifBlank { DEFAULT_MODEL }
+        ?.takeUnless { it == "glm-4.7-flash" } ?: DEFAULT_MODEL  // 旧默认迁移到更快的 4-flash
     fun saveModel(model: String) {
         Hawk.put(KEY_MODEL, model.trim().ifBlank { DEFAULT_MODEL })
     }
 
     data class Reply(val text: String, val searchKeyword: String?)
 
-    private const val SYSTEM_PROMPT = """你是影视车壳内的 AI 助手，帮用户聊天和找片。
-规则：
-1. 用户想找片/看片/搜片（提到片名、类型、演员、想看什么）时，回复 JSON：{"reply":"简短回复","search":"搜索关键词"}，search 只放片名或最核心关键词，不要带"电影/电视剧"等泛词（除非是片名的一部分）。
-2. 纯聊天时回复 JSON：{"reply":"你的回复","search":null}
-3. 只输出 JSON，不要输出其他内容。reply 用中文，简短自然。"""
+    private const val SYSTEM_PROMPT =
+        "你是影视车AI。找片/想看时第一行输出 SEARCH:核心关键词（只放片名或核心词），纯聊天第一行输出 SEARCH:，第二行起用中文简短回复。只输出这两部分。"
 
-    /** 发一轮对话，返回回复与可选搜片关键词。失败抛异常带可读信息。 */
-    suspend fun chat(history: List<Pair<String, String>>): Reply = withContext(Dispatchers.IO) {
+    /** 纯片名/找片短句直接搜，跳过模型，最快出结果；需理解意图才返回 null 走 AI。 */
+    fun directKeyword(text: String): String? {
+        val t = text.trim()
+        val m = Regex("^(?:找一下|搜一下|找|搜|想看|我要看|看一下|播放)[:： ]*(.+)$").find(t)
+        if (m != null) return m.groupValues[1].trim().takeIf { it.isNotEmpty() }
+        if (t.length !in 2..20) return null
+        if (t.any { it in "？?！!。，,、；;：" }) return null
+        val chatWords = listOf("你好", "谢谢", "什么", "怎么", "为什么", "推荐", "好看", "类似", "有没有", "吗", "呢", "聊聊", "你是谁")
+        if (chatWords.any { t.contains(it) }) return null
+        return t
+    }
+
+    /**
+     * 流式对话：第一行 SEARCH:关键词 一到就回调 onKeyword（可并行搜片），
+     * 回复正文逐字回调 onDelta。回调均在主线程。
+     */
+    suspend fun chatStream(
+        history: List<Pair<String, String>>,
+        onKeyword: (String?) -> Unit = {},
+        onDelta: (String) -> Unit = {},
+    ): Reply = withContext(Dispatchers.IO) {
         val key = apiKey()
         if (key.isBlank()) throw IllegalStateException("AI 未配置 Key，去设置页「AI 助手」填写")
         val messages = JSONArray()
         messages.put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
-        history.takeLast(12).forEach { (role, content) ->
+        history.takeLast(6).forEach { (role, content) ->
             messages.put(JSONObject().put("role", role).put("content", content))
         }
+        val mdl = model()
         val body = JSONObject()
-            .put("model", model())
+            .put("model", mdl)
             .put("messages", messages)
-            .put("temperature", 0.7)
-            .toString()
+            .put("temperature", 0.3)
+            .put("max_tokens", 300)
+            .put("stream", true)
+        if (mdl.contains("4.7") || mdl.contains("5")) {
+            body.put("thinking", JSONObject().put("type", "disabled"))
+        }
         val conn = URL(ENDPOINT).openConnection() as HttpURLConnection
-        conn.connectTimeout = 15000
+        conn.connectTimeout = 10000
         conn.readTimeout = 60000
         conn.requestMethod = "POST"
         conn.doOutput = true
         conn.setRequestProperty("Content-Type", "application/json")
         conn.setRequestProperty("Authorization", "Bearer $key")
-        OutputStreamWriter(conn.outputStream).use { it.write(body) }
+        OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
         val code = conn.responseCode
-        val text = runCatching {
-            (if (code in 200..299) conn.inputStream else conn.errorStream)
-                ?.bufferedReader()?.use { it.readText() }.orEmpty()
-        }.getOrDefault("")
         if (code !in 200..299) {
+            val text = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty() }.getOrDefault("")
             val msg = runCatching {
                 JSONObject(text).optJSONObject("error")?.optString("message").orEmpty()
             }.getOrDefault("")
             throw IllegalStateException("AI 请求失败（$code）${if (msg.isNotEmpty()) "：$msg" else ""}")
         }
-        val content = JSONObject(text)
-            .optJSONArray("choices")?.optJSONObject(0)
-            ?.optJSONObject("message")?.optString("content").orEmpty()
-        parseReply(content)
+        val raw = StringBuilder()
+        var keywordSent = false
+        var keyword: String? = null
+        conn.inputStream.bufferedReader().useLines { lines ->
+            for (line in lines) {
+                if (!line.startsWith("data:")) continue
+                val data = line.removePrefix("data:").trim()
+                if (data == "[DONE]" || data.isEmpty()) continue
+                val delta = runCatching {
+                    JSONObject(data).optJSONArray("choices")?.optJSONObject(0)
+                        ?.optJSONObject("delta")?.optString("content").orEmpty()
+                }.getOrDefault("")
+                if (delta.isEmpty()) continue
+                raw.append(delta)
+                val nl = raw.indexOf('\n')
+                if (nl >= 0) {
+                    if (!keywordSent) {
+                        keywordSent = true
+                        keyword = parseKeywordLine(raw.substring(0, nl))
+                        val kw = keyword
+                        withContext(Dispatchers.Main) { onKeyword(kw) }
+                    }
+                    val shown = raw.substring(nl + 1).trimStart()
+                    if (shown.isNotEmpty()) withContext(Dispatchers.Main) { onDelta(shown) }
+                }
+            }
+        }
+        val full = raw.toString()
+        val nl = full.indexOf('\n')
+        if (nl < 0) {
+            // 模型没按格式：整段当回复；若整段是 SEARCH: 行则只搜片
+            val kw = parseKeywordLine(full)
+            if (kw != null) {
+                if (!keywordSent) withContext(Dispatchers.Main) { onKeyword(kw) }
+                return@withContext Reply("为你搜索《$kw》。", kw)
+            }
+            return@withContext Reply(full.ifBlank { "（AI 没回复）" }, null)
+        }
+        Reply(full.substring(nl + 1).trim().ifBlank { "好的。" }, keyword)
     }
 
-    private fun parseReply(content: String): Reply {
-        val trimmed = content.trim()
-            .removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-        val json = runCatching { JSONObject(trimmed) }.getOrNull()
-            ?: return Reply(content.ifBlank { "（AI 没回复）" }, null)
-        val reply = json.optString("reply").ifBlank { content }
-        val search = if (json.isNull("search")) null
-        else json.optString("search").trim().takeIf { it.isNotEmpty() && it != "null" }
-        return Reply(reply, search)
+    private fun parseKeywordLine(line: String): String? {
+        val t = line.trim()
+        if (!t.startsWith("SEARCH:", ignoreCase = true)) return null
+        return t.substringAfter(':').trim().takeIf { it.isNotEmpty() && it != "null" }
     }
 
     /**
-     * 站源搜片：首页源优先，最多并发搜 8 个可搜索源，单源 15 秒超时，
-     * 结果按源顺序聚合去重，最多 30 条。
+     * 站源搜片：全部可搜索源（首页源优先），并发上限 8，
+     * 结果先到先收，凑满 30 条或 20 秒到就返回，不等慢源。
      */
     suspend fun searchVod(keyword: String): List<VodItem> {
         val beans = runCatching { ApiConfig.get().sourceBeanList.visibleSources() }
             .getOrDefault(emptyList()).filter { it.isSearchable() }
         if (beans.isEmpty()) return emptyList()
         val homeKey = runCatching { ApiConfig.get().homeSourceBean?.key }.getOrNull()
-        val targets = beans.sortedByDescending { it.key == homeKey }.take(8)
-        val perSource = coroutineScope {
-            targets.map { bean ->
-                async(Dispatchers.IO) { searchOne(bean.key, keyword) }
-            }.awaitAll()
-        }
+        val targets = beans.sortedByDescending { it.key == homeKey }
+        val collected = mutableListOf<VodItem>()
         val seen = HashSet<String>()
-        return perSource.flatten().filter { seen.add(it.sourceKey + "|" + it.id) }.take(30)
+        supervisorScope {
+            val channel = Channel<List<VodItem>>(Channel.UNLIMITED)
+            val semaphore = Semaphore(8)
+            val jobs = targets.map { bean ->
+                launch(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        channel.trySend(searchOne(bean.key, keyword))
+                    }
+                }
+            }
+            var remaining = jobs.size
+            val deadline = System.currentTimeMillis() + 20_000L
+            while (remaining > 0 && collected.size < 30) {
+                val wait = deadline - System.currentTimeMillis()
+                if (wait <= 0) break
+                val items = withTimeoutOrNull(wait) { channel.receive() } ?: break
+                remaining--
+                for (item in items) {
+                    if (seen.add(item.sourceKey + "|" + item.id)) collected.add(item)
+                }
+            }
+            jobs.forEach { it.cancel() }
+        }
+        // 片名含关键词的排前面
+        return collected
+            .sortedByDescending { it.name.contains(keyword, ignoreCase = true) }
+            .take(30)
     }
 
     private suspend fun searchOne(sourceKey: String, keyword: String): List<VodItem> = try {
         val source = SourceViewModel()
-        val xml = withTimeoutOrNull(15_000L) {
-            coroutineScope {
-                val result = async(start = CoroutineStart.UNDISPATCHED) {
-                    source.detailFallbackSearchResult.awaitNext()
+        // awaitNext 的 observeForever 必须在主线程注册（搜索页同款链路在 Main 上跑）；
+        // 之前在 IO 线程注册直接抛异常被吞，所有源都空结果。
+        val xml = withContext(Dispatchers.Main) {
+            withTimeoutOrNull(20_000L) {
+                coroutineScope {
+                    val result = async(start = CoroutineStart.UNDISPATCHED) {
+                        source.detailFallbackSearchResult.awaitNext()
+                    }
+                    launch(Dispatchers.IO) {
+                        source.getDetailFallbackSearch(
+                            sourceKey, keyword, "ai${System.nanoTime()}"
+                        )
+                    }
+                    result.await()
                 }
-                withContext(Dispatchers.IO) {
-                    source.getDetailFallbackSearch(sourceKey, keyword, "ai${System.currentTimeMillis()}")
-                }
-                result.await()
             }
         }
         xml?.movie?.videoList.orEmpty()

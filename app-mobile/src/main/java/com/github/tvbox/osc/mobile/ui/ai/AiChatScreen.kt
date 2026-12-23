@@ -53,6 +53,8 @@ import coil3.compose.SubcomposeAsyncImage
 import com.github.tvbox.osc.mobile.data.AiAssistant
 import com.github.tvbox.osc.mobile.data.VodItem
 import com.github.tvbox.osc.mobile.ui.adaptive.bottomNavClearance
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 private data class AiMessage(
@@ -75,7 +77,7 @@ fun AiChatScreen(
             AiMessage(
                 "assistant",
                 if (AiAssistant.hasKey()) "你好，我是影视车 AI。想看什么直接说，比如「找一下流浪地球」或「推荐几部悬疑剧」。"
-                else "还没填 API Key。去设置页「AI 助手」填智谱 Key（GLM-4.7-Flash 免费），填好就能聊天搜片。",
+                else "还没填 API Key。去设置页「AI 助手」填智谱 Key（GLM-4-Flash 免费），填好就能聊天搜片。",
             )
         )
     }
@@ -95,25 +97,52 @@ fun AiChatScreen(
         busy = true
         scope.launch {
             try {
-                val history = messages
-                    .filter { it.text.isNotBlank() }
-                    .map { it.role to it.text }
-                val reply = AiAssistant.chat(history)
-                val keyword = reply.searchKeyword
-                if (keyword.isNullOrBlank()) {
-                    messages.add(AiMessage("assistant", reply.text))
-                } else {
+                // 纯片名直接搜，跳过模型；其余走流式 AI，关键词一到就并行搜片
+                val direct = AiAssistant.directKeyword(text)
+                if (direct != null) {
                     val index = messages.size
-                    messages.add(AiMessage("assistant", reply.text, searching = true))
-                    val results = runCatching { AiAssistant.searchVod(keyword) }
+                    messages.add(AiMessage("assistant", "为你搜索《$direct》。", searching = true))
+                    val results = runCatching { AiAssistant.searchVod(direct) }
                         .getOrDefault(emptyList())
                     messages[index] = AiMessage(
                         "assistant",
-                        if (results.isEmpty()) "${reply.text}\n没搜到「$keyword」，换个说法试试。"
-                        else reply.text,
+                        if (results.isEmpty()) "没搜到「$direct」，换个说法试试。"
+                        else "为你搜索《$direct》。",
                         results = results,
                     )
+                    return@launch
                 }
+                val history = messages
+                    .filter { it.text.isNotBlank() }
+                    .map { it.role to it.text }
+                val index = messages.size
+                messages.add(AiMessage("assistant", ""))
+                var searchJob: Deferred<List<VodItem>>? = null
+                var keyword: String? = null
+                val reply = AiAssistant.chatStream(
+                    history,
+                    onKeyword = { kw ->
+                        keyword = kw
+                        if (!kw.isNullOrBlank()) {
+                            messages[index] = messages[index].copy(searching = true)
+                            searchJob = async {
+                                runCatching { AiAssistant.searchVod(kw) }
+                                    .getOrDefault(emptyList())
+                            }
+                        }
+                    },
+                    onDelta = { shown ->
+                        messages[index] = messages[index].copy(text = shown)
+                    },
+                )
+                val results = searchJob?.await().orEmpty()
+                messages[index] = AiMessage(
+                    "assistant",
+                    if (!keyword.isNullOrBlank() && results.isEmpty())
+                        "${reply.text}\n没搜到「$keyword」，换个说法试试。"
+                    else reply.text,
+                    results = results,
+                )
             } catch (e: Exception) {
                 messages.add(AiMessage("assistant", e.message ?: "AI 出错了，稍后再试"))
             } finally {

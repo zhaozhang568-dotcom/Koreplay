@@ -211,7 +211,7 @@ public class ApiConfig {
         return configUrl;
     }
     public void loadConfig(boolean useCache, LoadConfigCallback callback, Activity activity) {
-        String apiUrl = Hawk.get(HawkConfig.API_URL, "");
+        String apiUrl = HistoryHelper.getApiUrl();
         if (apiUrl.isEmpty()) {
             callback.error("-1");
             return;
@@ -242,7 +242,7 @@ public class ApiConfig {
         fetchConfigAsync(apiUrl, configUrl, configKey, new ConfigFetchCallback() {
             @Override
             public void success(String json) {
-                if (!apiUrl.equals(Hawk.get(HawkConfig.API_URL, ""))) {
+                if (!apiUrl.equals(HistoryHelper.getApiUrl())) {
                     callback.error("接口已切换");
                     return;
                 }
@@ -265,7 +265,7 @@ public class ApiConfig {
 
             @Override
             public void error(String error) {
-                if (!apiUrl.equals(Hawk.get(HawkConfig.API_URL, ""))) {
+                if (!apiUrl.equals(HistoryHelper.getApiUrl())) {
                     callback.error("接口已切换");
                     return;
                 }
@@ -292,7 +292,7 @@ public class ApiConfig {
     public void loadLiveConfig(boolean useCache, LoadConfigCallback callback) {
         String apiUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
         if (apiUrl.isEmpty()) {
-            apiUrl = Hawk.get(HawkConfig.API_URL, "");
+            apiUrl = HistoryHelper.getApiUrl();
         }
         if (apiUrl.isEmpty()) {
             callback.error("-1");
@@ -359,7 +359,7 @@ public class ApiConfig {
 
     public boolean shouldReloadLiveConfig() {
         String apiUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
-        if (apiUrl.isEmpty()) apiUrl = Hawk.get(HawkConfig.API_URL, "");
+        if (apiUrl.isEmpty()) apiUrl = HistoryHelper.getApiUrl();
         return liveChannelGroupList == null || liveChannelGroupList.isEmpty() || !apiUrl.equals(loadedLiveConfigUrl);
     }
 
@@ -683,8 +683,8 @@ public class ApiConfig {
         }
         ArrayList<String> savedLines = Hawk.get(HawkConfig.API_LINE_LIST, new ArrayList<String>());
         Hawk.put(HawkConfig.API_LINE_LIST, HistoryHelper.mergeApiLines(savedLines, apiLines));
-        Hawk.put(HawkConfig.API_LINE_SOURCE, apiUrl);
-        Hawk.put(HawkConfig.API_URL, firstApi);
+        Hawk.put(HawkConfig.API_LINE_SOURCE, com.github.tvbox.osc.util.ApiLinkCrypto.encryptForStorage(apiUrl));
+        HistoryHelper.putApiUrl(firstApi);
         HistoryHelper.setApiHistory(apiUrl);
         String liveApiUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
         if (TextUtils.isEmpty(liveApiUrl) || liveApiUrl.equals(apiUrl)) {
@@ -2031,7 +2031,7 @@ public class ApiConfig {
     public void setSourceBean(SourceBean sourceBean) {
         this.mHomeSource = sourceBean;
         Hawk.put(HawkConfig.HOME_API, sourceBean.getKey());
-        String config = Hawk.get(HawkConfig.API_URL, "");
+        String config = HistoryHelper.getApiUrl();
         if (config != null && !config.isEmpty()) {
             Hawk.put("api_home_" + MD5.string2MD5(config), sourceBean.getKey());
         }

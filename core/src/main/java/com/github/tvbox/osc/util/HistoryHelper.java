@@ -51,11 +51,19 @@ public class HistoryHelper {
         Hawk.put(HawkConfig.LIVE_API_HISTORY, history);
     }
 
+    /** 当前接口链接：敏感链接落盘加密，读取解密（旧明文兼容）。 */
+    public static String getApiUrl() {
+        return ApiLinkCrypto.decryptFromStorage(Hawk.get(HawkConfig.API_URL, ""));
+    }
+
+    public static void putApiUrl(String url) {
+        Hawk.put(HawkConfig.API_URL, ApiLinkCrypto.encryptForStorage(url == null ? "" : url));
+    }
+
     public static void setApiHistory(String value){
         ArrayList<String> history = Hawk.get(HawkConfig.API_HISTORY, new ArrayList<String>());
-        if (!history.contains(value)) {
-            history.add(0, value);
-        }
+        history.removeIf(h -> ApiLinkCrypto.decryptFromStorage(h).equals(value));
+        history.add(0, ApiLinkCrypto.encryptForStorage(value));
         if (history.size() > 30) {
             history.remove(30);
         }
@@ -68,7 +76,7 @@ public class HistoryHelper {
         if (lineName.isEmpty()) {
             lineName = lineUrl;
         }
-        return lineName + API_LINE_SPLIT + lineUrl;
+        return lineName + API_LINE_SPLIT + ApiLinkCrypto.encryptForStorage(lineUrl);
     }
 
     public static String getApiLineName(String value) {
@@ -82,7 +90,7 @@ public class HistoryHelper {
         if (value == null) return "";
         int splitIndex = value.indexOf(API_LINE_SPLIT);
         String url = splitIndex >= 0 ? value.substring(splitIndex + API_LINE_SPLIT.length()) : value;
-        return url.trim();
+        return ApiLinkCrypto.decryptFromStorage(url.trim());
     }
 
     /** Importing a collection must not erase manually saved or previously imported interfaces. */
@@ -111,7 +119,7 @@ public class HistoryHelper {
 
     public static boolean isApiLineSource(String url) {
         if (url == null || url.trim().isEmpty()) return false;
-        String source = Hawk.get(HawkConfig.API_LINE_SOURCE, "");
+        String source = ApiLinkCrypto.decryptFromStorage(Hawk.get(HawkConfig.API_LINE_SOURCE, ""));
         return url.trim().equals(source);
     }
 

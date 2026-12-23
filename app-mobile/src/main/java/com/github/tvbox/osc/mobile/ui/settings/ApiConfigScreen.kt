@@ -283,7 +283,7 @@ fun ApiConfigScreen(
                         },
                         onRefreshScripts = { syncLocalScripts() },
                         onCopy = {
-                            clipboard.setText(AnnotatedString(line.url))
+                            clipboard.setText(AnnotatedString(com.github.tvbox.osc.util.ApiLinkCrypto.maskForDisplay(line.url)))
                             Toast.makeText(context, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
                         },
                         onDelete = {
@@ -721,7 +721,7 @@ private fun ApiConfigCard(
                     text = when {
                         aggregate -> "本地 py/js 与自定义站源"
                         line.isNode -> "Node.js 接口 · " + line.url
-                        else -> line.url
+                        else -> com.github.tvbox.osc.util.ApiLinkCrypto.maskForDisplay(line.url)
                     },
                     fontSize = 12.sp,
                     color = scheme.onSurfaceVariant,

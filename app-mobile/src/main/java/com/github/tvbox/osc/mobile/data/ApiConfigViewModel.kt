@@ -56,7 +56,7 @@ class ApiConfigViewModel : ViewModel() {
     }
 
     fun refresh() {
-        _activeUrl.value = Hawk.get(HawkConfig.API_URL, "")
+        _activeUrl.value = HistoryHelper.getApiUrl()
         _lines.value = readLines().map {
             ApiLine(HistoryHelper.getApiLineName(it), HistoryHelper.getApiLineUrl(it), it)
         }
@@ -96,7 +96,7 @@ class ApiConfigViewModel : ViewModel() {
             if (wasActive) {
                 val next = remaining.firstOrNull()?.let { HistoryHelper.getApiLineUrl(it) }
                 if (next.isNullOrBlank()) {
-                    Hawk.put(HawkConfig.API_URL, "")
+                    HistoryHelper.putApiUrl("")
                     ApiConfig.get().clearNodeSites()
                     onDone()
                 } else {
@@ -222,7 +222,7 @@ class ApiConfigViewModel : ViewModel() {
                 if (wasActive) {
                     val next = readLines().firstOrNull()?.let { HistoryHelper.getApiLineUrl(it) }
                     if (next.isNullOrBlank()) {
-                        Hawk.put(HawkConfig.API_URL, "")
+                        HistoryHelper.putApiUrl("")
                         ApiConfig.get().clearNodeSites()
                         refresh()
                         onDone(result)
@@ -288,7 +288,7 @@ class ApiConfigViewModel : ViewModel() {
                     if (wasActive) {
                         val next = remaining.firstOrNull()?.let { HistoryHelper.getApiLineUrl(it) }
                         if (next.isNullOrBlank()) {
-                            Hawk.put(HawkConfig.API_URL, "")
+                            HistoryHelper.putApiUrl("")
                             ApiConfig.get().clearNodeSites()
                             refresh()
                             onDone()
@@ -326,7 +326,7 @@ class ApiConfigViewModel : ViewModel() {
         if (line.url == _activeUrl.value) {
             val next = remaining.firstOrNull()
             if (next == null) {
-                Hawk.put(HawkConfig.API_URL, "")
+                HistoryHelper.putApiUrl("")
                 NodeJsApiStore.clearActive()
                 ApiConfig.get().clearNodeSites()
                 viewModelScope.launch {
@@ -378,12 +378,12 @@ class ApiConfigViewModel : ViewModel() {
     private fun activate(activity: Activity, target: String, onDone: () -> Unit) {
         viewModelScope.launch {
           withContext(NonCancellable) { activationMutex.withLock {
-            val previous = Hawk.get(HawkConfig.API_URL, "").orEmpty().trim()
+            val previous = HistoryHelper.getApiUrl().orEmpty().trim()
             rememberHome(previous)
             restoreHome(target)
             val isNode = NodeJsApiStore.isNodeUrl(target)
             _status.value = ApiStatus.Loading(if (isNode) "正在准备 Node 服务..." else "正在切换接口...")
-            Hawk.put(HawkConfig.API_URL, target)
+            HistoryHelper.putApiUrl(target)
             HistoryHelper.setApiHistory(target)
             refresh()
 
@@ -489,7 +489,7 @@ class ApiConfigViewModel : ViewModel() {
         // 编辑当前接口时旧 URL 已被替换掉，回滚会指向列表里不存在的条目
         val stillListed = readLines().any { HistoryHelper.getApiLineUrl(it) == previous }
         if (!stillListed) return
-        Hawk.put(HawkConfig.API_URL, previous)
+        HistoryHelper.putApiUrl(previous)
         restoreHome(previous)
         refresh()
         if (NodeJsApiStore.isNodeUrl(previous)) {

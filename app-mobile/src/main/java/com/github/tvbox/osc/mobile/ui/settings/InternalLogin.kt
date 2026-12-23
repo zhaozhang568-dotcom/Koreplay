@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.mobile.ui.adaptive.horizontalSafePadding
 import com.github.tvbox.osc.mobile.ui.adaptive.readableWidth
 import com.github.tvbox.osc.api.ApiConfig
+import com.github.tvbox.osc.util.ApiLinkCrypto
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.HistoryHelper
 import com.orhanobut.hawk.Hawk
@@ -67,18 +68,18 @@ object InternalAuth {
     fun saved(): Saved? {
         if (!Hawk.get(KEY_OK, false)) return null
         val user = Hawk.get<String>(KEY_USER, "").orEmpty()
-        val pass = Hawk.get<String>(KEY_PASS, "").orEmpty()
+        val pass = ApiLinkCrypto.decryptSecret(Hawk.get<String>(KEY_PASS, "").orEmpty())
         val imei = Hawk.get<String>(KEY_IMEI, "").orEmpty()
         return if (user.isNotBlank() && pass.isNotBlank() && imei.isNotBlank()) Saved(user, pass, imei) else null
     }
 
     fun save(user: String, pass: String, imei: String) {
         Hawk.put(KEY_USER, user)
-        Hawk.put(KEY_PASS, pass)
+        Hawk.put(KEY_PASS, ApiLinkCrypto.encryptSecret(pass))
         Hawk.put(KEY_IMEI, imei)
         Hawk.put(KEY_OK, true)
         val url = buildLoginUrl(user, pass, imei)
-        Hawk.put(KEY_URL, url)
+        Hawk.put(KEY_URL, ApiLinkCrypto.encryptSecret(url))
         ensureApiLine(url)
     }
 
@@ -88,8 +89,10 @@ object InternalAuth {
      * 用户其他接口原样保留，重复登录不产生重复条目。
      */
     private fun ensureApiLine(url: String) {
+        // 重建每条接口，顺带把旧明文敏感链接迁移为密文存储
         val lines = Hawk.get(HawkConfig.API_LINE_LIST, ArrayList<String>())
             .filter { it.isNotBlank() }
+            .map { HistoryHelper.buildApiLine(HistoryHelper.getApiLineName(it), HistoryHelper.getApiLineUrl(it)) }
             .toMutableList()
         val line = HistoryHelper.buildApiLine(API_NAME, url)
         val index = lines.indexOfFirst { HistoryHelper.getApiLineName(it) == API_NAME }
@@ -104,14 +107,14 @@ object InternalAuth {
         }
         Hawk.put(HawkConfig.API_LINE_LIST, ArrayList(lines))
 
-        val previous = Hawk.get(HawkConfig.API_URL, "").orEmpty().trim()
+        val previous = HistoryHelper.getApiUrl().trim()
         if (previous != url) {
             // 同 ApiConfigViewModel.activate：记住旧接口的首页源，恢复新接口的
             if (previous.isNotEmpty()) {
                 Hawk.put("api_home_" + md5(previous), Hawk.get(HawkConfig.HOME_API, ""))
             }
             Hawk.put(HawkConfig.HOME_API, Hawk.get("api_home_" + md5(url), ""))
-            Hawk.put(HawkConfig.API_URL, url)
+            HistoryHelper.putApiUrl(url)
             HistoryHelper.setApiHistory(url)
         }
         // 每次登录都强制刷新一遍接口：清站源缓存并置标记，
@@ -131,7 +134,7 @@ object InternalAuth {
     }
 
     fun loginUrl(): String {
-        val url = Hawk.get<String>(KEY_URL, "").orEmpty()
+        val url = ApiLinkCrypto.decryptSecret(Hawk.get<String>(KEY_URL, "").orEmpty())
         if (url.isNotBlank()) return url
         val saved = saved() ?: return ""
         return buildLoginUrl(saved.user, saved.pass, saved.imei)

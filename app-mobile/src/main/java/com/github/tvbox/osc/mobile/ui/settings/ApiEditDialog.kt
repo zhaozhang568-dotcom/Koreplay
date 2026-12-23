@@ -33,7 +33,7 @@ fun ApiEditDialog(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var name by remember(original) { mutableStateOf(original?.name.orEmpty()) }
-    var url by remember(original) { mutableStateOf(original?.url.orEmpty()) }
+    var url by remember(original) { mutableStateOf(com.github.tvbox.osc.util.ApiLinkCrypto.maskForDisplay(original?.url.orEmpty())) }
     var nameError by remember { mutableStateOf<String?>(null) }
     var urlError by remember { mutableStateOf<String?>(null) }
     val localConfig = com.github.tvbox.osc.mobile.ui.local.rememberLocalConfigActions("选择点播配置文件") { api, fileName ->
@@ -46,8 +46,9 @@ fun ApiEditDialog(
         nameError = if (name.isBlank()) "给这条线路起个名字，方便在列表里认出来" else null
         urlError = if (url.isBlank()) "填写接口链接，或者选择一个本地配置文件" else null
         if (nameError == null && urlError == null) {
-            onConfirm(name.trim(), url.trim())
-            localConfig.onSaved(url.trim())
+            val realUrl = if (url.trim() == com.github.tvbox.osc.util.ApiLinkCrypto.MASK) original?.url.orEmpty() else url.trim()
+            onConfirm(name.trim(), realUrl)
+            localConfig.onSaved(realUrl)
         }
     }
 

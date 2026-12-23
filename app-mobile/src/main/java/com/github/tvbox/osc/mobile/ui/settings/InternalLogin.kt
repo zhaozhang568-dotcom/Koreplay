@@ -95,7 +95,7 @@ object InternalAuth {
         val url = "https://vip.115yun.cc/login.php?username=${enc(user)}&password=${enc(pass)}&imei=${enc(imei)}"
         try {
             client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
+                val body = resp.body()?.string().orEmpty()
                 val json = runCatching { JSONObject(body) }.getOrNull()
                     ?: return@withContext "服务器返回异常，请稍后重试"
                 val status = json.optString("status").trim().lowercase()

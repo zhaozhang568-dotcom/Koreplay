@@ -19,7 +19,7 @@ import xyz.doikki.videoplayer.player.PlaybackEventLog;
  * 事件常量取自 mpv client.h：MPV_EVENT_FILE_LOADED=8、PLAYBACK_RESTART=21、
  * END_FILE reason: EOF=0、STOP=2、ERROR=4。
  */
-public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver {
+public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, MPVLib.LogObserver {
 
     private static final int EVENT_FILE_LOADED = 8;
     private static final int EVENT_PLAYBACK_RESTART = 21;
@@ -54,6 +54,9 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver {
         setOptions();
         mMpv.init();
         mMpv.addObserver(this);
+        // mpv 内部日志（warn 及以上）进诊断事件流水，定位打开失败原因
+        mMpv.addLogObserver(this);
+        mMpv.requestLogMessages("warn");
         mMpv.observeProperty("pause", FORMAT_FLAG);
         mMpv.observeProperty("paused-for-cache", FORMAT_FLAG);
         mMpv.observeProperty("cache-buffering-state", FORMAT_INT64);
@@ -102,21 +105,39 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver {
         mHwFallbackTried = false;
         if (mMpv == null) return;
         StringBuilder fields = new StringBuilder();
+        String format = "";
+        StringBuilder headerKeys = new StringBuilder();
         if (headers != null) {
             for (Map.Entry<String, String> entry : headers.entrySet()) {
                 String key = entry.getKey();
                 String value = entry.getValue();
                 if (key == null || value == null) continue;
-                if ("TVBox-Format".equalsIgnoreCase(key)) continue;
+                if ("TVBox-Format".equalsIgnoreCase(key)) {
+                    format = value.trim().toLowerCase(java.util.Locale.ROOT);
+                    continue;
+                }
+                if (headerKeys.length() > 0) headerKeys.append('/');
+                headerKeys.append(key);
                 if ("User-Agent".equalsIgnoreCase(key)) {
                     mMpv.setPropertyString("user-agent", value);
                     continue;
+                }
+                if ("Referer".equalsIgnoreCase(key) || "Referrer".equalsIgnoreCase(key)) {
+                    // mpv 专用 referrer 选项，分片请求也带；同时保留在 header-fields 里
+                    mMpv.setPropertyString("referrer", value);
                 }
                 if (fields.length() > 0) fields.append(',');
                 fields.append(key).append(": ").append(value.replace(",", "\\,"));
             }
         }
         mMpv.setPropertyString("http-header-fields", fields.toString());
+        // 本地代理 m3u8 地址无 .m3u8 后缀（如 127.0.0.1/proxy?kind=m3u8），
+        // mpv 靠探测可能不按 HLS 打开而直接 END_FILE_ERROR；按 TVBox-Format/地址强制 demuxer
+        boolean hls = format.equals("hls") || format.contains("mpegurl") || format.contains("m3u8")
+                || (path != null && (path.contains("kind=m3u8") || path.toLowerCase(java.util.Locale.ROOT).contains(".m3u8")));
+        mMpv.setPropertyString("demuxer-lavf-format", hls ? "hls" : "");
+        PlaybackEventLog.log("MPV 源 format=" + (format.isEmpty() ? "无" : format)
+                + " hls=" + hls + " 请求头=" + (headerKeys.length() == 0 ? "无" : headerKeys));
     }
 
     @Override
@@ -202,6 +223,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver {
         new Thread(() -> {
             try {
                 mpv.removeObserver(this);
+                mpv.removeLogObserver(this);
                 mpv.detachSurface();
                 mpv.destroy();
             } catch (Throwable e) {
@@ -381,6 +403,17 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver {
         post(() -> {
             if (mPlayerEventListener != null) mPlayerEventListener.onVideoSizeChanged(width, height);
         });
+    }
+
+    @Override
+    public void logMessage(String prefix, int level, String text) {
+        if (text == null) return;
+        String line = text.trim();
+        if (line.isEmpty()) return;
+        // 只记 warn/error（level<=30），避免流水被刷满
+        if (level > 30) return;
+        PlaybackEventLog.log("MPV[" + prefix + "] " + line);
+        android.util.Log.w("MpvPlayer", prefix + ": " + line);
     }
 
     private void post(Runnable runnable) {

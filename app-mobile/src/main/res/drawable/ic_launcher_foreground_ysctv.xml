@@ -1,0 +1,123 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 地球经纬线圆环 -->
+    <path
+        android:pathData="M58,22 a32,32 0 1,0 0.01,0 Z"
+        android:strokeWidth="2.2"
+        android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="26" android:startY="54"
+                android:endX="90" android:endY="54"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF7A00" />
+                <item android:offset="0.35" android:color="#FF2E88" />
+                <item android:offset="0.65" android:color="#7B2FFF" />
+                <item android:offset="1" android:color="#00E5FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M58,22 C71,34 71,74 58,86 C45,74 45,34 58,22 Z"
+        android:strokeWidth="1.1"
+        android:strokeColor="#B04DFF"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M58,22 C79,34 82,74 58,86 C34,74 37,34 58,22 Z"
+        android:strokeWidth="1.1"
+        android:strokeColor="#FF4D9D"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M29,41 C44,47 72,47 87,41"
+        android:strokeWidth="1.1"
+        android:strokeColor="#8A5CFF"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M29,67 C44,61 72,61 87,67"
+        android:strokeWidth="1.1"
+        android:strokeColor="#FF4D9D"
+        android:fillColor="#00000000" />
+
+    <!-- 速度线 -->
+    <path android:pathData="M10,47 L36,44.5 L36,48.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="10" android:startY="46" android:endX="36" android:endY="46" android:type="linear">
+                <item android:offset="0" android:color="#FF7A00" />
+                <item android:offset="1" android:color="#FF2E88" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M8,53 L36,51.5 L36,55 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="8" android:startY="53" android:endX="36" android:endY="53" android:type="linear">
+                <item android:offset="0" android:color="#FF2E88" />
+                <item android:offset="1" android:color="#FF7A00" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M12,59 L36,58 L36,61 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="12" android:startY="59" android:endX="36" android:endY="59" android:type="linear">
+                <item android:offset="0" android:color="#B04DFF" />
+                <item android:offset="1" android:color="#FF2E88" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 货箱 + 驾驶舱 -->
+    <path android:pathData="M34,40 L58,38.5 L58,64 L34,64 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="34" android:startY="51" android:endX="58" android:endY="51" android:type="linear">
+                <item android:offset="0" android:color="#FF8A00" />
+                <item android:offset="0.6" android:color="#FF2E88" />
+                <item android:offset="1" android:color="#D81BFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M60,43 L69,43 C75,43 79,47 83,52 L88,57 L88,64 L60,64 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="60" android:startY="53" android:endX="88" android:endY="53" android:type="linear">
+                <item android:offset="0" android:color="#7B2FFF" />
+                <item android:offset="0.55" android:color="#2979FF" />
+                <item android:offset="1" android:color="#00E5FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 车窗 -->
+    <path
+        android:pathData="M63,46.5 L69,46.5 C73.5,46.5 76.5,49.5 79.5,53 L63,53 Z"
+        android:fillColor="#050510" />
+    <!-- 车灯 -->
+    <path
+        android:pathData="M81,56.5 L87,58 L87,60.5 L80,60 Z"
+        android:fillColor="#050510" />
+
+    <!-- 车轮 -->
+    <path
+        android:pathData="M44,60.5 a5.5,5.5 0 1,0 0.01,0 Z"
+        android:fillColor="#050510"
+        android:strokeWidth="2.4">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="38" android:startY="66" android:endX="50" android:endY="66" android:type="linear">
+                <item android:offset="0" android:color="#FF8A00" />
+                <item android:offset="1" android:color="#FF2E88" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M74,60.5 a5.5,5.5 0 1,0 0.01,0 Z"
+        android:fillColor="#050510"
+        android:strokeWidth="2.4">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="68" android:startY="66" android:endX="80" android:endY="66" android:type="linear">
+                <item android:offset="0" android:color="#2979FF" />
+                <item android:offset="1" android:color="#00E5FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

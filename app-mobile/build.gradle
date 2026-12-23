@@ -102,6 +102,9 @@ android {
         buildConfig true
     }
 
+    // libmpv is built with NDK r29; its libc++ symbols (from_chars) need the r29 STL copy.
+    ndkVersion '29.0.14206865'
+
     // 嵌入式 Node 运行时桥（libnode.so 以预编译 jniLibs 形式进包，见 src/main/jniLibs）
     externalNativeBuild {
         cmake {
@@ -203,8 +206,6 @@ android {
         jniLibs {
             useLegacyPackaging true
             excludes += ['lib/*/libp2p.so', 'lib/*/libxl_thunder_sdk.so', 'lib/*/libxl_stat.so']
-            // libmpv and media3 decoder_ffmpeg ship the same FFmpeg libs; keep one copy.
-            pickFirsts += ['lib/*/libavcodec.so', 'lib/*/libavdevice.so', 'lib/*/libavfilter.so', 'lib/*/libavformat.so', 'lib/*/libavutil.so', 'lib/*/libswresample.so', 'lib/*/libswscale.so', 'lib/*/libc++_shared.so']
         }
     }
 

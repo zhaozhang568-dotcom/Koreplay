@@ -343,17 +343,21 @@ internal object MusicState {
      * 宽限内高档回来用高档，否则立刻播已拿到的最高档。
      * 当前音源全失败才换下一个音源（同样并行）。
      */
-    private suspend fun resolveFast(context: Context, song: Song, token: Int): List<String> {
+    private suspend fun resolveFast(context: Context, song: Song, token: Int, allowCross: Boolean = true): List<String> {
         urlCache[cacheKey(song)]?.let { return listOf(it) }
         val ladder = listOf("flac24bit", "flac", "320k", "128k")
         val ordered = sources.sortedByDescending { it.id == currentSourceId }
         if (ordered.isEmpty()) throw IllegalStateException("还没导入音源，先到「设置」页导入音源")
         var lastError: Exception? = null
+        // 酷我 trackmedia 签名转换链常播版权提示音，先存备选，优先其它音源的真直链
+        var suspect: List<String>? = null
         for ((index, source) in ordered.withIndex()) {
             if (token != 0 && token != playToken) throw IllegalStateException("已切歌")
             try {
                 val rt = runtimeFor(context, source.id)
                 rt.awaitInited()
+                // 音源没声明这个平台（如杰翔不支持汽水 qs）直接跳过，不报未知音源
+                if (rt.platformQualitys.isNotEmpty() && song.source !in rt.platformQualitys) continue
                 val declared = rt.platformQualitys[song.source]
                 val qualities = if (declared.isNullOrEmpty()) listOf("flac", "320k", "128k")
                     else ladder.filter { it in declared }.ifEmpty { listOf("320k", "128k") }
@@ -389,12 +393,32 @@ internal object MusicState {
                 jobs.forEach { it.second.cancel() }
                 val url = best?.second
                 if (!url.isNullOrBlank()) {
+                    val urls = got.values.distinct()
+                    if (url.contains("trackmedia") && url.contains("convert_url_with_sign")) {
+                        if (suspect == null) suspect = urls
+                        continue
+                    }
                     if (source.id != currentSourceId) selectSource(context, source.id)
                     urlCache[cacheKey(song)] = url
-                    return got.values.distinct()
+                    return urls
                 }
             } catch (e: Exception) {
                 lastError = e
+            }
+        }
+        suspect?.let { urlCache[cacheKey(song)] = it.first(); return it }
+        // 平台没音源支持或全失败：跨平台搜同名歌，用支持的平台解析
+        if (allowCross) {
+            for (plat in listOf("kw", "tx", "wy", "kg", "mg")) {
+                if (plat == song.source) continue
+                val found = runCatching {
+                    withContext(Dispatchers.IO) { Search.search(plat, "${song.name} ${song.singer}") }
+                }.getOrNull().orEmpty()
+                val match = found.firstOrNull { it.name.contains(song.name) || song.name.contains(it.name) }
+                    ?: found.firstOrNull()
+                if (match != null) {
+                    runCatching { return resolveFast(context, match, token, allowCross = false) }
+                }
             }
         }
         throw lastError ?: IllegalStateException("全部音源都没返回链接")

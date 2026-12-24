@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("影视车音乐汽水与酷我版权链修复", "2026-12-25", "音源不支持的平台（如杰翔之于汽水）直接跳过不再报未知音源，解析不到跨平台搜同名歌兜底；酷我 trackmedia 签名转换链常播版权提示音，降为备选优先其它音源真直链"),
         Entry("影视车音乐文件导入音源", "2026-12-25", "音乐设置新增从文件导入音源：点按钮选手机里的 .js 文件直接导入，不用粘贴全文怕截断、不用复制链接"),
         Entry("影视车音乐歌曲ID修复", "2026-12-25", "修复杰翔等音源报无法获取歌曲ID：musicInfo 不再传空 hash/copyrightId（空字符串会挡住 songmid），并补 id 字段"),
         Entry("影视车音乐平台排深灰化", "2026-12-25", "搜索页酷我/QQ/网易等平台选择排去掉白色底，改深灰卡底、选中红色白字，未选中灰字；设置分段控件与榜单分类胶囊的白底一并改深灰"),

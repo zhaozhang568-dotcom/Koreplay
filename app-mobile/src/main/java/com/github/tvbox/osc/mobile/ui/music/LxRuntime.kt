@@ -44,6 +44,7 @@ internal class LxRuntime(context: Context, private val script: String) {
 
     @Volatile var inited: Boolean = false; private set
     @Volatile var platforms: List<String> = emptyList(); private set
+    @Volatile var platformQualitys: Map<String, List<String>> = emptyMap(); private set
     @Volatile var initError: String? = null; private set
     @Volatile var lastJsError: String? = null; private set
     private var initWaiters = mutableListOf<(Result<List<String>>) -> Unit>()
@@ -166,10 +167,17 @@ internal class LxRuntime(context: Context, private val script: String) {
                 val root = JSONObject(json)
                 val sources = root.optJSONObject("sources")
                 val list = mutableListOf<String>()
-                sources?.keys()?.forEach { list.add(it) }
+                val qualitys = mutableMapOf<String, List<String>>()
+                sources?.keys()?.forEach { key ->
+                    list.add(key)
+                    val arr = sources.optJSONObject(key)?.optJSONArray("qualitys")
+                    if (arr != null) qualitys[key] = (0 until arr.length()).map { arr.optString(it) }
+                }
                 platforms = list
+                platformQualitys = qualitys
             } catch (e: Exception) {
                 platforms = emptyList()
+                platformQualitys = emptyMap()
             }
             inited = true
             val waiters = synchronized(this@LxRuntime) {

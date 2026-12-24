@@ -330,7 +330,10 @@ internal object MusicState {
             try {
                 // 自动切换音源：当前音源优先，解析失败按列表顺序换下一个，
                 // 哪个成功就切到哪个；全部失败才抛错跳下一首。
-                val ladder = (if (losslessFirst) listOf("flac", quality, "320k", "128k") else listOf(quality, "320k", "128k")).distinct()
+                // 自动音质、最高优先：按音源声明的该平台最高档往下试
+                // （flac24bit > flac > 320k > 128k），声明里没有的档不试，
+                // 免得酷我这类最高 flac 的平台试 flac24bit 反被脚本降成 mp3。
+                val ladder = listOf("flac24bit", "flac", "320k", "128k")
                 val ordered = sources.sortedByDescending { it.id == currentSourceId }
                 if (ordered.isEmpty()) throw IllegalStateException("还没导入音源，先到「设置」页导入音源")
                 var lastError: Exception? = null
@@ -343,7 +346,10 @@ internal object MusicState {
                         rt.awaitInited()
                         // 当前音源走正式版之前的老路：全音质梯、每档 30 秒、超时也继续降音质；
                         // 换到其他音源才缩短（只试 320k/128k、每档 15 秒），免得一首歌等几分钟。
-                        val qualities = if (index == 0) ladder else listOf("320k", "128k")
+                        val declared = rt.platformQualitys[song.source]
+                        val autoLadder = if (declared.isNullOrEmpty()) listOf("flac", "320k", "128k")
+                            else ladder.filter { it in declared }.ifEmpty { listOf("320k", "128k") }
+                        val qualities = if (index == 0) autoLadder else autoLadder.takeLast(2)
                         val timeoutMs = if (index == 0) 30000L else 15000L
                         for (q in qualities) {
                             try {

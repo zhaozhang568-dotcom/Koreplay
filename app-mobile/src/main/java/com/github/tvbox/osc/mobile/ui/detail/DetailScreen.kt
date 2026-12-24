@@ -248,6 +248,7 @@ fun DetailScreen(
     onOpenVodLink: (VodLinkSpan) -> Unit = {},
     isFavorite: Boolean = false,
     onToggleFavorite: () -> Unit = {},
+    onDownloadEpisode: (Int) -> Unit = {},
     /** 播放控制直接收集源状态，后台不依赖页面的生命周期收集与重组。 */
     playbackState: StateFlow<DetailUiState>? = null,
 ) {
@@ -659,6 +660,15 @@ fun DetailScreen(
                     isFavorite = isFavorite,
                     onToggleFavorite = onToggleFavorite,
                 )
+
+            if (state.currentEpisode != null) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { onDownloadEpisode(state.episodeIndex) }) {
+                        Text("下载当前集")
+                    }
+                }
+            }
 
             androidx.compose.material3.MaterialTheme(
                 colorScheme = if (immersive) ImmersiveColorScheme else scheme,

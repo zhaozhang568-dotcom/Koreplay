@@ -229,7 +229,7 @@ private class Tab private constructor(
     }
 }
 
-private enum class Page { Tabs, Detail, ApiList, LiveConfig, TmdbConfig, TmdbSourceMatch, Extension, ShortDramaSources, ThemeSetting, RfwTheme, NavigationSetting, DanmakuStyleSetting, PlaybackSetting, EpisodeRuleSetting, WallpaperSetting, Changelog, CacheManage, LogSettings, BackupSync, WallpaperLibrary, NodeWebview, Search, Favorite, History, SourceFolder }
+private enum class Page { Tabs, Detail, ApiList, LiveConfig, TmdbConfig, TmdbSourceMatch, Extension, ShortDramaSources, ThemeSetting, RfwTheme, NavigationSetting, DanmakuStyleSetting, PlaybackSetting, EpisodeRuleSetting, WallpaperSetting, Changelog, CacheManage, Downloads, LogSettings, BackupSync, WallpaperLibrary, NodeWebview, Search, Favorite, History, SourceFolder }
 
 /** TMDB 页面栈：Detail 可叠加 Person/Season/新 Detail */
 internal sealed interface TmdbRoute {
@@ -1202,6 +1202,10 @@ fun MobileRoot() {
                                     navForward = true
                                     page = Page.CacheManage
                                 },
+                                onDownloads = {
+                                    navForward = true
+                                    page = Page.Downloads
+                                },
                                 onLogSettings = {
                                     navForward = true
                                     page = Page.LogSettings
@@ -1489,6 +1493,7 @@ fun MobileRoot() {
                     },
                     isFavorite = detailState.isFavorite,
                     onToggleFavorite = detailVm::toggleFavorite,
+                    onDownloadEpisode = { index -> detailVm.downloadEpisode(context, index) },
                     onOpenVodLink = ::openVodLink,
                 )
                 if (openingItem != null) {
@@ -1625,6 +1630,21 @@ fun MobileRoot() {
                     },
                     // 爬虫包清掉后按接口重新拉一遍，不然首页还是旧的 spider
                     onSpiderCleared = { activity?.let { homeVm.load(it, force = true) } },
+                )
+            }
+
+            Page.Downloads -> WallpaperBackground(Modifier.fillMaxSize()) {
+                com.github.tvbox.osc.mobile.ui.download.DownloadScreen(
+                    onBack = { navForward = false; page = Page.Tabs },
+                    onPlayOffline = { task ->
+                        // 离线播放：本地文件走现有本地视频播放入口
+                        val uri = android.net.Uri.fromFile(java.io.File(task.localPath))
+                        runCatching {
+                            openPlaybackItem(com.github.tvbox.osc.mobile.data.push.localVideoItem(context, uri))
+                        }.onFailure {
+                            Toast.makeText(context, "离线文件打不开：${it.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    },
                 )
             }
 

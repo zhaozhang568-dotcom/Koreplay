@@ -1,0 +1,287 @@
+package com.github.tvbox.osc.mobile.data.download
+
+import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+enum class DownloadState { QUEUED, DOWNLOADING, PAUSED, DONE, FAILED }
+
+data class DownloadTask(
+    val id: String, val title: String, val episodeName: String,
+    val url: String, val headers: Map<String, String>,
+    val state: DownloadState = DownloadState.QUEUED,
+    val downloadedBytes: Long = 0, val totalBytes: Long = 0,
+    val segmentsDone: Int = 0, val segmentsTotal: Int = 0,
+    val localPath: String = "", val error: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    val progress: Float get() = when {
+        state == DownloadState.DONE -> 1f
+        segmentsTotal > 0 -> segmentsDone.toFloat() / segmentsTotal
+        totalBytes > 0 -> (downloadedBytes.toFloat() / totalBytes).coerceIn(0f, 1f)
+        else -> 0f
+    }
+}
+
+/**
+ * 手动下载：只在用户点「下载」时启动，绝不自动下载下一集，
+ * 与 NextEpisodePreloader 下一集预缓存完全独立（不同目录/队列，不冲突）。
+ * 直链 Range 断点续传；HLS 分片续传 + AES-128 解密 + 本地 m3u8 离线播放。
+ * 重启后任务停在暂停，等用户手动继续。
+ */
+object DownloadManager {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _tasks = MutableStateFlow<List<DownloadTask>>(emptyList())
+    val tasks: StateFlow<List<DownloadTask>> = _tasks.asStateFlow()
+    private val jobs = HashMap<String, Job>()
+    @Volatile private var appContext: Context? = null
+
+    fun init(context: Context) {
+        if (appContext != null) return
+        appContext = context.applicationContext
+        scope.launch { load() }
+    }
+
+    private fun root(): File {
+        val ctx = appContext ?: error("DownloadManager 未初始化")
+        return File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "downloads").apply { mkdirs() }
+    }
+
+    fun totalSizeBytes(): Long = runCatching {
+        root().walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }.getOrDefault(0)
+
+    fun enqueue(context: Context, title: String, episodeName: String, url: String, headers: Map<String, String>): String {
+        init(context)
+        val id = md5("$title|$episodeName|$url")
+        val existing = _tasks.value.firstOrNull { it.id == id }
+        if (existing != null) {
+            if (existing.state == DownloadState.PAUSED || existing.state == DownloadState.FAILED) resume(id)
+            return id
+        }
+        val task = DownloadTask(id, title, episodeName, url, headers)
+        _tasks.value = listOf(task) + _tasks.value
+        persist(); start(task)
+        return id
+    }
+
+    fun pause(id: String) {
+        jobs.remove(id)?.cancel()
+        update(id) { it.copy(state = DownloadState.PAUSED, error = "") }
+        scope.launch { persist() }
+    }
+
+    fun resume(id: String) {
+        val task = _tasks.value.firstOrNull { it.id == id } ?: return
+        if (task.state == DownloadState.DONE || jobs.containsKey(id)) return
+        start(task.copy(state = DownloadState.QUEUED, error = ""))
+    }
+
+    fun delete(id: String) {
+        jobs.remove(id)?.cancel()
+        _tasks.value = _tasks.value.filterNot { it.id == id }
+        scope.launch { runCatching { File(root(), id).deleteRecursively() }; persist() }
+    }
+
+    fun clearFinished() {
+        val done = _tasks.value.filter { it.state == DownloadState.DONE }
+        _tasks.value = _tasks.value.filterNot { it.state == DownloadState.DONE }
+        scope.launch { done.forEach { runCatching { File(root(), it.id).deleteRecursively() } }; persist() }
+    }
+
+    private fun start(task: DownloadTask) {
+        update(task.id) { task }
+        jobs[task.id] = scope.launch {
+            try {
+                update(task.id) { it.copy(state = DownloadState.DOWNLOADING, error = "") }
+                val dir = File(root(), task.id).apply { mkdirs() }
+                val isHls = task.url.substringBefore('?').endsWith(".m3u8", true)
+                val local = if (isHls) downloadHls(task, dir) else downloadFile(task, dir)
+                val size = dir.walkTopDown().filter { it.isFile && it.name != "tasks.json" }.sumOf { it.length() }
+                update(task.id) {
+                    it.copy(state = DownloadState.DONE, localPath = local, downloadedBytes = size,
+                        totalBytes = if (it.totalBytes > 0) it.totalBytes else size,
+                        segmentsDone = if (it.segmentsTotal > 0) it.segmentsTotal else it.segmentsDone)
+                }
+            } catch (e: CancellationException) {
+            } catch (e: Exception) {
+                update(task.id) { it.copy(state = DownloadState.FAILED, error = e.message ?: "下载失败") }
+            } finally { jobs.remove(task.id); persist() }
+        }
+    }
+
+    private fun downloadFile(task: DownloadTask, dir: File): String {
+        val ext = task.url.substringBefore('?').substringAfterLast('.', "mp4").take(5).ifBlank { "mp4" }
+        val file = File(dir, "video.$ext")
+        var downloaded = if (file.exists()) file.length() else 0L
+        val conn = open(task.url, task.headers)
+        if (downloaded > 0) conn.setRequestProperty("Range", "bytes=$downloaded-")
+        conn.connect()
+        if (conn.responseCode == 416) return file.absolutePath
+        check(conn.responseCode in 200..299) { "HTTP ${conn.responseCode}" }
+        val resumed = conn.responseCode == 206
+        if (!resumed) downloaded = 0
+        val total = conn.contentLengthLong.let { if (it > 0) it + downloaded else 0L }
+        update(task.id) { it.copy(totalBytes = total, downloadedBytes = downloaded) }
+        conn.inputStream.use { input ->
+            java.io.FileOutputStream(file, resumed).use { out ->
+                val buf = ByteArray(64 * 1024); var last = 0L
+                while (true) {
+                    val n = input.read(buf); if (n < 0) break
+                    out.write(buf, 0, n); downloaded += n
+                    if (downloaded - last > 512 * 1024) {
+                        last = downloaded; val d = downloaded
+                        update(task.id) { it.copy(downloadedBytes = d) }
+                    }
+                }
+            }
+        }
+        return file.absolutePath
+    }
+
+    private fun downloadHls(task: DownloadTask, dir: File): String {
+        var playlistUrl = task.url
+        var text = fetchText(playlistUrl, task.headers)
+        if (text.contains("#EXT-X-STREAM-INF")) {
+            var bestUrl: String? = null; var bestBw = -1L
+            val lines = text.lines()
+            for (i in lines.indices) if (lines[i].startsWith("#EXT-X-STREAM-INF")) {
+                val bw = Regex("BANDWIDTH=(\\d+)").find(lines[i])?.groupValues?.get(1)?.toLongOrNull() ?: 0
+                val next = lines.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+                if (next != null && bw >= bestBw) { bestBw = bw; bestUrl = resolve(playlistUrl, next.trim()) }
+            }
+            playlistUrl = bestUrl ?: error("HLS 无可用清晰度")
+            text = fetchText(playlistUrl, task.headers)
+        }
+        val segments = mutableListOf<String>()
+        var keyUrl: String? = null; var keyIv: ByteArray? = null; var mediaSeq = 0L
+        val outLines = mutableListOf<String>()
+        for (raw in text.lines()) {
+            val line = raw.trim()
+            when {
+                line.startsWith("#EXT-X-MEDIA-SEQUENCE:") -> {
+                    mediaSeq = line.substringAfter(':').trim().toLongOrNull() ?: 0; outLines += line
+                }
+                line.startsWith("#EXT-X-KEY:") -> if (line.contains("METHOD=AES-128")) {
+                    keyUrl = Regex("URI=\"([^\"]+)\"").find(line)?.groupValues?.get(1)?.let { resolve(playlistUrl, it) }
+                    keyIv = Regex("IV=0x([0-9a-fA-F]+)").find(line)?.groupValues?.get(1)?.let { hexToBytes(it) }
+                }
+                line.startsWith("#EXT-X-ENDLIST") || line.isEmpty() -> Unit
+                line.startsWith("#") -> outLines += line
+                else -> { outLines += "seg_${segments.size}.ts"; segments += resolve(playlistUrl, line) }
+            }
+        }
+        check(segments.isNotEmpty()) { "HLS 无分片" }
+        val key = keyUrl?.let { fetchBytes(it, task.headers) }
+        var doneBytes = 0L
+        update(task.id) { it.copy(segmentsTotal = segments.size) }
+        segments.forEachIndexed { idx, segUrl ->
+            val segFile = File(dir, "seg_$idx.ts")
+            if (!segFile.exists() || segFile.length() == 0L) {
+                var bytes = fetchBytes(segUrl, task.headers)
+                if (key != null) {
+                    val iv = keyIv ?: ByteArray(16).also { b ->
+                        var seq = mediaSeq + idx
+                        for (i in 15 downTo 0) { b[i] = (seq and 0xff).toByte(); seq = seq shr 8 }
+                    }
+                    val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+                    cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key.copyOf(16), "AES"), IvParameterSpec(iv.copyOf(16)))
+                    bytes = cipher.doFinal(bytes)
+                }
+                val tmp = File(dir, "seg_$idx.tmp"); tmp.writeBytes(bytes); tmp.renameTo(segFile)
+            }
+            doneBytes += segFile.length(); val d = doneBytes
+            update(task.id) { it.copy(segmentsDone = idx + 1, downloadedBytes = d) }
+        }
+        outLines += "#EXT-X-ENDLIST"
+        val local = File(dir, "index.m3u8"); local.writeText(outLines.joinToString("\n"))
+        return local.absolutePath
+    }
+
+    private fun open(url: String, headers: Map<String, String>): HttpURLConnection {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 15_000; conn.readTimeout = 30_000; conn.instanceFollowRedirects = true
+        headers.forEach { (k, v) -> runCatching { conn.setRequestProperty(k, v) } }
+        if (headers.keys.none { it.equals("User-Agent", true) })
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+        return conn
+    }
+
+    private fun fetchBytes(url: String, headers: Map<String, String>): ByteArray {
+        val conn = open(url, headers); conn.connect()
+        check(conn.responseCode in 200..299) { "HTTP ${conn.responseCode}" }
+        return conn.inputStream.use { it.readBytes() }
+    }
+
+    private fun fetchText(url: String, headers: Map<String, String>) = String(fetchBytes(url, headers), Charsets.UTF_8)
+    private fun resolve(base: String, ref: String) =
+        if (ref.startsWith("http")) ref else URL(URL(base), ref).toString()
+    private fun hexToBytes(hex: String): ByteArray {
+        val h = hex.padStart(32, '0').takeLast(32)
+        return ByteArray(16) { h.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+    }
+    private fun md5(s: String) =
+        MessageDigest.getInstance("MD5").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    @Synchronized private fun update(id: String, f: (DownloadTask) -> DownloadTask) {
+        _tasks.value = _tasks.value.map { if (it.id == id) f(it) else it }
+    }
+
+    @Synchronized private fun persist() {
+        runCatching {
+            val arr = JSONArray()
+            _tasks.value.forEach { t ->
+                arr.put(JSONObject().apply {
+                    put("id", t.id); put("title", t.title); put("episodeName", t.episodeName)
+                    put("url", t.url); put("headers", JSONObject(t.headers))
+                    put("state", if (t.state == DownloadState.DOWNLOADING || t.state == DownloadState.QUEUED)
+                        DownloadState.PAUSED.name else t.state.name)
+                    put("downloadedBytes", t.downloadedBytes); put("totalBytes", t.totalBytes)
+                    put("segmentsDone", t.segmentsDone); put("segmentsTotal", t.segmentsTotal)
+                    put("localPath", t.localPath); put("error", t.error); put("createdAt", t.createdAt)
+                })
+            }
+            File(root(), "tasks.json").writeText(arr.toString())
+        }
+    }
+
+    private fun load() {
+        runCatching {
+            val file = File(root(), "tasks.json"); if (!file.exists()) return
+            val arr = JSONArray(file.readText()); val list = mutableListOf<DownloadTask>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val headers = mutableMapOf<String, String>()
+                o.optJSONObject("headers")?.let { h -> h.keys().forEach { k -> headers[k] = h.optString(k) } }
+                list += DownloadTask(
+                    o.optString("id"), o.optString("title"), o.optString("episodeName"),
+                    o.optString("url"), headers,
+                    runCatching { DownloadState.valueOf(o.optString("state")) }.getOrDefault(DownloadState.PAUSED),
+                    o.optLong("downloadedBytes"), o.optLong("totalBytes"),
+                    o.optInt("segmentsDone"), o.optInt("segmentsTotal"),
+                    o.optString("localPath"), o.optString("error"), o.optLong("createdAt"),
+                )
+            }
+            _tasks.value = list.map {
+                if (it.state == DownloadState.DOWNLOADING || it.state == DownloadState.QUEUED)
+                    it.copy(state = DownloadState.PAUSED) else it
+            }
+        }
+    }
+}

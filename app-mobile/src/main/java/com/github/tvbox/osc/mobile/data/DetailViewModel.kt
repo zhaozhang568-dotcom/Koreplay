@@ -889,6 +889,49 @@ class DetailViewModel : ViewModel() {
         return true
     }
 
+    /**
+     * 手动下载当前选集：独立解析地址后入下载队列。
+     * 不走 preloader、不触发下一集预缓存，与缓存下一集互不冲突；不自动下载。
+     */
+    fun downloadEpisode(context: android.content.Context, episodeIndex: Int) {
+        val current = _state.value
+        val info = current.info ?: return
+        val playSource = current.currentSource ?: return
+        val episode = playSource.episodes.getOrNull(episodeIndex) ?: return
+        android.widget.Toast.makeText(context, "正在解析下载地址…", android.widget.Toast.LENGTH_SHORT).show()
+        viewModelScope.launch {
+            when (val outcome = resolveEpisodePayload(
+                sourceInfo = info,
+                sourceIndex = current.sourceIndex,
+                playSource = playSource,
+                episodeIndex = episodeIndex,
+                episode = episode,
+                preferredQualityName = current.qualities.getOrNull(current.qualityIndex)?.name,
+                preferredQualityIndex = current.qualityIndex,
+                autoplay = false,
+                requestId = 0,
+                resumeAt = 0L,
+                allowInteractiveChallenge = false,
+            )) {
+                is ResolveOutcome.Success -> {
+                    val req = outcome.payload.request
+                    if (req.isLive) {
+                        android.widget.Toast.makeText(context, "直播不支持下载", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        com.github.tvbox.osc.mobile.data.download.DownloadManager.enqueue(
+                            context, info.name, episode.name, req.url, req.headers,
+                        )
+                        android.widget.Toast.makeText(context, "已开始下载：${episode.name}（设置→下载与缓存看进度）", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+                is ResolveOutcome.PushRedirect ->
+                    android.widget.Toast.makeText(context, "该集需推送解析，暂不支持下载", android.widget.Toast.LENGTH_SHORT).show()
+                is ResolveOutcome.Failure ->
+                    android.widget.Toast.makeText(context, outcome.message, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     override fun onCleared() {
         preloader.resetAll(appContextOrNull())
         super.onCleared()

@@ -23,6 +23,7 @@ internal object Player {
     var positionMs: Int by mutableStateOf(0)
 
     var queue: List<Song> = emptyList()
+    private var lastUrlHint: String = ""
     var queueIndex: Int = -1
     var onNext: (() -> Unit)? = null
     var onError: ((String) -> Unit)? = null
@@ -64,7 +65,7 @@ internal object Player {
         player.setOnErrorListener { _, what, extra ->
             preparing = false
             playing = false
-            onPlaybackFailed?.invoke("播放失败（$what/$extra），链接可能失效或格式不支持")
+            onPlaybackFailed?.invoke("播放失败（$what/$extra）$lastUrlHint")
             true
         }
         mp = player
@@ -103,6 +104,11 @@ internal object Player {
     }
 
     fun play(song: Song, url: String) {
+        // 只留域名和后缀做诊断，不外显完整链接
+        lastUrlHint = runCatching {
+            val u = Uri.parse(url)
+            " [${u.scheme}://${u.host}${u.path?.substringAfterLast('.', "")?.let { if (it.length in 2..5) ".$it" else "" } ?: ""}]"
+        }.getOrDefault("")
         requestAudioFocus()
         current = song
         preparing = true
@@ -124,7 +130,7 @@ internal object Player {
                 if (preparing && current == song) {
                     preparing = false
                     runCatching { player.reset() }
-                    onPlaybackFailed?.invoke("播放准备超时，链接可能失效")
+                    onPlaybackFailed?.invoke("播放准备超时$lastUrlHint")
                 }
             }, 30000)
             onStateChanged?.invoke()

@@ -1,6 +1,7 @@
 package com.github.tvbox.osc.mobile.ui.settings
 
 import android.content.Context
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import com.github.tvbox.osc.mobile.ui.adaptive.tabContentPadding
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.SmartToy
@@ -105,6 +107,8 @@ fun SettingsScreen(
     var cacheSize by remember { mutableStateOf<String?>(null) }
     var showDisclaimer by remember { mutableStateOf(false) }
     var showAiKey by remember { mutableStateOf(false) }
+    var showDoh by remember { mutableStateOf(false) }
+    var dohVersion by remember { mutableStateOf(0) }
     var aiKeyVersion by remember { mutableStateOf(0) }
     val tmdbConfigured = remember { com.github.tvbox.osc.mobile.tmdb.TmdbApi.isConfigured }
     var installedPluginCount by remember { mutableStateOf<Int?>(null) }
@@ -227,6 +231,13 @@ fun SettingsScreen(
                         else "未填 Key"
                     },
                     onClick = { showAiKey = true })
+                SettingsRow(icon = Icons.Rounded.Dns, iconColor = SettingsTint.Cyan, title = "DoH 切换",
+                    value = remember(dohVersion) {
+                        com.github.tvbox.osc.util.OkGoHelper.DOH_PROVIDER_NAMES[
+                            com.github.tvbox.osc.util.OkGoHelper.dohChoice()
+                        ]
+                    },
+                    onClick = { showDoh = true })
                 SettingsRow(icon = Icons.Rounded.Backup, iconColor = SettingsTint.Blue, title = "备份与同步",
                     value = "本地备份 · WebDAV", onClick = onBackupSync)
                 SettingsRow(icon = Icons.Rounded.CleaningServices, iconColor = SettingsTint.Teal, title = "存储与缓存",
@@ -307,6 +318,9 @@ fun SettingsScreen(
     if (showAiKey) {
         AiKeyDialog(onDismiss = { showAiKey = false; aiKeyVersion++ })
     }
+    if (showDoh) {
+        DohDialog(onDismiss = { showDoh = false; dohVersion++ })
+    }
 }
 
 /** 壁纸入口副标题：已启用 · 类型 / 未启用 */
@@ -353,6 +367,52 @@ private fun AiKeyDialog(onDismiss: () -> Unit) {
             TextButton(onClick = {
                 com.github.tvbox.osc.mobile.data.AiAssistant.saveKey(key)
                 com.github.tvbox.osc.mobile.data.AiAssistant.saveModel(model)
+                onDismiss()
+            }) { Text("保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+
+/** DoH 切换：关/阿里/腾讯/Cloudflare/Google，选完立即重建网络客户端生效 */
+@Composable
+private fun DohDialog(onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var choice by remember { mutableStateOf(com.github.tvbox.osc.util.OkGoHelper.dohChoice()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("DoH 切换") },
+        text = {
+            Column {
+                Text("DNS over HTTPS：站源、播放等网络请求走加密 DNS，防运营商劫持与污染。关闭则用系统 DNS。")
+                Spacer(Modifier.height(8.dp))
+                com.github.tvbox.osc.util.OkGoHelper.DOH_PROVIDER_NAMES.forEachIndexed { index, name ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable { choice = index }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(
+                            selected = choice == index,
+                            onClick = { choice = index },
+                        )
+                        Text(name, modifier = Modifier.padding(start = 4.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val selected = choice
+                scope.launch(Dispatchers.IO) {
+                    runCatching { com.github.tvbox.osc.util.OkGoHelper.setDohChoice(selected) }
+                }
                 onDismiss()
             }) { Text("保存") }
         },

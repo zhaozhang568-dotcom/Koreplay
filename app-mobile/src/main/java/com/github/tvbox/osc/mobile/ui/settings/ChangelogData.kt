@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("影视车DoH", "2026-12-24", "DoH 切换：设置→服务与存储新增 DoH 入口，关/阿里/腾讯/Cloudflare/Google 五选一，保存立即生效，站源与播放网络请求走加密 DNS 防劫持污染，用户选择不被接口 doh 列表覆盖"),
         Entry("影视车历史恢复", "2026-12-24", "播放历史消失修复：历史改按解密后的稳定接口地址分区（此前按每次都变的加密密文分区，重登录/刷新后旧记录被孤立），旧记录自动迁移恢复显示"),
         Entry("影视车黑屏检测", "2026-12-24", "黑屏检测：有声音没画面判定播放失败，自动切软解/换播放器内核，再不行自动换源；设置→播放设置→播放行为加开关默认开"),
         Entry("影视车精简", "2026-12-24", "安装包精简：只出 arm64 包（砍 32 位 native 库）并开 R8 裁剪 dex，功能与流畅度不变；包名与固定签名不变，可直接覆盖安装"),

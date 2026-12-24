@@ -54,12 +54,32 @@ import xyz.doikki.videoplayer.exo.ExoMediaSourceHelper;
 public class OkGoHelper {
     public static final long DEFAULT_MILLISECONDS = 20000;      //默认的超时时间
 
-    // 内置doh json
+    // 内置doh json（设置页 DoH 切换的固定四家，顺序与 DOH_PROVIDER_NAMES 对齐）
     private static final String dnsConfigJson = "["
-            + "{\"name\": \"腾讯\", \"url\": \"https://doh.pub/dns-query\"},"
-            + "{\"name\": \"阿里\", \"url\": \"https://dns.alidns.com/dns-query\"},"
-            + "{\"name\": \"360\", \"url\": \"https://doh.360.cn/dns-query\"}"
+            + "{\"name\": \"阿里\", \"url\": \"https://dns.alidns.com/dns-query\", \"ips\": [\"223.5.5.5\", \"223.6.6.6\"]},"
+            + "{\"name\": \"腾讯\", \"url\": \"https://doh.pub/dns-query\", \"ips\": [\"1.12.12.12\", \"120.53.53.53\"]},"
+            + "{\"name\": \"Cloudflare\", \"url\": \"https://cloudflare-dns.com/dns-query\", \"ips\": [\"1.1.1.1\", \"1.0.0.1\"]},"
+            + "{\"name\": \"Google\", \"url\": \"https://dns.google/dns-query\", \"ips\": [\"8.8.8.8\", \"8.8.4.4\"]}"
             + "]";
+
+    /** 设置页 DoH 切换选项：0=关闭，1..4 对应 dnsConfigJson 顺序 */
+    public static final String[] DOH_PROVIDER_NAMES = {"关闭", "阿里", "腾讯", "Cloudflare", "Google"};
+    private static final String DOH_CHOICE_KEY = "mobile_doh_choice";
+
+    /** 当前 DoH 选择（0=关闭）；从未在设置页选过时按关闭处理 */
+    public static int dohChoice() {
+        int choice = Hawk.get(DOH_CHOICE_KEY, -1);
+        if (choice < 0 || choice >= DOH_PROVIDER_NAMES.length) return 0;
+        return choice;
+    }
+
+    /** 保存 DoH 选择并立即重建网络客户端生效（接口自带 doh 列表不再覆盖用户选择） */
+    public static void setDohChoice(int choice) {
+        int safe = Math.max(0, Math.min(choice, DOH_PROVIDER_NAMES.length - 1));
+        Hawk.put(DOH_CHOICE_KEY, safe);
+        Hawk.put(HawkConfig.DOH_URL, safe);
+        reloadDns();
+    }
     static OkHttpClient ItvClient = null;
     private static OkProxySelector proxySelector = null;
     private static ProxyAuthenticator proxyAuthenticator = null;
@@ -125,7 +145,7 @@ public class OkGoHelper {
 
     public static String getDohUrl(int type) {
         String json=Hawk.get(HawkConfig.DOH_JSON,"");
-        if(json.isEmpty())json=dnsConfigJson;
+        if(json.isEmpty() || Hawk.get(DOH_CHOICE_KEY, -1) >= 0)json=dnsConfigJson;
         JsonArray jsonArray = JsonParser.parseString(json).getAsJsonArray();
         if (type >= 1 && type < dnsHttpsList.size()) {
             JsonObject dnsConfig = jsonArray.get(type - 1).getAsJsonObject();
@@ -166,12 +186,18 @@ public class OkGoHelper {
 
     static void initDnsOverHttps() {
         Integer dohSelector=Hawk.get(HawkConfig.DOH_URL, 0);
+        int userChoice = Hawk.get(DOH_CHOICE_KEY, -1);
+        if (userChoice >= 0) {
+            // 用户在设置页选过 DoH：固定用内置四家，接口 doh 变化不再重置选择
+            dohSelector = Math.min(userChoice, DOH_PROVIDER_NAMES.length - 1);
+            Hawk.put(HawkConfig.DOH_URL, dohSelector);
+        }
         JsonArray ips=null;
         try {
             dnsHttpsList.clear();
             dnsHttpsList.add("关闭");
             String json=Hawk.get(HawkConfig.DOH_JSON,"");
-            if(json.isEmpty())json=dnsConfigJson;
+            if(json.isEmpty() || userChoice >= 0)json=dnsConfigJson;
             JsonArray jsonArray = JsonParser.parseString(json).getAsJsonArray();
             if(dohSelector>jsonArray.size()) {
                 Hawk.put(HawkConfig.DOH_URL, 0);

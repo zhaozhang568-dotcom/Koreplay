@@ -469,12 +469,33 @@ internal object Search {
         for (plat in listOf("wy", "tx", "kg")) {
             if (plat == song.source) continue
             val found = runCatching { search(plat, "${song.name} ${song.singer}") }.getOrNull().orEmpty()
-            val match = found.firstOrNull { it.name.contains(song.name) || song.name.contains(it.name) }
+            // 跨平台补歌词必须歌名严格一致且歌手对得上，宁可没歌词也不乱配别人的
+            val match = found.filter { lyricTitleKey(it.name) == lyricTitleKey(song.name) }
+                .maxByOrNull { lyricSingerScore(song.singer, it.singer) }
+                ?.takeIf { lyricSingerScore(song.singer, it.singer) > 0 }
                 ?: continue
             val text = lyricOwn(match)
             if (text.isNotBlank()) return text
         }
         return ""
+    }
+
+    private fun lyricTitleKey(name: String): String =
+        name.lowercase()
+            .substringBefore('(').substringBefore('（')
+            .substringBefore('[').substringBefore('【')
+            .replace(Regex("[\\s\\p{Punct}·・_-]"), "")
+
+    private fun lyricSingerScore(want: String, got: String): Int {
+        fun tokens(s: String) = s.lowercase()
+            .split(Regex("[/、,&+×x]|feat\\.?|ft\\.?", RegexOption.IGNORE_CASE))
+            .map { it.replace(Regex("[\\s\\p{Punct}·・_-]"), "") }
+            .filter { it.length >= 2 }
+            .toSet()
+        val w = tokens(want)
+        val g = tokens(got)
+        if (w.isEmpty() || g.isEmpty()) return 0
+        return w.intersect(g).size
     }
 
     private fun lyricOwn(song: Song): String {

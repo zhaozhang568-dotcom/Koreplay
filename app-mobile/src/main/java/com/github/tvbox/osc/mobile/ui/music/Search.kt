@@ -83,6 +83,7 @@ internal object Search {
                     songmid = mid,
                     name = name,
                     singer = cleanText(item.optString("singer")),
+                    img = item.optString("pic"),
                 )
             )
         }
@@ -294,6 +295,8 @@ internal object Search {
                     albumName = cleanText(item.optString("album_name")),
                     albumId = item.optString("album_id"),
                     intervalSec = item.optInt("duration"),
+                    img = (item.optJSONObject("trans_param")?.optString("union_cover") ?: "")
+                        .replace("{size}", "240"),
                     hash = hash,
                 )
             )

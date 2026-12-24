@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -1053,7 +1054,6 @@ private fun PlaylistSection(context: Context, title: String, playlists: List<Pla
 }
 
 @Composable
-@Composable
 private fun EqualizerBars(playing: Boolean) {
     val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "eq")
     val phase by transition.animateFloat(
@@ -1089,6 +1089,7 @@ private fun EqualizerBars(playing: Boolean) {
     }
 }
 
+@Composable
 private fun SongRow(song: Song, playing: Boolean, rank: Int = 0, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onClick() }

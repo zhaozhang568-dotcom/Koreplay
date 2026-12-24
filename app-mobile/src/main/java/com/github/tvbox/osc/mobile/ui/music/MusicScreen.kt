@@ -542,13 +542,13 @@ internal object MusicState {
 
 // 界面参考深灰风：深灰渐变底、白字，榜单/频道卡用封面图加暗色遮罩，不用纯色底。
 private val Accent = Color(0xFFE94A56)
-private val PageBgTop = Color(0xFF1A1A1C)
-private val PageBgBottom = Color(0xFF000000)
-private val CardBg = Color(0xFF232326)
-private val FieldBg = Color(0xFF333338)
+private val PageBgTop = Color(0xFF6E6E73)
+private val PageBgBottom = Color(0xFF3C3C40)
+private val CardBg = Color(0xFF55555B)
+private val FieldBg = Color(0xFF6E6E72)
 private val TextMain = Color(0xFFFFFFFF)
 private val TextGray = Color(0xFFC9C9CC)
-private val DividerColor = Color(0xFF3A3A3E)
+private val DividerColor = Color(0xFF77777D)
 
 @Composable
 internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {

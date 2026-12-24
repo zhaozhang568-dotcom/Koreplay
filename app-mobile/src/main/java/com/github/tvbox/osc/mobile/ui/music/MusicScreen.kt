@@ -351,6 +351,7 @@ internal object MusicState {
                                 break
                             } catch (e: Exception) {
                                 lastError = e
+                                if (e.message?.contains("超时") == true) break
                             }
                         }
                         if (!url.isNullOrBlank()) {
@@ -1295,6 +1296,10 @@ private fun ImmersivePlayer(context: Context) {
                     color = TextGray, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.CenterEnd).clip(RoundedCornerShape(50))
                         .background(FieldBg).padding(horizontal = 10.dp, vertical = 4.dp))
+            }
+            MusicState.status?.let {
+                Text(it, color = Accent, fontSize = 13.sp, maxLines = 2,
+                    modifier = Modifier.padding(top = 4.dp))
             }
             AnimatedContent(
                 targetState = lyricMode,

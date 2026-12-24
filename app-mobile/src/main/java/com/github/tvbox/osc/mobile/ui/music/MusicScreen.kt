@@ -171,8 +171,15 @@ internal object MusicState {
         Player.onNext = { if (repeatOne) { Player.seekTo(0); if (!Player.playing) Player.toggle() } else if (autoNext) playRelative(appCtx, 1) }
         Player.onError = { status = it }
         Player.onPlaybackFailed = { msg ->
-            status = msg
-            if (autoNext) skipAfterFailure(appCtx)
+            val nextUrl = pendingCandidates.removeFirstOrNull()
+            val song = Player.current
+            if (nextUrl != null && song != null) {
+                status = "这档播不了，换一档重试：${song.name}"
+                Player.play(song, nextUrl)
+            } else {
+                status = msg
+                if (autoNext) skipAfterFailure(appCtx)
+            }
         }
         // 后台播放：前台服务保活+通知/锁屏控制，开关关时不启动
         MusicPlaybackService.onToggle = { Player.toggle() }
@@ -324,6 +331,8 @@ internal object MusicState {
 
     // 秒播缓存：预解析下一首，点开/切歌直接用，不等解析
     private val urlCache = mutableMapOf<String, String>()
+    // 当前歌的备选链接（按音质从高到低），播放失败逐个换，不直接跳歌
+    private val pendingCandidates = ArrayDeque<String>()
     private fun cacheKey(song: Song) = "${song.source}|${song.songmid}|${song.hash}"
 
     /**
@@ -332,8 +341,8 @@ internal object MusicState {
      * 宽限内高档回来用高档，否则立刻播已拿到的最高档。
      * 当前音源全失败才换下一个音源（同样并行）。
      */
-    private suspend fun resolveFast(context: Context, song: Song, token: Int): String {
-        urlCache[cacheKey(song)]?.let { return it }
+    private suspend fun resolveFast(context: Context, song: Song, token: Int): List<String> {
+        urlCache[cacheKey(song)]?.let { return listOf(it) }
         val ladder = listOf("flac24bit", "flac", "320k", "128k")
         val ordered = sources.sortedByDescending { it.id == currentSourceId }
         if (ordered.isEmpty()) throw IllegalStateException("还没导入音源，先到「设置」页导入音源")
@@ -353,6 +362,7 @@ internal object MusicState {
                     }
                 }
                 var best: Pair<Int, String>? = null
+                val got = sortedMapOf<Int, String>()
                 var graceDeadline = Long.MAX_VALUE
                 val hardDeadline = System.currentTimeMillis() + timeoutMs
                 while (System.currentTimeMillis() < hardDeadline) {
@@ -360,9 +370,12 @@ internal object MusicState {
                         val (q, job) = pair
                         if (job.isCompleted) {
                             job.await().onSuccess { u ->
-                                if (u.isNotBlank() && (best == null || i < best!!.first)) {
-                                    if (best == null) graceDeadline = System.currentTimeMillis() + 2500
-                                    best = i to u
+                                if (u.isNotBlank()) {
+                                    got[i] = u
+                                    if (best == null || i < best!!.first) {
+                                        if (best == null) graceDeadline = System.currentTimeMillis() + 2500
+                                        best = i to u
+                                    }
                                 }
                             }.onFailure { lastError = it as? Exception ?: lastError }
                         }
@@ -376,7 +389,7 @@ internal object MusicState {
                 if (!url.isNullOrBlank()) {
                     if (source.id != currentSourceId) selectSource(context, source.id)
                     urlCache[cacheKey(song)] = url
-                    return url
+                    return got.values.distinct()
                 }
             } catch (e: Exception) {
                 lastError = e
@@ -390,7 +403,7 @@ internal object MusicState {
         if (queue.isEmpty()) return
         val next = queue[Math.floorMod(Player.queueIndex + 1, queue.size)]
         if (urlCache.containsKey(cacheKey(next))) return
-        scope.launch { runCatching { resolveFast(context, next, 0) } }
+        scope.launch { delay(15000); if (Player.playing) runCatching { resolveFast(context, next, 0) } }
     }
 
     private fun playSong(context: Context, song: Song) {
@@ -400,11 +413,13 @@ internal object MusicState {
         lyric = ""
         scope.launch {
             try {
-                val url = resolveFast(context, song, token)
+                val urls = resolveFast(context, song, token)
                 if (token != playToken) return@launch
                 status = null
                 consecutiveFailures = 0
-                Player.play(song, url)
+                pendingCandidates.clear()
+                pendingCandidates.addAll(urls.drop(1))
+                Player.play(song, urls.first())
                 prefetchNext(context)
                 launch {
                     lyric = withContext(Dispatchers.IO) { Search.lyric(song) }

@@ -973,7 +973,8 @@ fun MobileRoot() {
                 }
                 val density = LocalDensity.current
                 val imeVisible = WindowInsets.ime.getBottom(density) > 0
-                val showNav = !liveFullscreen && tab != Tab.ShortDrama && !imeVisible &&
+                // 音乐页像独立软件：进音乐取消壳导航栏（底栏/侧栏都不显示），靠音乐页「返回主页」回软件首页
+                val showNav = !liveFullscreen && tab != Tab.ShortDrama && tab != Tab.Music && !imeVisible &&
                     !(homeSubPage && tab == Tab.Home) && !hideAppNavigation
                 val endRail = customNav && navigationConfig.railOnRight
                 val railSize = if (customNav) navigationConfig.railWidthDp.dp else NavRailWidth
@@ -1134,9 +1135,9 @@ fun MobileRoot() {
                             )
 
                             Tab.Music -> com.github.tvbox.osc.mobile.ui.music.MusicScreen(
-                                // 音乐页自带底部导航+播放栏，必须让出壳悬浮导航栏高度，否则两条底栏重叠、音乐设置点不到
-                                bottomPadding = if (shellLandscape) systemBottom + 8.dp
-                                else bottomInset ?: (systemBottom + 76.dp),
+                                // 壳导航栏在音乐页已取消，音乐自带底栏贴系统导航条上方即可
+                                bottomPadding = systemBottom + 8.dp,
+                                onBackHome = { startupNavigationResolved = true; tab = Tab.Home },
                             )
 
                             Tab.Channel -> LiveScreen(

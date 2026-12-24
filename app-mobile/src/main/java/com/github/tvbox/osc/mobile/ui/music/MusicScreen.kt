@@ -448,7 +448,7 @@ private val TextGray = Color(0xFF9A9590)
 private val DividerColor = Color(0xFFE5E5EA)
 
 @Composable
-internal fun MusicScreen(bottomPadding: Dp) {
+internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { MusicState.ensureLoaded(context); MusicState.loadChart(); MusicState.loadPlaylists() }
     var tab by remember { mutableStateOf(0) } // 0主页 1设置 2收藏 3本地 4搜索
@@ -513,7 +513,8 @@ internal fun MusicScreen(bottomPadding: Dp) {
                 .background(Brush.horizontalGradient(listOf(Color(0xFFFFF1F1), Color.White, Color(0xFFEFFBF3))))
                 .padding(horizontal = 8.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly) {
-                NavItem("主页", Icons.Rounded.Home, tab == 0) { tab = 0 }
+                NavItem("返回主页", Icons.Rounded.Home, false) { onBackHome() }
+                NavItem("主页", Icons.Rounded.MusicNote, tab == 0) { tab = 0 }
                 NavItem("收藏", Icons.Rounded.Favorite, tab == 2) { tab = 2 }
                 NavItem("本地", Icons.Rounded.LibraryMusic, tab == 3) { tab = 3 }
                 NavItem("搜索", Icons.Rounded.Search, tab == 4) { tab = 4 }
@@ -527,7 +528,7 @@ internal fun MusicScreen(bottomPadding: Dp) {
 @Composable
 private fun NavItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, click: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(50)).clickable { click() }
-        .padding(horizontal = 14.dp, vertical = 4.dp),
+        .padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, label, tint = if (on) Accent else Color(0xFF6E6A66), modifier = Modifier.size(26.dp))
         Text(label, color = if (on) Accent else Color(0xFF6E6A66), fontSize = 12.sp,

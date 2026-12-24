@@ -347,35 +347,44 @@ dependencies {
     androidTestImplementation 'androidx.test:runner:1.7.0'
 }
 
-// 更新日志跟着 git log 走：本地和远端打包都自动带上最新提交；以 chore: 开头的提交不进更新日志
 def changelogFile = file('src/main/java/com/github/tvbox/osc/mobile/ui/settings/ChangelogData.kt')
+// 更新日志为追加式手工维护（ChangelogData.kt）：每次更新在顶部加一条带日期的新记录，
+// 旧记录永不删除、永不覆盖。本任务即使手动运行也只把缺失的 git 提交追加进去，
+// 不会重写或清空已有条目；且已从 preBuild 摘除，云端浅克隆编译不会动日志。
 def syncChangelog = tasks.register('syncChangelog') {
     def out = changelogFile
     def repo = rootProject.projectDir
     outputs.upToDateWhen { false }
     doLast {
+        def existing = out.exists() ? out.getText('UTF-8') : ''
+        def known = [] as Set
+        (existing =~ /Entry\("([^"]+)"/).each { m -> known << m[1] }
         def process = new ProcessBuilder('git', 'log', '--date=format:%Y-%m-%d', '--pretty=format:%h|%ad|%s')
             .directory(repo).redirectErrorStream(true).start()
         def text = process.inputStream.getText('UTF-8')
         process.waitFor()
-        def sb = new StringBuilder()
-        sb << 'package com.github.tvbox.osc.mobile.ui.settings\n\n'
-        sb << '// git 提交记录，由 syncChangelog 任务生成，作为更新日志数据\n'
-        sb << 'object ChangelogData {\n'
-        sb << '    data class Entry(val hash: String, val date: String, val message: String)\n\n'
-        sb << '    val entries: List<Entry> = listOf(\n'
-        def count = 0
-        text.readLines().findAll { it.trim() }.findAll { !it.split('\\|', 3)[2].startsWith('chore:') }.each { line ->
+        def added = []
+        text.readLines().findAll { it.trim() }.each { line ->
             def parts = line.split('\\|', 3)
-            if (parts.length == 3) {
+            if (parts.length == 3 && !known.contains(parts[0]) && !parts[2].startsWith('chore:')) {
                 def message = parts[2].replace('\\', '\\\\').replace('"', '\\"')
-                sb << '        Entry("' << parts[0] << '", "' << parts[1] << '", "' << message << '"),\n'
-                count++
+                added << '        Entry("' + parts[0] + '", "' + parts[1] + '", "' + message + '"),'
+                known << parts[0]
             }
         }
-        sb << '    )\n}\n'
-        out.withWriter('UTF-8') { it.write(sb.toString()) }
-        logger.lifecycle("更新日志：同步 $count 条提交")
+        if (added.isEmpty()) {
+            logger.lifecycle('更新日志：无缺失条目，未做任何修改（追加式，不覆盖）')
+            return
+        }
+        def marker = 'val entries: List<Entry> = listOf(\n'
+        def idx = existing.indexOf(marker)
+        if (idx < 0) {
+            throw new GradleException('ChangelogData.kt 结构异常，拒绝自动修改以免覆盖日志')
+        }
+        def insertAt = idx + marker.length()
+        def merged = existing.substring(0, insertAt) + added.join('\n') + '\n' + existing.substring(insertAt)
+        out.withWriter('UTF-8') { it.write(merged) }
+        logger.lifecycle("更新日志：追加 ${added.size()} 条缺失提交，旧条目全部保留")
     }
 }
 def verifyArm64Node = tasks.register('verifyArm64Node') {
@@ -389,7 +398,8 @@ def verifyArm64Node = tasks.register('verifyArm64Node') {
     }
 }
 tasks.matching { it.name in ['preBuild', 'preUniversalDebugBuild', 'preUniversalReleaseBuild'] }.configureEach {
-    dependsOn verifyArm64Node // syncChangelog disabled: shallow CI checkout overwrote manual Chinese changelog
+    // 不挂 syncChangelog：日志追加式手工维护，构建永不覆盖
+    dependsOn verifyArm64Node
 }
 
 // libmpv's FFmpeg must win over Media3's same-named libs (private avutil symbols).

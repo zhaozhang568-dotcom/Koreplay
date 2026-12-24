@@ -38,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -404,6 +405,7 @@ private fun DetailView(
 @Composable
 private fun ProxyDialog(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
     var subUrl by remember { mutableStateOf(EmbyProxy.subscriptionUrl()) }
     var nodes by remember { mutableStateOf(EmbyProxy.nodes()) }
     var selected by remember { mutableStateOf(EmbyProxy.selectedId()) }
@@ -519,6 +521,15 @@ private fun ProxyDialog(onDismiss: () -> Unit) {
                             }
                         },
                     ) { Text(if (busy) "处理中…" else "拉取订阅") }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = {
+                            val clip = clipboard.getText()?.text.orEmpty()
+                            if (clip.isBlank()) message = "剪贴板是空的"
+                            else { subUrl = clip; message = "已读取剪贴板，点拉取订阅解析" }
+                        },
+                    ) { Text("读剪贴板") }
                     Spacer(Modifier.width(8.dp))
                     OutlinedButton(
                         enabled = nodes.isNotEmpty() && !busy,

@@ -34,6 +34,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -118,7 +121,7 @@ fun ShortDramaDetailScreen(
                         DramaDetailPoster(cover, Modifier.width(124.dp).aspectRatio(.72f))
                         DramaHeaderText(title, info)
                         DramaBadges(info.entries("badges")) { badge = it }
-                        DramaStats(info.rows("stats"))
+                        DramaStats(info.rows("stats"), item.sourceKey + ":" + item.id)
                         if (info.text("record").isNotEmpty()) Text("备案号 ${info.text("record")}", color = Color.White.copy(alpha = .5f), fontSize = 10.5.sp)
                     }
                     DramaDetailTopBar("", back, Color.White)
@@ -144,7 +147,7 @@ fun ShortDramaDetailScreen(
                             }
                             if (refreshing) { Spacer(Modifier.height(16.dp)); LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = Color.White.copy(alpha = .8f), trackColor = Color.White.copy(alpha = .15f)) }
                             if (info.entries("badges").isNotEmpty()) { Spacer(Modifier.height(16.dp)); DramaBadges(info.entries("badges")) { badge = it } }
-                            if (info.rows("stats").isNotEmpty()) { Spacer(Modifier.height(16.dp)); DramaStats(info.rows("stats")) }
+                            if (info.rows("stats").isNotEmpty()) { Spacer(Modifier.height(16.dp)); DramaStats(info.rows("stats"), item.sourceKey + ":" + item.id) }
                         }
                     }
                 }
@@ -320,18 +323,52 @@ private fun DramaBadges(badges: List<JSONObject>, onClick: (JSONObject) -> Unit)
 }
 
 @Composable
-private fun DramaStats(stats: List<JSONObject>) {
+private fun DramaStats(stats: List<JSONObject>, likeKey: String = "") {
     if (stats.isEmpty()) return
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = .18f)).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         stats.forEachIndexed { index, stat ->
             if (index > 0) Box(Modifier.width(.6.dp).height(22.dp).background(Color.White.copy(alpha = .18f)))
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stat.text("value"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                Text(stat.text("label"), color = Color.White.copy(alpha = .62f), fontSize = 11.sp, maxLines = 1)
+            if (stat.text("label") == "点赞") {
+                DramaLikeStat(stat, likeKey, Modifier.weight(1f))
+            } else {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stat.text("value"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(stat.text("label"), color = Color.White.copy(alpha = .62f), fontSize = 11.sp, maxLines = 1)
+                }
             }
         }
     }
+}
+
+/** 本地点赞显示效果：默认空心爱心，点一下变红色实心、数量加一，再点取消。不调源站接口。 */
+@Composable
+private fun DramaLikeStat(stat: JSONObject, likeKey: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("drama_like", Context.MODE_PRIVATE) }
+    var liked by remember(likeKey) { mutableStateOf(likeKey.isNotEmpty() && prefs.getBoolean(likeKey, false)) }
+    val baseCount = remember(stat) { stat.optLong("count", 0L) }
+    val display = if (baseCount > 0) formatDramaCount(baseCount + if (liked) 1 else 0) else stat.text("value")
+    val scale by animateFloatAsState(if (liked) 1.18f else 1f, spring(dampingRatio = .45f, stiffness = 420f), label = "likeScale")
+    Column(modifier.clickable {
+        liked = !liked
+        if (likeKey.isNotEmpty()) prefs.edit().putBoolean(likeKey, liked).apply()
+    }.padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "点赞",
+                Modifier.size(16.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+                tint = if (liked) Color(0xFFFF2E4D) else Color.White.copy(alpha = .85f))
+            Spacer(Modifier.width(4.dp))
+            Text(display, color = if (liked) Color(0xFFFF5C73) else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        Text("点赞", color = Color.White.copy(alpha = .62f), fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+private fun formatDramaCount(count: Long): String = when {
+    count >= 100_000_000 -> "%g亿".format(Math.round(count / 10_000_000.0) / 10.0)
+    count >= 10_000 -> "%g万".format(Math.round(count / 1_000.0) / 10.0)
+    else -> count.toString()
 }
 
 @Composable

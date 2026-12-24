@@ -368,9 +368,9 @@ internal object MusicState {
                 }
             } catch (e: Exception) {
                 if (token == playToken) {
-                    status = "解析失败：${e.message}"
+                    status = "解析失败：${e.message}（自动跳下一首）"
                     // 此前解析失败就停住（插件版一首就停的主因），现在自动跳下一首
-                    if (autoNext) skipAfterFailure(context)
+                    if (autoNext) { delay(4000); if (token == playToken) skipAfterFailure(context) }
                 }
             } finally {
                 if (token == playToken) resolving = false

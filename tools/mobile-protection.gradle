@@ -1001,9 +1001,7 @@ name.startsWith('com.github.tvbox.osc.mobile.MobileApp') ||
                         artifact.bytes = artifactBytes.toByteArray()
                         // Self-contained release: embed builtin plugin packages in the APK so the
                         // shell installs them on first launch instead of needing a plugin market.
-                        if (!extensions.containsKey(scope)) {
-                            extraEntries['assets/koreplay/builtin/' + scope + '-' + abi + '.koreplugin'] = artifactBytes.toByteArray()
-                        }
+                        extraEntries['assets/koreplay/builtin/' + scope + '-' + abi + '.koreplugin'] = artifactBytes.toByteArray()
                     }
                 }
                 def names = new HashSet<String>()

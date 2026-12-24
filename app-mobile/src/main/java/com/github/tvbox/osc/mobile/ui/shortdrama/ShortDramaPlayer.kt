@@ -11,6 +11,8 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -147,6 +149,15 @@ fun ShortDramaPlayer(
     var qualities by remember(detail) { mutableStateOf<List<DramaQuality>>(emptyList()) }
     var qualityName by remember(detail) { mutableStateOf("") }
     var favorite by remember(detail) { mutableStateOf(ShortDramaRepository.isFavorite(sourceKey, detail.item.id)) }
+    // 右侧点赞：默认空心，点按变红色实心，本地持久化（与详情页共用 drama_like）
+    val likePrefs = remember(context) { context.getSharedPreferences("drama_like", Context.MODE_PRIVATE) }
+    val likeKey = sourceKey + ":" + detail.item.id
+    var liked by remember(detail) { mutableStateOf(likePrefs.getBoolean(likeKey, false)) }
+    val likeBase = remember(detail) { dramaLikeBase(detail) }
+    fun toggleLike() {
+        liked = !liked
+        likePrefs.edit().putBoolean(likeKey, liked).apply()
+    }
     var commentAvailable by remember(detail) { mutableStateOf(false) }
     var commentTotal by remember(detail) { mutableIntStateOf(0) }
     // Detail player only: landscape videos can rotate into a full-screen layout.
@@ -629,6 +640,7 @@ fun ShortDramaPlayer(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (feedMode) DramaCoverAction(detail.item.pic, "详情") { onOpenPlayer(detail, 0) }
+                DramaLikeSideAction(liked, likeBase) { toggleLike() }
                 DramaSideAction(if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, if (favorite) "已收藏" else "收藏",
                     if (favorite) DramaFavorite else Color.White) { toggleFavorite() }
                 if (!feedMode && commentAvailable) DramaSideAction(Icons.Rounded.Sms, if (commentTotal > 0) dramaPlayerCount(commentTotal) else "评论") { episodes.getOrNull(currentIndex)?.let { onComments(detail, it) } }
@@ -1182,6 +1194,42 @@ private fun DramaPanelList(title: String, rows: List<Pair<String, Boolean>>, onS
             }
         }
     }
+}
+
+
+/** 播放页右侧点赞：空心爱心点按变红色实心带弹跳，下方显示点赞数量。 */
+@Composable
+private fun DramaLikeSideAction(liked: Boolean, baseCount: Long, onClick: () -> Unit) {
+    val scale by animateFloatAsState(if (liked) 1.2f else 1f, spring(dampingRatio = .45f, stiffness = 420f), label = "dramaLikeScale")
+    val label = if (baseCount > 0) dramaPlayerCount((baseCount + if (liked) 1 else 0).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) else "点赞"
+    Column(Modifier.widthIn(min = 48.dp, max = 64.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
+            DramaShadowIcon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "点赞", 31.dp,
+                if (liked) Color(0xFFFF2E4D) else Color.White)
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(label, color = if (liked) Color(0xFFFF5C73) else Color.White.copy(.92f), fontSize = 11.5.sp, lineHeight = 14.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, style = DramaVideoText)
+    }
+}
+
+/** 点赞基数：优先 vod_detail.stats 的原始 count，其次解析备注里的 ❤️241.8万。 */
+private fun dramaLikeBase(detail: DramaDetail): Long {
+    val stats = detail.info?.optJSONArray("stats")
+    if (stats != null) {
+        for (i in 0 until stats.length()) {
+            val stat = stats.optJSONObject(i) ?: continue
+            if (stat.optString("label") == "点赞") {
+                val count = stat.optLong("count", 0L)
+                if (count > 0) return count
+            }
+        }
+    }
+    val match = Regex("❤\\uFE0F?\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(亿|万)?").find(detail.item.remarks) ?: return 0L
+    val value = match.groupValues[1].toDoubleOrNull() ?: return 0L
+    val factor = when (match.groupValues[2]) { "亿" -> 100_000_000.0; "万" -> 10_000.0; else -> 1.0 }
+    return (value * factor).toLong()
 }
 
 @Composable

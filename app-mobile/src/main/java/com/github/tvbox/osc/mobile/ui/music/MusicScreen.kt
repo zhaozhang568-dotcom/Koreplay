@@ -341,13 +341,17 @@ internal object MusicState {
                         if (index > 0) status = "换音源「${source.name}」解析：${song.name}"
                         val rt = runtimeFor(context, source.id)
                         rt.awaitInited()
-                        for (q in ladder) {
+                        // 当前音源走正式版之前的老路：全音质梯、每档 30 秒、超时也继续降音质；
+                        // 换到其他音源才缩短（只试 320k/128k、每档 15 秒），免得一首歌等几分钟。
+                        val qualities = if (index == 0) ladder else listOf("320k", "128k")
+                        val timeoutMs = if (index == 0) 30000L else 15000L
+                        for (q in qualities) {
                             try {
-                                url = rt.musicUrl(song, q)
+                                status = "解析中（${source.name} · $q）：${song.name}"
+                                url = rt.musicUrl(song, q, timeoutMs)
                                 break
                             } catch (e: Exception) {
                                 lastError = e
-                                if (e.message?.contains("超时") == true) break
                             }
                         }
                         if (!url.isNullOrBlank()) {

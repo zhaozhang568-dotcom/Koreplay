@@ -126,7 +126,7 @@ internal object Player {
                     runCatching { player.reset() }
                     onPlaybackFailed?.invoke("播放准备超时，链接可能失效")
                 }
-            }, 15000)
+            }, 30000)
             onStateChanged?.invoke()
         } catch (e: Exception) {
             preparing = false

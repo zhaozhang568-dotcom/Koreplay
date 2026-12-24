@@ -135,7 +135,7 @@ internal class LxRuntime(context: Context, private val script: String) {
     }
 
     /** 解析播放链接，返回 URL（或带 headers 的 JSON 时取 url 字段）。 */
-    suspend fun musicUrl(song: Song, quality: String): String {
+    suspend fun musicUrl(song: Song, quality: String, timeoutMs: Long = 30000): String {
         awaitInited()
         val id = "call_${seq.incrementAndGet()}"
         val infoJson = song.toMusicInfo().toString()
@@ -144,8 +144,8 @@ internal class LxRuntime(context: Context, private val script: String) {
                 if (cont.isActive) r.fold({ cont.resume(it) }, { cont.resumeWithException(it) })
             }
             main.postDelayed({
-                pending.remove(id)?.invoke(Result.failure(IllegalStateException("音源解析超时（12 秒）")))
-            }, 12000)
+                pending.remove(id)?.invoke(Result.failure(IllegalStateException("音源解析超时（${timeoutMs / 1000} 秒）")))
+            }, timeoutMs)
             main.post {
                 val js = "window.__lxCall(${JSONObject.quote(id)},${JSONObject.quote(song.source)}," +
                     "${JSONObject.quote(quality)},${JSONObject.quote(infoJson)})"

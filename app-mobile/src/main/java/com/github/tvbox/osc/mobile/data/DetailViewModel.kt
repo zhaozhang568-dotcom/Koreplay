@@ -144,6 +144,11 @@ class DetailViewModel : ViewModel() {
     private var pendingResumePosition = 0L
     private var pendingResumeEpisode = -1
     private var pendingResumeSource = -1
+    // 自动换站源：已试过的站源、进行中标记、待恢复的集名与进度
+    private val autoSwitchTried = mutableSetOf<String>()
+    private var autoSwitching = false
+    private var autoSwitchEpisodeName = ""
+    private var autoSwitchPosition = 0L
 
     /** 演员头像缓存：movie:id / tv:id -> cast，避免重试重复请求 */
     private val tmdbCastCache = HashMap<String, List<DetailTmdbCast>>()
@@ -386,10 +391,15 @@ class DetailViewModel : ViewModel() {
                 val fallback = playSources.indexOfFirst { it.flag == resumeFlag }
                 val resumeSource = target?.first ?: fallback.coerceAtLeast(0)
                 val episodes = playSources.getOrNull(resumeSource)?.episodes.orEmpty()
-                val startEpisode = target?.second
+                var startEpisode = target?.second
                     ?: resumeIndex.takeIf { record == null && fallback >= 0 && it in episodes.indices }
                     ?: if (episodes.isEmpty()) -1 else 0
-                pendingResumePosition = if (target != null && record != null) record.playPosition.coerceAtLeast(0L) else 0L
+                if (autoSwitching && autoSwitchEpisodeName.isNotBlank()) {
+                    val matched = episodes.indexOfFirst { it.name.trim() == autoSwitchEpisodeName }
+                    if (matched >= 0) startEpisode = matched
+                }
+                pendingResumePosition = if (autoSwitching && autoSwitchPosition > 0) autoSwitchPosition
+                    else if (target != null && record != null) record.playPosition.coerceAtLeast(0L) else 0L
                 pendingResumeEpisode = if (pendingResumePosition > 0) startEpisode else -1
                 pendingResumeSource = resumeSource
                 _state.update {
@@ -815,10 +825,67 @@ class DetailViewModel : ViewModel() {
 
     /** 集成功进入 PREPARED 后清零当前线路的预载失败退避计数。 */
     fun onEpisodePlaybackReady() {
+        autoSwitching = false
+        autoSwitchTried.clear()
+        autoSwitchEpisodeName = ""
+        autoSwitchPosition = 0L
         val current = _state.value
         val info = current.info ?: return
         val source = current.sources.getOrNull(current.playingSourceIndex) ?: return
         preloader.markRouteHealthy(info.sourceKey, source.flag)
+    }
+
+    /**
+     * 播放失败自动切换站源：其他可搜索源搜同名（精确名优先），
+     * 换过去播同一集并恢复进度；新源再失败继续换下一个，最多试 5 个站源。
+     */
+    fun autoSwitchSourceOnFailure(failed: PlayRequest, position: Long): Boolean {
+        if (failed.isLive || failed.audioOnly) return false
+        val current = _state.value
+        val info = current.info ?: return false
+        if (info.name.isBlank() || current.resolving) return false
+        if (autoSwitching) return true
+        autoSwitchTried.add(info.sourceKey)
+        if (autoSwitchTried.size > 5) return false
+        autoSwitching = true
+        autoSwitchEpisodeName = failed.title.substringAfter(" · ", "").trim()
+        autoSwitchPosition = position
+        val episodeIndex = current.playingEpisodeIndex.takeIf { it >= 0 } ?: current.episodeIndex
+        _state.update { it.copy(message = "播放失败，正在自动切换站源…") }
+        viewModelScope.launch {
+            val normalize = { text: String -> text.lowercase().filter { it.isLetterOrDigit() } }
+            val target = normalize(info.name)
+            val candidates = runCatching { AiAssistant.searchVod(info.name) }
+                .getOrDefault(emptyList())
+                .filter { it.sourceKey !in autoSwitchTried && it.id.isNotBlank() }
+                .filter {
+                    val name = normalize(it.name)
+                    name == target || name.contains(target) || target.contains(name)
+                }
+                .sortedByDescending { normalize(it.name) == target }
+                .distinctBy { it.sourceKey }
+            val next = candidates.firstOrNull()
+            if (next == null) {
+                autoSwitching = false
+                _state.update { it.copy(message = "播放失败，其他站源没找到同名片源") }
+                return@launch
+            }
+            _state.update { it.copy(message = "已自动切换站源：${sourceNameOf(next.sourceKey).ifBlank { next.sourceKey }}") }
+            open(
+                item = next,
+                sourceName = sourceNameOf(next.sourceKey),
+                onReady = {},
+                onError = {
+                    // 这个站源详情也挂了，记下并继续换下一个
+                    autoSwitchTried.add(next.sourceKey)
+                    autoSwitching = false
+                    autoSwitchSourceOnFailure(failed, position)
+                },
+                resumeIndex = episodeIndex,
+                requestedAutoplay = true,
+            )
+        }
+        return true
     }
 
     override fun onCleared() {

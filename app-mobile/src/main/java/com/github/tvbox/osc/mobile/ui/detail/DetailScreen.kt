@@ -231,6 +231,7 @@ fun DetailScreen(
     onRecoverPreload: (android.content.Context, PlayRequest) -> Boolean = { _, _ -> false },
     onAbortQueuedPreload: (android.content.Context, PlayRequest) -> Unit = { _, _ -> },
     onEpisodePlaybackReady: () -> Unit = {},
+    onPlaybackFailed: (PlayRequest, Long) -> Boolean = { _, _ -> false },
     preloadStatusProvider: () -> String = { "" },
     /** 只预置画面不自动播（图文正文视频首帧） */
     onPrimeEpisode: (Int) -> Unit = {},
@@ -328,6 +329,7 @@ fun DetailScreen(
     val currentOnRecoverPreload by rememberUpdatedState(onRecoverPreload)
     val currentOnAbortQueuedPreload by rememberUpdatedState(onAbortQueuedPreload)
     val currentOnEpisodePlaybackReady by rememberUpdatedState(onEpisodePlaybackReady)
+    val currentOnPlaybackFailed by rememberUpdatedState(onPlaybackFailed)
     val currentPreloadStatusProvider by rememberUpdatedState(preloadStatusProvider)
     fun latestPlaybackState() = playbackState?.value ?: currentState
     fun playEpisode(index: Int) {
@@ -423,6 +425,7 @@ fun DetailScreen(
         session.onRecoverPreload = { failed -> currentOnRecoverPreload(context, failed) }
         session.onAbortQueuedPreload = { failed -> currentOnAbortQueuedPreload(context, failed) }
         session.onEpisodePlaybackReady = { currentOnEpisodePlaybackReady() }
+        session.onPlaybackFailed = { failed, pos -> currentOnPlaybackFailed(failed, pos) }
         session.preloadStatusProvider = { currentPreloadStatusProvider() }
         session.onCompleted = {
             // 手动切集正在解析时，旧流刚好播完不能再多跳一集。

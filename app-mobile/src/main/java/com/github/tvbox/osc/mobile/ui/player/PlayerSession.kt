@@ -184,6 +184,13 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                 if (refreshLivePlayback()) return@Runnable
             }
             if (recoverMpvLoopback()) return@Runnable
+            val failed = request
+            if (failed != null && !failed.isLive &&
+                onPlaybackFailed?.invoke(failed, videoView.currentPosition.coerceAtLeast(0L)) == true
+            ) {
+                message = "播放失败，正在自动切换站源…"
+                return@Runnable
+            }
             message = playbackErrorMessage()
         }
     }
@@ -317,6 +324,9 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
 
     /** 集成功进入 PREPARED 后回调，用于清零线路预载退避计数。 */
     var onEpisodePlaybackReady: (() -> Unit)? = null
+
+    /** 播放失败（已排除直播刷新/MPV切EXO）交给详情页自动换站源，返回 true 表示已接手。 */
+    var onPlaybackFailed: ((PlayRequest, Long) -> Boolean)? = null
 
     /** 获取当前下一集预载实时状态，供「播放信息」展示。 */
     var preloadStatusProvider: (() -> String)? = null
@@ -1646,6 +1656,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         onRecoverPreload = null
         onAbortQueuedPreload = null
         onEpisodePlaybackReady = null
+        onPlaybackFailed = null
         preloadStatusProvider = null
         queuedSeamlessToken = null
         queuedSeamlessRequest = null

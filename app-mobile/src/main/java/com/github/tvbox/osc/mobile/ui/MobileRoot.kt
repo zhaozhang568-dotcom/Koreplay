@@ -1459,6 +1459,7 @@ fun MobileRoot() {
                     onRecoverPreload = detailVm::recoverFailedPreload,
                     onAbortQueuedPreload = detailVm::abortQueuedPreload,
                     onEpisodePlaybackReady = detailVm::onEpisodePlaybackReady,
+                    onPlaybackFailed = detailVm::autoSwitchSourceOnFailure,
                     preloadStatusProvider = detailVm::preloadStatusText,
                     onPrimeEpisode = { index -> detailVm.play(index, autoplay = false) },
                     onToggleReversed = detailVm::toggleReversed,

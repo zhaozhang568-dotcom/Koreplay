@@ -1265,7 +1265,7 @@ private fun ImmersivePlayer(context: Context) {
         targetValue = if (Player.playing) 1f else 0.93f,
         animationSpec = spring(dampingRatio = 0.7f, stiffness = 220f), label = "coverScale",
     )
-    Box(Modifier.fillMaxSize().background(PageBg)) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF1E4A56))) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 10.dp),
@@ -1273,11 +1273,11 @@ private fun ImmersivePlayer(context: Context) {
         ) {
             // 顶栏：下拉关闭 + 歌曲/歌词切换 + 音质
             Box(Modifier.fillMaxWidth().height(52.dp)) {
-                Icon(Icons.Rounded.KeyboardArrowDown, "关闭", tint = TextMain,
+                Icon(Icons.Rounded.KeyboardArrowDown, "关闭", tint = Color.White,
                     modifier = Modifier.align(Alignment.CenterStart).size(34.dp)
                         .clickable { MusicState.showPlayer = false }.padding(2.dp))
                 Row(Modifier.align(Alignment.Center).shadow(4.dp, RoundedCornerShape(50))
-                    .clip(RoundedCornerShape(50)).background(Color.White).padding(4.dp)) {
+                    .clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.18f)).padding(4.dp)) {
                     for ((mode, label) in listOf(false to "歌曲", true to "歌词")) {
                         val on = lyricMode == mode
                         Text(label, color = if (on) Color.White else TextGray, fontSize = 16.sp,
@@ -1289,7 +1289,7 @@ private fun ImmersivePlayer(context: Context) {
                     }
                 }
                 Text(if (MusicState.losslessFirst) "无损" else MusicState.quality,
-                    color = TextGray, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.CenterEnd).clip(RoundedCornerShape(50))
                         .background(FieldBg).padding(horizontal = 10.dp, vertical = 4.dp))
             }
@@ -1309,24 +1309,24 @@ private fun ImmersivePlayer(context: Context) {
                 if (!mode) {
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Spacer(Modifier.height(14.dp))
-                        Box(Modifier.fillMaxWidth(0.88f).aspectRatio(1f)
+                        Box(Modifier.fillMaxWidth().aspectRatio(1f)
                             .graphicsLayer { scaleX = coverScale; scaleY = coverScale }
-                            .shadow(28.dp, RoundedCornerShape(24.dp))) {
-                            BigCover(current.img, Modifier.fillMaxSize(), 24.dp)
+                            ) {
+                            BigCover(current.img, Modifier.fillMaxSize(), 0.dp)
                         }
                         Spacer(Modifier.height(28.dp))
-                        Text(current.name, color = TextMain, fontSize = 27.sp, fontWeight = FontWeight.Bold,
+                        Text(current.name, color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(10.dp))
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(current.singer, color = TextGray, fontSize = 15.sp,
+                            Text(current.singer, color = Color.White.copy(alpha = 0.65f), fontSize = 15.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val platName = Search.platforms.firstOrNull { it.first == current.source }?.second ?: ""
-                            if (platName.isNotBlank()) Text(platName, color = TextGray, fontSize = 12.sp,
+                            if (platName.isNotBlank()) Text(platName, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp,
                                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(FieldBg)
                                     .padding(horizontal = 8.dp, vertical = 3.dp))
-                            if (current.albumName.isNotBlank()) Text(current.albumName, color = TextGray, fontSize = 12.sp,
+                            if (current.albumName.isNotBlank()) Text(current.albumName, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(FieldBg)
                                     .padding(horizontal = 8.dp, vertical = 3.dp))
@@ -1336,7 +1336,7 @@ private fun ImmersivePlayer(context: Context) {
                         Box(Modifier.fillMaxWidth().height(58.dp), contentAlignment = Alignment.TopCenter) {
                             if (lines.isEmpty()) {
                                 Text(if (MusicState.lyric.isBlank()) "暂无歌词" else "点上方「歌词」查看",
-                                    color = TextGray, fontSize = 15.sp)
+                                    color = Color.White.copy(alpha = 0.65f), fontSize = 15.sp)
                             } else {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     AnimatedContent(
@@ -1348,12 +1348,12 @@ private fun ImmersivePlayer(context: Context) {
                                         label = "curLyric",
                                     ) { idx ->
                                         Text(lines.getOrNull(idx)?.text ?: lines.first().text,
-                                            color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                                            color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     Spacer(Modifier.height(5.dp))
                                     Text(lines.getOrNull(curIdx + 1)?.text ?: "",
-                                        color = TextGray, fontSize = 14.sp,
+                                        color = Color.White.copy(alpha = 0.65f), fontSize = 14.sp,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
@@ -1365,7 +1365,7 @@ private fun ImmersivePlayer(context: Context) {
                     if (lines.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(if (MusicState.lyric.isBlank()) "暂无歌词" else stripLrc(MusicState.lyric),
-                                color = TextGray, fontSize = 16.sp, lineHeight = 28.sp,
+                                color = Color.White.copy(alpha = 0.65f), fontSize = 16.sp, lineHeight = 28.sp,
                                 modifier = Modifier.verticalScroll(rememberScrollState()))
                         }
                     } else {
@@ -1386,7 +1386,7 @@ private fun ImmersivePlayer(context: Context) {
                                 val on = i == curIdx
                                 val alpha by animateFloatAsState(if (on) 1f else 0.45f, tween(300), label = "lrcAlpha")
                                 Text(line.text,
-                                    color = TextMain.copy(alpha = alpha),
+                                    color = Color.White.copy(alpha = alpha),
                                     fontSize = if (on) 22.sp else 17.sp,
                                     fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
                                     lineHeight = if (on) 30.sp else 24.sp,
@@ -1439,9 +1439,9 @@ private fun ImmersivePlayer(context: Context) {
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth()) {
-                Text(fmtTime(Player.positionMs), color = TextGray, fontSize = 13.sp,
+                Text(fmtTime(Player.positionMs), color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,
                     modifier = Modifier.weight(1f))
-                Text(fmtTime(Player.durationMs), color = TextGray, fontSize = 13.sp)
+                Text(fmtTime(Player.durationMs), color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp)
             }
             Spacer(Modifier.height(14.dp))
             // 控制行：顺序/单曲、上一首、红色大圆、下一首、队列数
@@ -1455,9 +1455,9 @@ private fun ImmersivePlayer(context: Context) {
                     Text(if (MusicState.repeatOne) "单曲" else "顺序",
                         color = if (MusicState.repeatOne) Accent else TextGray, fontSize = 12.sp)
                 }
-                Icon(Icons.Rounded.SkipPrevious, "上一首", tint = TextMain,
+                Icon(Icons.Rounded.SkipPrevious, "上一首", tint = Color.White,
                     modifier = Modifier.size(40.dp).clickable { MusicState.playRelative(context, -1) }.padding(2.dp))
-                Box(Modifier.size(78.dp).shadow(16.dp, CircleShape).clip(CircleShape).background(Accent)
+                Box(Modifier.size(78.dp)
                     .clickable(enabled = !Player.preparing && !MusicState.resolving) { Player.toggle() },
                     contentAlignment = Alignment.Center) {
                     if (Player.preparing || MusicState.resolving) {
@@ -1465,13 +1465,13 @@ private fun ImmersivePlayer(context: Context) {
                     } else {
                         Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (Player.playing) "暂停" else "播放",
-                            tint = Color.White, modifier = Modifier.size(42.dp))
+                            tint = Color.White, modifier = Modifier.size(56.dp))
                     }
                 }
-                Icon(Icons.Rounded.SkipNext, "下一首", tint = TextMain,
+                Icon(Icons.Rounded.SkipNext, "下一首", tint = Color.White,
                     modifier = Modifier.size(40.dp).clickable { MusicState.playRelative(context, 1) }.padding(2.dp))
                 Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.QueueMusic, "播放队列", tint = TextMain,
+                    Icon(Icons.Rounded.QueueMusic, "播放队列", tint = Color.White,
                         modifier = Modifier.size(28.dp).clickable { showQueue = true }.padding(2.dp))
                     if (Player.queue.isNotEmpty()) {
                         Text(Player.queue.size.toString(), color = Color.White, fontSize = 11.sp,
@@ -1492,11 +1492,11 @@ private fun ImmersivePlayer(context: Context) {
                     .clickable(enabled = false) {}
                     .padding(horizontal = 20.dp, vertical = 16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.QueueMusic, null, tint = TextMain, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Rounded.QueueMusic, null, tint = Color.White, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("播放队列 ${Player.queue.size} 首", color = TextMain, fontSize = 17.sp,
+                        Text("播放队列 ${Player.queue.size} 首", color = Color.White, fontSize = 17.sp,
                             fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text("✕", color = TextGray, fontSize = 18.sp,
+                        Text("✕", color = Color.White.copy(alpha = 0.65f), fontSize = 18.sp,
                             modifier = Modifier.clickable { showQueue = false }.padding(6.dp))
                     }
                     Spacer(Modifier.height(10.dp))
@@ -1514,7 +1514,7 @@ private fun ImmersivePlayer(context: Context) {
                                     Text(song.name, color = if (on) Accent else TextMain, fontSize = 15.sp,
                                         fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(song.singer, color = TextGray, fontSize = 12.sp,
+                                    Text(song.singer, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 if (on) Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,

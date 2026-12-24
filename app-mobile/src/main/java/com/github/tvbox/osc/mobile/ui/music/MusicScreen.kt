@@ -454,11 +454,11 @@ internal object MusicState {
 
 // 界面按视频复刻：米白底、大标题、红色强调、彩色频道卡、粉色悬浮播放栏；播放页歌曲/歌词双页。
 private val Accent = Color(0xFFE94A56)
-private val PageBg = Color(0xFFF7F3EF)
+private val PageBg = Color(0xFF5A5A5E)
 private val CardBg = Color.White
-private val FieldBg = Color(0xFFECE7E1)
-private val TextMain = Color(0xFF1C1C1E)
-private val TextGray = Color(0xFF9A9590)
+private val FieldBg = Color(0xFF6E6E72)
+private val TextMain = Color(0xFFFFFFFF)
+private val TextGray = Color(0xFFC9C9CC)
 private val DividerColor = Color(0xFFE5E5EA)
 
 @Composable

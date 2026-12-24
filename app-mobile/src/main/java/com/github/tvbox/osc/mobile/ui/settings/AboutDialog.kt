@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MarkEmailUnread
@@ -30,7 +31,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 private const val ProjectUrl = "https://github.com/ingriddaleusag-dotcom/Koreplay"
 private const val SiteUrl = "https://ingriddaleusag-dotcom.github.io/Koreplay-site"
@@ -61,6 +67,29 @@ internal fun AboutDialog(
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    var updateState by remember { mutableStateOf("检查新版本") }
+    var pendingUpdate by remember { mutableStateOf<AppUpdate.Release?>(null) }
+    val checkUpdate: () -> Unit = {
+        val release = pendingUpdate
+        if (release != null) {
+            updateState = "下载中 0%"
+            scope.launch {
+                runCatching { AppUpdate.downloadAndInstall(context, release) { updateState = "下载中 $it%" } }
+                    .onFailure { updateState = "下载失败，点按重试" }
+            }
+        } else {
+            updateState = "检查中..."
+            scope.launch {
+                val latest = runCatching { AppUpdate.check() }.getOrNull()
+                when {
+                    latest == null -> updateState = "检查失败，点按重试"
+                    AppUpdate.hasUpdate(latest) -> { pendingUpdate = latest; updateState = "有新版本，点按下载安装" }
+                    else -> updateState = "已是最新版本"
+                }
+            }
+        }
+    }
     val openLink: (String) -> Unit = { url ->
         runCatching { uriHandler.openUri(url) }.onFailure {
             Toast.makeText(context, "无法打开链接，请使用浏览器访问项目地址", Toast.LENGTH_SHORT).show()
@@ -87,6 +116,8 @@ internal fun AboutDialog(
             AboutLinkRow(Icons.Rounded.Public, SettingsTint.Teal, "官网主页", SiteUrl.removePrefix("https://")) { openLink(SiteUrl) }
             SettingsDivider(start = 60.dp)
             AboutLinkRow(Icons.Rounded.Code, SettingsTint.Indigo, "项目主页", "源码、下载与更新日志") { openLink(ProjectUrl) }
+            SettingsDivider(start = 60.dp)
+            AboutLinkRow(Icons.Rounded.SystemUpdate, SettingsTint.Green, "在线更新", updateState) { checkUpdate() }
             if (onOpenLetter != null) {
                 SettingsDivider(start = 60.dp)
                 AboutLinkRow(Icons.Rounded.MarkEmailUnread, SettingsTint.Amber, "千星开源公开信", "重新拆封阅读致同行者的一封信", onOpenLetter)

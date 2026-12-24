@@ -73,6 +73,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Settings
@@ -214,10 +216,11 @@ private class Tab private constructor(
         val Home = Tab("home", "首页", Icons.Outlined.Home, Icons.Rounded.Home, 0)
         val Ai = Tab("ai", "AI", Icons.Outlined.SmartToy, Icons.Rounded.SmartToy, 20)
         val Emby = Tab("emby", "Emby", Icons.Outlined.PlayCircleOutline, Icons.Outlined.PlayCircleOutline, 25)
+        val Music = Tab("music", "音乐", Icons.Outlined.MusicNote, Icons.Rounded.MusicNote, 27)
         val Channel = Tab("channel", "频道", Icons.Outlined.LiveTv, Icons.Rounded.LiveTv, 30)
         val ShortDrama = Tab("shortDrama", "短剧", Icons.Outlined.Movie, Icons.Rounded.Movie, 40)
         val Settings = Tab("settings", "设置", Icons.Outlined.Settings, Icons.Rounded.Settings, 100)
-        private val builtins = listOf(Home, Ai, Emby, Channel, ShortDrama, Settings)
+        private val builtins = listOf(Home, Ai, Emby, Music, Channel, ShortDrama, Settings)
 
         fun of(tab: com.github.tvbox.osc.mobile.extension.NavTab) =
             Tab("ext:" + tab.id, tab.label, tab.icon, tab.activeIcon, tab.order, tab)
@@ -1129,6 +1132,8 @@ fun MobileRoot() {
                                     ))
                                 },
                             )
+
+                            Tab.Music -> com.github.tvbox.osc.mobile.ui.music.MusicScreen(bottomPadding = 0.dp)
 
                             Tab.Channel -> LiveScreen(
                                 onFullscreenChanged = { liveFullscreen = it },

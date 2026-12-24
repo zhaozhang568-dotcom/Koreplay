@@ -1,0 +1,106 @@
+package com.github.tvbox.osc.mobile.ui.music
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+
+/** 音源脚本存应用私有目录 files/music_plugin/，索引 index.json。 */
+internal object Store {
+    private fun dir(context: Context): File =
+        File(context.filesDir, "music_plugin").apply { mkdirs() }
+
+    private fun indexFile(context: Context) = File(dir(context), "index.json")
+    private fun scriptFile(context: Context, id: String) = File(dir(context), "$id.js")
+    private fun prefs(context: Context) =
+        context.getSharedPreferences("music.plugin", Context.MODE_PRIVATE)
+
+    fun load(context: Context): List<LxSourceFile> {
+        val f = indexFile(context)
+        if (!f.isFile) return emptyList()
+        return try {
+            val arr = JSONArray(f.readText())
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("id")
+                if (id.isBlank() || !scriptFile(context, id).isFile) return@mapNotNull null
+                val platforms = mutableListOf<String>()
+                o.optJSONArray("platforms")?.let { p ->
+                    for (j in 0 until p.length()) platforms.add(p.optString(j))
+                }
+                LxSourceFile(
+                    id = id,
+                    name = o.optString("name", id),
+                    version = o.optString("version"),
+                    author = o.optString("author"),
+                    origin = o.optString("origin"),
+                    platforms = platforms,
+                )
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveIndex(context: Context, sources: List<LxSourceFile>) {
+        val arr = JSONArray()
+        for (s in sources) {
+            arr.put(
+                JSONObject()
+                    .put("id", s.id).put("name", s.name).put("version", s.version)
+                    .put("author", s.author).put("origin", s.origin)
+                    .put("platforms", JSONArray(s.platforms))
+            )
+        }
+        indexFile(context).writeText(arr.toString())
+    }
+
+    fun script(context: Context, id: String): String? =
+        scriptFile(context, id).takeIf { it.isFile }?.readText()
+
+    /** 导入脚本，返回更新后的列表与新条目。同名同内容覆盖。 */
+    fun add(context: Context, script: String, origin: String): Pair<List<LxSourceFile>, LxSourceFile> {
+        val header = parseScriptHeader(script)
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(script.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }.take(16)
+        val entry = LxSourceFile(
+            id = "src_$digest",
+            name = header["name"]?.ifBlank { null } ?: "未命名音源",
+            version = header["version"] ?: "",
+            author = header["author"] ?: "",
+            origin = origin,
+        )
+        scriptFile(context, entry.id).writeText(script)
+        val list = load(context).filter { it.id != entry.id } + entry
+        saveIndex(context, list)
+        return list to entry
+    }
+
+    fun updatePlatforms(context: Context, id: String, platforms: List<String>): List<LxSourceFile> {
+        val list = load(context).map { if (it.id == id) it.copy(platforms = platforms) else it }
+        saveIndex(context, list)
+        return list
+    }
+
+    fun remove(context: Context, id: String): List<LxSourceFile> {
+        scriptFile(context, id).delete()
+        val list = load(context).filter { it.id != id }
+        saveIndex(context, list)
+        if (currentId(context) == id) setCurrentId(context, list.firstOrNull()?.id)
+        return list
+    }
+
+    fun currentId(context: Context): String? = prefs(context).getString("current", null)
+    fun setCurrentId(context: Context, id: String?) {
+        prefs(context).edit().putString("current", id).apply()
+    }
+
+    fun quality(context: Context): String = prefs(context).getString("quality", "flac") ?: "flac"
+    fun bool(context: Context, key: String, def: Boolean): Boolean = prefs(context).getBoolean(key, def)
+    fun setBool(context: Context, key: String, v: Boolean) { prefs(context).edit().putBoolean(key, v).apply() }
+    fun setQuality(context: Context, q: String) {
+        prefs(context).edit().putString("quality", q).apply()
+    }
+}

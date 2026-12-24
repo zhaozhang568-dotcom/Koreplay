@@ -293,6 +293,7 @@ internal object MusicState {
 
     fun playAt(context: Context, list: List<Song>, index: Int) {
         if (index !in list.indices) return
+        showPlayer = true
         consecutiveFailures = 0
         Player.queue = list
         Player.queueIndex = index

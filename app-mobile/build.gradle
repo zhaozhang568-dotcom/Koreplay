@@ -67,6 +67,7 @@ android {
         }
         buildConfigField 'String', 'ZHIPU_KEY_OBF', '"' + zhipuObf + '"'
         buildConfigField 'int', 'HOST_COMPONENT_VERSION_CODE', hostComponentVersionCode.toString()
+        buildConfigField 'int', 'UPDATE_BUILD', providers.gradleProperty('updateBuild').map { it.toInteger() }.orElse(0).get().toString()
         multiDexEnabled true
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         // 外部回调链接 koreplay://（OAuthCallbackActivity）；debug 包用 koreplay-debug，和正式包同时安装不冲突

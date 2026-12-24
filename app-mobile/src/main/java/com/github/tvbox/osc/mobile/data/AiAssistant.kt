@@ -140,37 +140,58 @@ object AiAssistant {
                 }.getOrDefault("")
                 if (delta.isEmpty()) continue
                 raw.append(delta)
-                val nl = raw.indexOf('\n')
-                if (nl >= 0) {
-                    if (!keywordSent) {
+                if (!keywordSent) {
+                    // 只认已换行结束的 SEARCH 行，半截关键词不触发搜片
+                    val kw = extractKeyword(raw.toString(), terminatedOnly = true)
+                    if (kw != null) {
                         keywordSent = true
-                        keyword = parseKeywordLine(raw.substring(0, nl))
-                        val kw = keyword
+                        keyword = kw
                         withContext(Dispatchers.Main) { onKeyword(kw) }
                     }
-                    val shown = raw.substring(nl + 1).trimStart()
-                    if (shown.isNotEmpty()) withContext(Dispatchers.Main) { onDelta(shown) }
                 }
+                val shown = visibleText(raw.toString())
+                if (shown.isNotEmpty()) withContext(Dispatchers.Main) { onDelta(shown) }
             }
         }
         val full = raw.toString()
-        val nl = full.indexOf('\n')
-        if (nl < 0) {
-            // 模型没按格式：整段当回复；若整段是 SEARCH: 行则只搜片
-            val kw = parseKeywordLine(full)
-            if (kw != null) {
-                if (!keywordSent) withContext(Dispatchers.Main) { onKeyword(kw) }
-                return@withContext Reply("为你搜索《$kw》。", kw)
-            }
-            return@withContext Reply(full.ifBlank { "（AI 没回复）" }, null)
-        }
-        Reply(full.substring(nl + 1).trim().ifBlank { "好的。" }, keyword)
+        val kw = keyword ?: extractKeyword(full)
+        if (!keywordSent) withContext(Dispatchers.Main) { onKeyword(kw) }
+        val text = visibleText(full, streaming = false)
+        if (text.isBlank() && kw != null) return@withContext Reply("为你搜索《$kw》。", kw)
+        Reply(text.ifBlank { "好的。" }, kw)
     }
 
     private fun parseKeywordLine(line: String): String? {
         val t = line.trim()
-        if (!t.startsWith("SEARCH:", ignoreCase = true)) return null
-        return t.substringAfter(':').trim().takeIf { it.isNotEmpty() && it != "null" }
+        if (!t.startsWith("SEARCH:", ignoreCase = true) && !t.startsWith("SEARCH：", ignoreCase = true)) return null
+        return t.substring(7).trim().takeIf { it.isNotEmpty() && !it.equals("null", true) }
+    }
+
+    private fun isSearchLine(line: String): Boolean {
+        val t = line.trim()
+        return t.startsWith("SEARCH:", ignoreCase = true) || t.startsWith("SEARCH：", ignoreCase = true)
+    }
+
+    /** 关键词可能不在第一行（模型先空行/寒暄），前几行里找 SEARCH 行。 */
+    private fun extractKeyword(full: String, terminatedOnly: Boolean = false): String? {
+        var lines = full.split('\n')
+        if (terminatedOnly && !full.endsWith('\n')) lines = lines.dropLast(1)
+        return lines.take(4).firstNotNullOfOrNull { parseKeywordLine(it) }
+    }
+
+    /**
+     * 给用户看的正文：剔除所有 SEARCH: 行（含空关键词），永不泄露协议行。
+     * 流式时末尾未完行若可能是 SEARCH 前缀也先扣住，防半截闪现。
+     */
+    private fun visibleText(full: String, streaming: Boolean = true): String {
+        val lines = full.split('\n').toMutableList()
+        if (streaming && lines.isNotEmpty() && !full.endsWith('\n')) {
+            val last = lines.last().trim()
+            if (last.isNotEmpty() && ("SEARCH:".startsWith(last, ignoreCase = true) || isSearchLine(last))) {
+                lines.removeAt(lines.lastIndex)
+            }
+        }
+        return lines.filterNot { isSearchLine(it) }.joinToString("\n").trim()
     }
 
     /**

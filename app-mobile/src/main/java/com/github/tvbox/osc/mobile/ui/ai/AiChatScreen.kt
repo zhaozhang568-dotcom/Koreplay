@@ -57,6 +57,12 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
+/** 兜底过滤：协议行 SEARCH:（含空关键词）永不显示给用户。 */
+private fun cleanAiText(text: String): String =
+    text.lineSequence()
+        .filterNot { val t = it.trim(); t.startsWith("SEARCH:", true) || t.startsWith("SEARCH：", true) }
+        .joinToString("\n").trim()
+
 private data class AiMessage(
     val role: String, // user / assistant
     val text: String,
@@ -141,15 +147,15 @@ fun AiChatScreen(
                         }
                     },
                     onDelta = { shown ->
-                        messages[index] = messages[index].copy(text = shown)
+                        messages[index] = messages[index].copy(text = cleanAiText(shown))
                     },
                 )
                 val results = searchJob?.await().orEmpty()
                 messages[index] = AiMessage(
                     "assistant",
                     if (!keyword.isNullOrBlank() && results.isEmpty())
-                        "${reply.text}\n没搜到「$keyword」，换个说法试试。"
-                    else reply.text,
+                        "${cleanAiText(reply.text)}\n没搜到「$keyword」，换个说法试试。"
+                    else cleanAiText(reply.text).ifBlank { "好的。" },
                     results = results,
                 )
             } catch (e: Exception) {

@@ -470,7 +470,11 @@ internal object Search {
             if (plat == song.source) continue
             val found = runCatching { search(plat, "${song.name} ${song.singer}") }.getOrNull().orEmpty()
             // 跨平台补歌词必须歌名严格一致且歌手对得上，宁可没歌词也不乱配别人的
-            val match = found.filter { lyricTitleKey(it.name) == lyricTitleKey(song.name) }
+            val match = found.filter {
+                    lyricTitleKey(it.name) == lyricTitleKey(song.name) &&
+                        (song.intervalSec <= 0 || it.intervalSec <= 0 ||
+                            kotlin.math.abs(it.intervalSec - song.intervalSec) <= 5)
+                }
                 .maxByOrNull { lyricSingerScore(song.singer, it.singer) }
                 ?.takeIf { lyricSingerScore(song.singer, it.singer) > 0 }
                 ?: continue
@@ -524,6 +528,23 @@ internal object Search {
                         val content = JSONObject(Http.get(dlUrl).text).optString("content")
                         if (content.isBlank()) ""
                         else String(java.util.Base64.getDecoder().decode(content), Charsets.UTF_8)
+                    }
+                }
+                "kw" -> {
+                    // 酷我自家歌词接口，按歌曲 rid 精确取，不再跨平台猜配
+                    val url = "https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=${Http.enc(song.songmid)}"
+                    val list = JSONObject(Http.get(url, mapOf("Referer" to "https://m.kuwo.cn/")).text)
+                        .optJSONObject("data")?.optJSONArray("lrclist")
+                    if (list == null) "" else buildString {
+                        for (i in 0 until list.length()) {
+                            val o = list.optJSONObject(i) ?: continue
+                            val sec = o.optString("time").toDoubleOrNull() ?: continue
+                            val line = o.optString("lineLyric").trim()
+                            if (line.isBlank()) continue
+                            val m = (sec / 60).toInt()
+                            val s = sec - m * 60
+                            append(String.format("[%02d:%05.2f]%s\n", m, s, line))
+                        }
                     }
                 }
                 "mg" -> if (song.lrcUrl.isNotBlank()) Http.get(song.lrcUrl).text else ""

@@ -115,7 +115,7 @@ object EmbyProxy {
 
     fun fetchSubscription(url: String): List<Node> {
         val conn = URL(url.trim()).openConnection() as java.net.HttpURLConnection
-        conn.connectTimeout = 15000; conn.readTimeout = 20000
+        conn.connectTimeout = 10000; conn.readTimeout = 15000
         conn.setRequestProperty("User-Agent", "clash.meta")
         val body = conn.inputStream.bufferedReader().readText()
         val parsed = parseSubscription(body)
@@ -492,7 +492,8 @@ object EmbyProxy {
 
     private fun dohQuery(url: String, query: ByteArray): ByteArray? {
         val conn = URL(url).openConnection() as java.net.HttpURLConnection
-        conn.connectTimeout = 6000; conn.readTimeout = 6000
+        val dt = testTimeoutMs.get() ?: 6000
+        conn.connectTimeout = dt; conn.readTimeout = dt
         conn.requestMethod = "POST"
         conn.setRequestProperty("Content-Type", "application/dns-message")
         conn.setRequestProperty("Accept", "application/dns-message")
@@ -504,7 +505,7 @@ object EmbyProxy {
 
     private fun udpDnsQuery(server: String, query: ByteArray): ByteArray? {
         DatagramSocket().use { sock ->
-            sock.soTimeout = 4000
+            sock.soTimeout = testTimeoutMs.get() ?: 4000
             sock.send(DatagramPacket(query, query.size, InetAddress.getByName(server), 53))
             val buf = ByteArray(4096)
             val packet = DatagramPacket(buf, buf.size)
@@ -559,16 +560,31 @@ object EmbyProxy {
         else -> throw IOException("不支持的节点类型 ${node.type}")
     }
 
-    fun testNode(node: Node, host: String, port: Int): Long {
+    // 测速专用超时（毫秒）：testNode 在拨号线程上设置，connectNode/DoH 据此收紧，
+    // 避免死节点在 VLESS/WS 响应读取上卡满 30 秒 soTimeout 拖住整轮测速。
+    private val testTimeoutMs = ThreadLocal<Int>()
+
+    fun testNode(node: Node, host: String, port: Int, timeoutMs: Int = 4000): Long {
         val start = System.currentTimeMillis()
+        val future = pool.submit<Long> {
+            testTimeoutMs.set(timeoutMs)
+            try {
+                runCatching {
+                    dial(node, host, port).use { System.currentTimeMillis() - start }
+                }.getOrDefault(-1)
+            } finally { testTimeoutMs.remove() }
+        }
+        // 硬超时：到点直接判不通返回，不等阻塞 IO 自然结束（线程为守护线程，
+        // 底层 socket 已被 testTimeoutMs 收紧，最多再滞留一个 timeoutMs）
         return runCatching {
-            dial(node, host, port).use { System.currentTimeMillis() - start }
-        }.getOrDefault(-1)
+            future.get(timeoutMs + 1000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }.getOrElse { future.cancel(true); -1 }
     }
 
     private fun connectNode(node: Node): Socket = Socket().apply {
-        connect(InetSocketAddress(node.server, node.port), 12000)
-        soTimeout = 30000
+        val t = testTimeoutMs.get()
+        connect(InetSocketAddress(node.server, node.port), t ?: 12000)
+        soTimeout = t ?: 30000
     }
 
     private fun addrBytes(host: String): Pair<Int, ByteArray> {

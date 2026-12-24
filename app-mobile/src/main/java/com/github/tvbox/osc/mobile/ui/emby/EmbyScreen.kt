@@ -55,6 +55,8 @@ import kotlinx.coroutines.awaitAll
 import java.util.concurrent.Semaphore
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.key
 
 /**
  * Emby 页：登录服务器、片库浏览、搜索、详情选集、直连播放。
@@ -65,6 +67,7 @@ fun EmbyScreen(onPlay: (title: String, url: String, pic: String) -> Unit) {
     val scope = rememberCoroutineScope()
     var loggedIn by remember { mutableStateOf(EmbyClient.loggedIn) }
     var showProxy by remember { mutableStateOf(false) }
+    var proxyVersion by remember { mutableStateOf(0) }
     var detail by remember { mutableStateOf<EmbyClient.Item?>(null) }
 
     Box(Modifier.fillMaxSize()) {
@@ -79,7 +82,7 @@ fun EmbyScreen(onPlay: (title: String, url: String, pic: String) -> Unit) {
                 onBack = { detail = null },
                 onPlay = onPlay,
             )
-        } else {
+        } else key(proxyVersion) {
             LibraryView(
                 onOpen = { detail = it },
                 onProxy = { showProxy = true },
@@ -87,7 +90,7 @@ fun EmbyScreen(onPlay: (title: String, url: String, pic: String) -> Unit) {
             )
         }
         if (showProxy) {
-            ProxyDialog(onDismiss = { showProxy = false })
+            ProxyDialog(onDismiss = { showProxy = false; proxyVersion++ })
         }
     }
 }
@@ -410,6 +413,8 @@ private fun ProxyDialog(onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var latencies by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    // 测速进行中用户手动选了节点：测速结果不再覆盖手动选择
+    var manualPick by remember { mutableStateOf(false) }
 
     // 自动测速选最快：并行（最多 8 个）真拨号到 Emby 服务器计时，
     // 延迟最低且通的自动选中；都不通则保持原选择并提示。
@@ -417,32 +422,49 @@ private fun ProxyDialog(onDismiss: () -> Unit) {
         val targets = list.filter { it.supported }
         if (targets.isEmpty()) return "没有可测速的节点"
         val (host, port) = EmbyClient.serverHostPort()
-        val semaphore = Semaphore(8)
-        val result = withContext(Dispatchers.IO) {
-            targets.map { node ->
-                async {
-                    semaphore.acquire()
-                    try { node.id to EmbyProxy.testNode(node, host, port) }
-                    finally { semaphore.release() }
-                }
-            }.awaitAll().toMap()
+        // 16 并发 + 单节点 4 秒硬超时 + 整轮 30 秒封顶：节点再多也不会一直处理中；
+        // 每个节点测完立即刷新延迟显示，不等全部测完
+        val semaphore = Semaphore(16)
+        val deadline = System.currentTimeMillis() + 30_000
+        val result = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        latencies = emptyMap()
+        withTimeoutOrNull(30_000) {
+            withContext(Dispatchers.IO) {
+                targets.map { node ->
+                    async {
+                        semaphore.acquire()
+                        try {
+                            // 整轮超时后排队的节点直接跳过，不再逐波测下去
+                            if (System.currentTimeMillis() > deadline) return@async
+                            val ms = EmbyProxy.testNode(node, host, port)
+                            result[node.id] = ms
+                            withContext(Dispatchers.Main) { latencies = HashMap(result) }
+                        } finally { semaphore.release() }
+                    }
+                }.awaitAll()
+            }
         }
-        latencies = result
+        latencies = HashMap(result)
         val fastest = targets
             .filter { (result[it.id] ?: -1L) >= 0L }
             .minByOrNull { result[it.id]!! }
-        return if (fastest != null) {
-            selected = fastest.id; EmbyProxy.select(fastest.id)
-            "已自动选最快：${fastest.name}（${result[fastest.id]}ms）"
-        } else "节点都不通，保持原选择"
+        return when {
+            fastest == null -> "节点都不通，保持原选择"
+            manualPick -> "测速完成，最快 ${fastest.name}（${result[fastest.id]}ms），保留你手动选的节点"
+            else -> {
+                selected = fastest.id; EmbyProxy.select(fastest.id)
+                "已自动选最快：${fastest.name}（${result[fastest.id]}ms）"
+            }
+        }
     }
 
     // 打开弹窗已有节点时自动测速选最快一次（手动改选在测速完成后仍可覆盖）
     LaunchedEffect(Unit) {
         if (nodes.isNotEmpty() && !busy) {
             busy = true; message = "自动测速中…"
-            message = runCatching { testAndPick(nodes) }.getOrDefault("自动测速失败")
-            busy = false
+            try {
+                message = runCatching { testAndPick(nodes) }.getOrDefault("自动测速失败")
+            } finally { busy = false }
         }
     }
 
@@ -488,11 +510,12 @@ private fun ProxyDialog(onDismiss: () -> Unit) {
                     OutlinedButton(
                         enabled = nodes.isNotEmpty() && !busy,
                         onClick = {
-                            busy = true; message = "测速中…"
+                            busy = true; message = "测速中…"; manualPick = false
                             scope.launch {
-                                message = runCatching { testAndPick(nodes) }
-                                    .getOrDefault("测速失败")
-                                busy = false
+                                try {
+                                    message = runCatching { testAndPick(nodes) }
+                                        .getOrDefault("测速失败")
+                                } finally { busy = false }
                             }
                         },
                     ) { Text("测速选最快") }
@@ -504,7 +527,8 @@ private fun ProxyDialog(onDismiss: () -> Unit) {
                 LazyColumn(Modifier.height(300.dp)) {
                     item {
                         NodeRow("直连（不用节点）", "", selected.isEmpty()) {
-                            selected = ""; EmbyProxy.select("")
+                            selected = ""; EmbyProxy.select(""); manualPick = true
+                            message = "已切换：直连"
                         }
                     }
                     items(nodes.sortedBy { latencies[it.id]?.takeIf { ms -> ms >= 0 } ?: Long.MAX_VALUE }) { node ->
@@ -515,7 +539,10 @@ private fun ProxyDialog(onDismiss: () -> Unit) {
                             if (latency != null) append(if (latency < 0) " · 不通" else " · ${latency}ms")
                         }
                         NodeRow(node.name, sub, selected == node.id) {
-                            if (node.supported) { selected = node.id; EmbyProxy.select(node.id) }
+                            if (node.supported) {
+                                selected = node.id; EmbyProxy.select(node.id); manualPick = true
+                                message = "已切换：${node.name}"
+                            }
                         }
                     }
                 }

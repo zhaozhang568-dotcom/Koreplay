@@ -100,6 +100,8 @@ internal object Store {
     fun quality(context: Context): String = prefs(context).getString("quality", "flac") ?: "flac"
     fun bool(context: Context, key: String, def: Boolean): Boolean = prefs(context).getBoolean(key, def)
     fun setBool(context: Context, key: String, v: Boolean) { prefs(context).edit().putBoolean(key, v).apply() }
+    fun int(context: Context, key: String, def: Int): Int = prefs(context).getInt(key, def)
+    fun setInt(context: Context, key: String, v: Int) { prefs(context).edit().putInt(key, v).apply() }
     fun setQuality(context: Context, q: String) {
         prefs(context).edit().putString("quality", q).apply()
     }

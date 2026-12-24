@@ -1475,7 +1475,11 @@ private fun ImmersivePlayer(context: Context) {
         if (showQueue) showQueue = false else MusicState.showPlayer = false
     }
     val lines = remember(MusicState.lyric) { parseLrc(MusicState.lyric) }
-    val curIdx = if (lines.isEmpty()) -1 else lines.indexOfLast { it.timeMs <= Player.positionMs }
+    // 歌词校准：每首歌单独记偏移，正数=高亮延后（歌词比唱的快时调大）
+    val lrcKey = "lrc_off_${current.source}_${current.songmid}"
+    var lrcOffsetMs by remember(lrcKey) { mutableStateOf(Store.int(context, lrcKey, 0)) }
+    val curIdx = if (lines.isEmpty()) -1
+        else lines.indexOfLast { it.timeMs <= Player.positionMs - lrcOffsetMs }
     val coverScale by animateFloatAsState(
         targetValue = if (Player.playing) 1f else 0.93f,
         animationSpec = spring(dampingRatio = 0.7f, stiffness = 220f), label = "coverScale",
@@ -1581,6 +1585,36 @@ private fun ImmersivePlayer(context: Context) {
                                 modifier = Modifier.verticalScroll(rememberScrollState()))
                         }
                     } else {
+                        Column(Modifier.fillMaxSize()) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("歌词校准", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Text("快一点", color = Color.White, fontSize = 13.sp,
+                                modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.18f))
+                                    .clickable {
+                                        lrcOffsetMs -= 500
+                                        Store.setInt(context, lrcKey, lrcOffsetMs)
+                                    }.padding(horizontal = 10.dp, vertical = 4.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (lrcOffsetMs == 0) "0.0s"
+                                else String.format("%+.1fs", lrcOffsetMs / 1000f),
+                                color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("慢一点", color = Color.White, fontSize = 13.sp,
+                                modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.18f))
+                                    .clickable {
+                                        lrcOffsetMs += 500
+                                        Store.setInt(context, lrcKey, lrcOffsetMs)
+                                    }.padding(horizontal = 10.dp, vertical = 4.dp))
+                        }
                         val listState = rememberLazyListState()
                         LaunchedEffect(curIdx, MusicState.lyricScroll) {
                             if (MusicState.lyricScroll && curIdx >= 0) {
@@ -1592,7 +1626,7 @@ private fun ImmersivePlayer(context: Context) {
                         }
                         LazyColumn(
                             state = listState,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxWidth().weight(1f),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 220.dp),
@@ -1617,6 +1651,7 @@ private fun ImmersivePlayer(context: Context) {
                                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                                 }
                             }
+                        }
                         }
                     }
                 }

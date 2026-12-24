@@ -482,7 +482,12 @@ internal object Search {
                 ?.takeIf { lyricSingerScore(song.singer, it.singer) > 0 }
                 ?: continue
             val text = lyricOwn(match)
-            if (text.isNotBlank()) return text
+            if (text.isNotBlank()) {
+                // 版本时长不同会越往后差越多，按时长比例缩放时间轴
+                return if (song.intervalSec > 0 && match.intervalSec > 0)
+                    scaleLrc(text, song.intervalSec.toDouble() / match.intervalSec)
+                else text
+            }
         }
         return ""
     }
@@ -511,7 +516,21 @@ internal object Search {
             "&fmt=lrc&charset=utf8"
         val content = JSONObject(Http.get(dlUrl).text).optString("content")
         if (content.isBlank()) return ""
-        return String(java.util.Base64.getDecoder().decode(content), Charsets.UTF_8)
+        val text = String(java.util.Base64.getDecoder().decode(content), Charsets.UTF_8)
+        val candDur = cand.optInt("duration")
+        return if (durMs > 0 && candDur > 0) scaleLrc(text, durMs.toDouble() / candDur) else text
+    }
+
+    /** 按比例缩放 LRC 时间戳，修版本时长不同导致的越往后差越多。 */
+    private fun scaleLrc(lrc: String, ratio: Double): String {
+        if (ratio < 0.8 || ratio > 1.25 || kotlin.math.abs(ratio - 1.0) < 0.003) return lrc
+        val re = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]""")
+        return re.replace(lrc) { m ->
+            val frac = (m.groupValues[3] + "000").take(3).toIntOrNull() ?: 0
+            val ms = ((m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt()) * 1000 + frac) * ratio
+            val total = ms.toInt()
+            String.format("[%02d:%02d.%03d]", total / 60000, (total / 1000) % 60, total % 1000)
+        }
     }
 
     private fun lyricTitleKey(name: String): String =

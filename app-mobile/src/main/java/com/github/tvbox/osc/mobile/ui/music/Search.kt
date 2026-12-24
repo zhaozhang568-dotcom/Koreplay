@@ -466,6 +466,9 @@ internal object Search {
     fun lyric(song: Song): String {
         val own = lyricOwn(song)
         if (own.isNotBlank()) return own
+        // 酷我新歌自家歌词接口查不到（data为空），改走酷狗歌词库按歌名+歌手+时长精确匹配
+        val kg = runCatching { kugouLyricByKeyword(song) }.getOrNull().orEmpty()
+        if (kg.isNotBlank()) return kg
         for (plat in listOf("wy", "tx", "kg")) {
             if (plat == song.source) continue
             val found = runCatching { search(plat, "${song.name} ${song.singer}") }.getOrNull().orEmpty()
@@ -482,6 +485,33 @@ internal object Search {
             if (text.isNotBlank()) return text
         }
         return ""
+    }
+
+    /** 酷狗歌词库关键词搜索：候选须歌名歌手对得上且时长差5秒内，取时长最接近的。 */
+    private fun kugouLyricByKeyword(song: Song): String {
+        val baseName = song.name.substringBefore('(').substringBefore('（').trim()
+        val keyword = "$baseName ${song.singer.substringBefore('/').trim()}"
+        val durMs = song.intervalSec * 1000
+        val url = "http://krcs.kugou.com/search?ver=1&man=yes&client=mobi" +
+            "&keyword=${Http.enc(keyword)}&duration=$durMs"
+        val cands = JSONObject(Http.get(url).text).optJSONArray("candidates") ?: return ""
+        var best: JSONObject? = null
+        var bestDiff = Int.MAX_VALUE
+        for (i in 0 until cands.length()) {
+            val c = cands.optJSONObject(i) ?: continue
+            if (lyricTitleKey(c.optString("song")) != lyricTitleKey(song.name)) continue
+            if (lyricSingerScore(song.singer, c.optString("singer")) <= 0) continue
+            val diff = if (durMs > 0) kotlin.math.abs(c.optInt("duration") - durMs) else 0
+            if (durMs > 0 && diff > 5000) continue
+            if (diff < bestDiff) { bestDiff = diff; best = c }
+        }
+        val cand = best ?: return ""
+        val dlUrl = "http://lyrics.kugou.com/download?ver=1&client=pc" +
+            "&id=${cand.optString("id")}&accesskey=${cand.optString("accesskey")}" +
+            "&fmt=lrc&charset=utf8"
+        val content = JSONObject(Http.get(dlUrl).text).optString("content")
+        if (content.isBlank()) return ""
+        return String(java.util.Base64.getDecoder().decode(content), Charsets.UTF_8)
     }
 
     private fun lyricTitleKey(name: String): String =

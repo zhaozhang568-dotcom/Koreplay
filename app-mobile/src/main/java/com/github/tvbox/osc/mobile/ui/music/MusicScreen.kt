@@ -472,7 +472,8 @@ internal object MusicState {
                 Player.play(song, urls.first())
                 prefetchNext(context)
                 launch {
-                    lyric = withContext(Dispatchers.IO) { Search.lyric(song) }
+                    val text = withContext(Dispatchers.IO) { Search.lyric(song) }
+                    if (token == playToken) lyric = text
                 }
             } catch (e: Exception) {
                 if (token == playToken) {

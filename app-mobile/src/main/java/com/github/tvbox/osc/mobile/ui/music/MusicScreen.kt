@@ -1487,7 +1487,7 @@ private fun ImmersivePlayer(context: Context) {
     Box(Modifier.fillMaxSize().background(Color(0xFF2A2A2E))) {
         BigCover(current.img, Modifier.fillMaxSize(), 0.dp)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            listOf(Color.Black.copy(alpha = 0.25f), Color.Transparent, Color.Black.copy(alpha = 0.72f)))))
+            listOf(Color.Black.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.38f), Color.Black.copy(alpha = 0.72f)))))
         Column(
             Modifier.fillMaxSize().statusBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 10.dp),
@@ -1855,11 +1855,11 @@ private fun ImmersivePlayer(context: Context) {
 private fun PlayerAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, click: () -> Unit,
 ) {
-    Column(Modifier.width(72.dp).clickable { click() }.padding(vertical = 4.dp),
+    Column(Modifier.width(60.dp).clickable { click() }.padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, label, tint = tint, modifier = Modifier.size(28.dp))
         Spacer(Modifier.height(5.dp))
-        Text(label, color = TextGray, fontSize = 13.sp)
+        Text(label, color = TextGray, fontSize = 13.sp, maxLines = 1, softWrap = false)
     }
 }
 

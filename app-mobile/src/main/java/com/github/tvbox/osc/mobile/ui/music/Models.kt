@@ -39,8 +39,12 @@ internal data class Song(
             .put("img", img)
             .put("types", types)
             .put("_types", typeMap)
-            .put("hash", hash)
-            .put("copyrightId", copyrightId)
+            .put("id", songmid)
+            // 空 hash 不能传：音源用 hash ?? songmid 取 ID，空字符串会挡住 songmid 报无法获取歌曲ID
+            .apply {
+                if (hash.isNotBlank()) put("hash", hash)
+                if (copyrightId.isNotBlank()) put("copyrightId", copyrightId)
+            }
     }
 }
 

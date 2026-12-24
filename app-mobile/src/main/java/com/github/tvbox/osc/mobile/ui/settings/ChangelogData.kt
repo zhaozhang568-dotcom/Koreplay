@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("影视车音乐歌曲ID修复", "2026-12-25", "修复杰翔等音源报无法获取歌曲ID：musicInfo 不再传空 hash/copyrightId（空字符串会挡住 songmid），并补 id 字段"),
         Entry("影视车音乐平台排深灰化", "2026-12-25", "搜索页酷我/QQ/网易等平台选择排去掉白色底，改深灰卡底、选中红色白字，未选中灰字；设置分段控件与榜单分类胶囊的白底一并改深灰"),
         Entry("影视车音乐页面收紧", "2026-12-25", "音乐主页优化：底部导航改紧凑半透明深灰条、图标文字缩小贴底，页面底部留白让最后一排歌单卡不被导航挡住也不留大片空白，区块间距收紧，频道卡去掉图下重复名字，歌单卡标题固定高度齐平"),
         Entry("影视车音乐换 ExoPlayer", "2026-12-25", "音乐播放器按只音同款换成 ExoPlayer（media3 加 FFmpeg 扩展解码、跨协议跳转、浏览器 UA），无损和带跳转的链接都能播，不再用挑格式的框架 MediaPlayer；播放失败仍先换档重试"),

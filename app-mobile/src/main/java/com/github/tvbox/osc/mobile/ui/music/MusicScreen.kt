@@ -2,6 +2,8 @@ package com.github.tvbox.osc.mobile.ui.music
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -1096,6 +1098,18 @@ private fun SectionTitle(text: String) {
 private fun SourcesPane(context: Context, modifier: Modifier) {
     var paste by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
+    // 文件导入：从手机文件里选 .js 音源，读全文导入，不怕粘贴截断
+    val fileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
+            }.getOrNull()
+            if (!text.isNullOrBlank()) MusicState.importScript(context, text, "文件导入") {}
+            else MusicState.status = "文件读不到内容，换个 .js 文件试试"
+        }
+    }
     Column(
         modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1154,7 +1168,13 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
             }
         }
         Spacer(Modifier.height(6.dp))
-        SectionTitle("在线导入")
+        SectionTitle("导入音源")
+        Button(
+            onClick = { fileLauncher.launch(arrayOf("*/*")) },
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent),
+        ) { Text("从文件导入（选 .js 音源）", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
         OutlinedTextField(
             value = url, onValueChange = { url = it },
             label = { Text("音源链接（https://…/xxx.js）") },

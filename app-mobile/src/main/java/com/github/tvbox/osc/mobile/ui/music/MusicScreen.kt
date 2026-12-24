@@ -73,6 +73,10 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -87,6 +91,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -1378,7 +1383,10 @@ private fun ImmersivePlayer(context: Context) {
         targetValue = if (Player.playing) 1f else 0.93f,
         animationSpec = spring(dampingRatio = 0.7f, stiffness = 220f), label = "coverScale",
     )
-    Box(Modifier.fillMaxSize().background(Color(0xFF1E4A56))) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF2A2A2E))) {
+        BigCover(current.img, Modifier.fillMaxSize(), 0.dp)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            listOf(Color.Black.copy(alpha = 0.25f), Color.Transparent, Color.Black.copy(alpha = 0.72f)))))
         Column(
             Modifier.fillMaxSize().statusBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 10.dp),
@@ -1386,6 +1394,9 @@ private fun ImmersivePlayer(context: Context) {
         ) {
             // 顶栏：歌曲/歌词切换 + 音质（返回走手机返回键，顶栏不放返回钮）
             Box(Modifier.fillMaxWidth().height(52.dp)) {
+                Icon(Icons.Rounded.ArrowBack, "返回", tint = Color.White,
+                    modifier = Modifier.align(Alignment.CenterStart).size(28.dp)
+                        .clickable { MusicState.showPlayer = false }.padding(2.dp))
                 Row(Modifier.align(Alignment.Center).shadow(4.dp, RoundedCornerShape(50))
                     .clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.18f)).padding(4.dp)) {
                     for ((mode, label) in listOf(false to "歌曲", true to "歌词")) {
@@ -1417,17 +1428,11 @@ private fun ImmersivePlayer(context: Context) {
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) { mode ->
                 if (!mode) {
-                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Spacer(Modifier.height(14.dp))
-                        Box(Modifier.fillMaxWidth().aspectRatio(1f)
-                            .graphicsLayer { scaleX = coverScale; scaleY = coverScale }
-                            ) {
-                            BigCover(current.img, Modifier.fillMaxSize(), 0.dp)
-                        }
-                        Spacer(Modifier.height(28.dp))
-                        Text(current.name, color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold,
+                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.Start) {
+                        Spacer(Modifier.weight(1f))
+                        Text(current.name, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(current.singer, color = Color.White.copy(alpha = 0.65f), fontSize = 15.sp,
@@ -1441,14 +1446,14 @@ private fun ImmersivePlayer(context: Context) {
                                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(FieldBg)
                                     .padding(horizontal = 8.dp, vertical = 3.dp))
                         }
-                        Spacer(Modifier.height(18.dp))
-                        // 当前歌词行（切换动效）+ 下一行
-                        Box(Modifier.fillMaxWidth().height(58.dp), contentAlignment = Alignment.TopCenter) {
+                        Spacer(Modifier.height(16.dp))
+                        // 当前歌词行大字 + 下一行，不固定高度避免裁切跳动
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
                             if (lines.isEmpty()) {
                                 Text(if (MusicState.lyric.isBlank()) "暂无歌词" else "点上方「歌词」查看",
                                     color = Color.White.copy(alpha = 0.65f), fontSize = 15.sp)
                             } else {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(horizontalAlignment = Alignment.Start) {
                                     AnimatedContent(
                                         targetState = curIdx,
                                         transitionSpec = {
@@ -1458,8 +1463,8 @@ private fun ImmersivePlayer(context: Context) {
                                         label = "curLyric",
                                     ) { idx ->
                                         Text(lines.getOrNull(idx)?.text ?: lines.first().text,
-                                            color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold,
+                                            lineHeight = 30.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     }
                                     Spacer(Modifier.height(5.dp))
                                     Text(lines.getOrNull(curIdx + 1)?.text ?: "",
@@ -1468,7 +1473,7 @@ private fun ImmersivePlayer(context: Context) {
                                 }
                             }
                         }
-                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.height(10.dp))
                     }
                 } else {
                     // 歌词页：居中滚动，当前行放大加粗
@@ -1508,26 +1513,12 @@ private fun ImmersivePlayer(context: Context) {
                     }
                 }
             }
-            // 收藏 / 歌手 / 队列
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                val fav = MusicState.isFav(current)
-                PlayerAction(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "收藏",
-                    if (fav) Accent else TextMain) { MusicState.toggleFav(context, current) }
-                PlayerAction(Icons.Rounded.Person, "歌手", TextMain) {
-                    MusicState.keyword = current.singer
-                    MusicState.search(context)
-                    MusicState.showPlayer = false
-                }
-                PlayerAction(Icons.Rounded.QueueMusic, "队列", TextMain) { showQueue = true }
-            }
-            Spacer(Modifier.height(20.dp))
-            // 粗进度条（点按/拖动 seek）
+            Spacer(Modifier.height(14.dp))
+            // 波浪线进度（点按/拖动 seek），已播白色实线、未播半透明
             val frac = if (Player.durationMs > 0)
                 (Player.positionMs.toFloat() / Player.durationMs).coerceIn(0f, 1f) else 0f
             BoxWithConstraints(
-                Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(50))
-                    .background(Color(0xFFE4DED9))
+                Modifier.fillMaxWidth().height(28.dp)
                     .pointerInput(Player.durationMs) {
                         detectTapGestures { offset ->
                             if (Player.durationMs > 0)
@@ -1542,12 +1533,27 @@ private fun ImmersivePlayer(context: Context) {
                         }
                     },
             ) {
-                Box(Modifier.fillMaxHeight().width(maxWidth * frac)
-                    .clip(RoundedCornerShape(50)).background(Color(0xFF8A8F98)))
-                Box(Modifier.offset(x = (maxWidth * frac - 3.dp).coerceAtLeast(0.dp))
-                    .width(6.dp).fillMaxHeight().clip(RoundedCornerShape(50)).background(Color.White))
+                Canvas(Modifier.fillMaxSize()) {
+                    val midY = size.height / 2f
+                    val amp = size.height / 3.2f
+                    val path = androidx.compose.ui.graphics.Path()
+                    var x = 0f
+                    while (x <= size.width) {
+                        val y = midY + amp * kotlin.math.sin(x / size.width * 14f * Math.PI.toFloat())
+                        if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
+                        x += 4f
+                    }
+                    drawPath(path, Color.White.copy(alpha = 0.4f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
+                    clipRect(right = size.width * frac) {
+                        drawPath(path, Color.White,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.5f))
+                    }
+                    drawCircle(Color.White, radius = 9f,
+                        center = androidx.compose.ui.geometry.Offset(size.width * frac, midY))
+                }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth()) {
                 Text(fmtTime(Player.positionMs), color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,
                     modifier = Modifier.weight(1f))
@@ -1591,7 +1597,35 @@ private fun ImmersivePlayer(context: Context) {
                     }
                 }
             }
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(16.dp))
+            // 底部半透明胶囊：收藏 / 歌手 / 音质 / 定时 / 切源
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                    .background(Color.White.copy(alpha = 0.20f)).padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly) {
+                val fav = MusicState.isFav(current)
+                PlayerAction(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "收藏",
+                    if (fav) Accent else Color.White) { MusicState.toggleFav(context, current) }
+                PlayerAction(Icons.Rounded.Person, "歌手", Color.White) {
+                    MusicState.keyword = current.singer
+                    MusicState.search(context)
+                    MusicState.showPlayer = false
+                }
+                PlayerAction(Icons.Rounded.HighQuality, "音质", Color.White) {
+                    MusicState.status = "自动音质：优先最高档，失败自动降级换源"
+                }
+                PlayerAction(Icons.Rounded.Timer, "定时", Color.White) {
+                    MusicState.status = "定时关闭在音乐设置里"
+                }
+                PlayerAction(Icons.Rounded.SwapHoriz, "切源", Color.White) {
+                    val list = MusicState.sources
+                    if (list.size > 1) {
+                        val idx = list.indexOfFirst { it.id == MusicState.currentSourceId }
+                        MusicState.selectSource(context, list[(idx + 1) % list.size].id)
+                        MusicState.playAt(context, Player.queue, Player.queueIndex)
+                    } else MusicState.status = "只有一个音源，先在设置里多导入几个"
+                }
+            }
+            Spacer(Modifier.height(14.dp))
         }
         // 播放队列底部抽屉
         if (showQueue) {

@@ -524,12 +524,14 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { MusicState.ensureLoaded(context); MusicState.loadChart(); MusicState.loadPlaylists() }
     var tab by remember { mutableStateOf(0) } // 0主页 1设置 2收藏 3本地 4搜索
+    // 收藏/本地/搜索/设置页按手机返回先回音乐主页，不跳软件主页；播放页返回由播放页自己处理
+    BackHandler(enabled = !MusicState.showPlayer && tab != 0) { tab = 0 }
     val titles = listOf("主页", "设置", "收藏", "本地", "搜索")
     val platShort = mapOf("kw" to "酷我", "tx" to "QQ", "wy" to "网易", "kg" to "酷狗", "qs" to "汽水", "mg" to "咪咕")
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PageBgTop, PageBgBottom)))) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = bottomPadding + 152.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = bottomPadding + 126.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // 视频式顶栏：左大标题 + 右平台胶囊

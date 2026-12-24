@@ -171,7 +171,7 @@ internal object MusicState {
         Player.onNext = { if (repeatOne) { Player.seekTo(0); if (!Player.playing) Player.toggle() } else if (autoNext) playRelative(appCtx, 1) }
         Player.onError = { status = it }
         Player.onPlaybackFailed = { msg ->
-            val nextUrl = pendingCandidates.removeFirstOrNull()
+            val nextUrl = if (pendingCandidates.isEmpty()) null else pendingCandidates.removeFirst()
             val song = Player.current
             if (nextUrl != null && song != null) {
                 status = "这档播不了，换一档重试：${song.name}"

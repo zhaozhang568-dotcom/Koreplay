@@ -136,16 +136,29 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    /** force 为真时重新拉取接口配置。每次打开 App（冷启动）第一次 load
-     * 无条件强制刷新一次：不用缓存重拉配置与 JAR 并清站源缓存。
-     * 旧逻辑只靠登录标记 + 延迟 2 秒的任务，已登录直接打开不刷，
-     * 延迟任务还可能随页面销毁被取消，所以不是每次生效；改为立即执行。 */
+    /** 每次打开 App 后 3 秒强制刷新一次的任务，避免重复调度 */
+    private var coldStartRefreshJob: Job? = null
+
+    /** force 为真时重新拉取接口配置。每次打开 App（冷启动）先正常进入，
+     * 3 秒后自动强制刷新一次：不用缓存重拉配置与 JAR 并清站源缓存。
+     * 本进程只刷一次，从后台切回、旋转屏幕、页面重组都不会重复刷；
+     * 3 秒内手动强制刷新则取消这次自动刷新。 */
     fun load(activity: Activity, force: Boolean = false) {
         val loginForce = Hawk.get(HawkConfig.API_FORCE_REFRESH, false)
         if (loginForce) Hawk.delete(HawkConfig.API_FORCE_REFRESH)
-        val coldStartForce = !coldStartForceRefreshDone && HistoryHelper.getApiUrl().isNotBlank()
-        if (coldStartForce) coldStartForceRefreshDone = true
-        val effectiveForce = force || loginForce || coldStartForce
+        if (force || loginForce) {
+            coldStartForceRefreshDone = true
+            coldStartRefreshJob?.cancel()
+        } else if (!coldStartForceRefreshDone && HistoryHelper.getApiUrl().isNotBlank()) {
+            coldStartForceRefreshDone = true
+            coldStartRefreshJob?.cancel()
+            coldStartRefreshJob = viewModelScope.launch {
+                delay(3000)
+                android.util.Log.i("HomeVM", "cold start delayed force refresh")
+                load(activity, force = true)
+            }
+        }
+        val effectiveForce = force || loginForce
         if (effectiveForce) {
             // 强制刷新不铺旧快照，加载态明确可见，避免看起来没刷新
             shownSnapshot = null

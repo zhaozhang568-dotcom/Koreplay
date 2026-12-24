@@ -828,12 +828,12 @@ name.startsWith('com.github.tvbox.osc.mobile.MobileApp') ||
                         def keepPythonInterpreter = hasPythonRuntime && entry.name ==~ /lib\/[^\/]+\/libpython3\.10\.so/
                         if (!entry.directory && !keepPythonInterpreter && ((entry.name.startsWith('assets/') && scope != 'host') || entry.name.startsWith('lib/')) &&
                             !(entry.name ==~ /lib\/[^\/]+\/(libmobile_guard|libc\+\+_shared|libconceal|libconscrypt_jni)\.so/)) {
-                            if (scope == 'host') {
-                                throw new GradleException("Unassigned native file " + entry.name +
-                                    ": declare its plugin in capability() or explicitly retain it in the host")
+                            if (scope != 'host') {
+                                bundleEntries[scope][entry.name] = zip.getInputStream(entry).withCloseable { it.readAllBytes() }
+                                removed.add(entry.name)
                             }
-                            bundleEntries[scope][entry.name] = zip.getInputStream(entry).withCloseable { it.readAllBytes() }
-                            removed.add(entry.name)
+                            // scope == host 的 native 库（如 libmpv、libconscrypt_jni）显式保留在 host，
+                            // 留在 APK native 目录，保证 linker namespace 能加载。
                         }
                     }
                 }

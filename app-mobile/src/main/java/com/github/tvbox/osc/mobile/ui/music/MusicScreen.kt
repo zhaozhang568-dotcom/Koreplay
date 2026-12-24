@@ -1181,7 +1181,6 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
             }
         }
         if (section == "sources") {
-        SectionTitle("音源管理")
         Column(Modifier.heightIn(max = 264.dp).verticalScroll(rememberScrollState())
             .clip(RoundedCornerShape(20.dp)).background(CardBg)) {
             if (MusicState.sources.isEmpty()) {

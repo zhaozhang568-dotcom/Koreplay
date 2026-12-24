@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -64,7 +64,7 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew ':app-mobile:assembleUniversalRelease' --no-daemon --max-workers=2 "-PpythonExe=$(command -v python3)" "-PpyWheelDir=$GITHUB_WORKSPACE/build/pywheels" 2>&1 | tee build-release.log
+          ./gradlew ':app-mobile:assembleUniversalRelease' --no-daemon --max-workers=2 "-PpythonExe=$(command -v python3)" "-PpyWheelDir=$GITHUB_WORKSPACE/build/pywheels" "-PupdateBuild=$GITHUB_RUN_NUMBER" 2>&1 | tee build-release.log
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
@@ -77,3 +77,10 @@ jobs:
           name: yingshiche-release-apk
           path: app-mobile/build/outputs/apk/**/*.apk
           if-no-files-found: error
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(find app-mobile/build/outputs/apk -name '*.apk' | head -n 1)
+          cp "$APK" "yingshiche-release-${GITHUB_RUN_NUMBER}.apk"
+          gh release create "release-${GITHUB_RUN_NUMBER}" "yingshiche-release-${GITHUB_RUN_NUMBER}.apk" --title "影视车正式版 ${GITHUB_RUN_NUMBER}" --notes "正式版构建 ${GITHUB_RUN_NUMBER}，应用内在线更新下载此包覆盖安装。"

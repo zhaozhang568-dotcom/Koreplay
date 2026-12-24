@@ -2,6 +2,7 @@ package com.github.tvbox.osc.mobile.data.emby
 
 import com.github.tvbox.osc.util.ApiLinkCrypto
 import com.orhanobut.hawk.Hawk
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -79,7 +80,25 @@ object EmbyClient {
                 }
             )
         }
-        return if (text.isBlank()) JSONObject() else JSONObject(text)
+        // Emby 各接口返回格式不一：多数是 {"Items":[...]}，最新入库（Items/Latest）
+        // 返回裸数组 [...]，个别服务器/插件还包成 {"Value":[...]}。统一归一成
+        // {"Items":[...]} 再交给上层，解析失败只给短提示、不把响应原文甩到界面。
+        val trimmed = text.trim()
+        if (trimmed.isBlank()) return JSONObject()
+        return try {
+            when {
+                trimmed.startsWith("[") -> JSONObject().put("Items", JSONArray(trimmed))
+                else -> {
+                    val obj = JSONObject(trimmed)
+                    if (!obj.has("Items") && obj.optJSONArray("Value") != null) {
+                        obj.put("Items", obj.getJSONArray("Value"))
+                    }
+                    obj
+                }
+            }
+        } catch (e: Exception) {
+            throw IOException("Emby 返回数据无法解析（HTTP $code）")
+        }
     }
 
     fun login(serverUrl: String, user: String, pass: String) {
@@ -132,8 +151,9 @@ object EmbyClient {
     }
 
     private fun itemsOf(resp: JSONObject): List<Item> {
-        val arr = resp.optJSONArray("Items") ?: return emptyList()
-        return (0 until arr.length()).map { parseItem(arr.getJSONObject(it)) }
+        // 兼容 {"Items":[...]} 与 {"Value":[...]} 两种包法
+        val arr = resp.optJSONArray("Items") ?: resp.optJSONArray("Value") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(::parseItem) }
     }
 
     fun libraries(): List<Item> = withRelogin {

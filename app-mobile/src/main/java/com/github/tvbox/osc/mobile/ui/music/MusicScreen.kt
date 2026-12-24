@@ -542,13 +542,13 @@ internal object MusicState {
 
 // 界面参考深灰风：深灰渐变底、白字，榜单/频道卡用封面图加暗色遮罩，不用纯色底。
 private val Accent = Color(0xFFE94A56)
-private val PageBgTop = Color(0xFF6E6E73)
-private val PageBgBottom = Color(0xFF3C3C40)
-private val CardBg = Color(0xFF55555B)
-private val FieldBg = Color(0xFF6E6E72)
+private val PageBgTop = Color(0xFF1A1A1C)
+private val PageBgBottom = Color(0xFF000000)
+private val CardBg = Color(0xFF232326)
+private val FieldBg = Color(0xFF333338)
 private val TextMain = Color(0xFFFFFFFF)
 private val TextGray = Color(0xFFC9C9CC)
-private val DividerColor = Color(0xFF77777D)
+private val DividerColor = Color(0xFF3A3A3E)
 
 @Composable
 internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
@@ -562,7 +562,7 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PageBgTop, PageBgBottom)))) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = bottomPadding + 126.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = bottomPadding + 172.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // 视频式顶栏：左大标题 + 右平台胶囊
@@ -1143,12 +1143,25 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
         modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        SectionTitle("音源启用、排序与导入")
-        Text(
-            "壳内音乐不内置音源，把你自己的 LX 音源脚本粘贴进来或填链接下载。脚本存在应用私有目录，只在本机运行。",
-            color = TextGray, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        Column(Modifier.clip(RoundedCornerShape(14.dp)).background(CardBg)) {
+        // 当前状态卡（按参考图分组卡样式）
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(CardBg)
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column {
+                    Text("音源", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("LX ${MusicState.sources.size} 个已导入 · 自动换源开", color = TextGray, fontSize = 12.sp)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("音质", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("自动最高 · 失败降级", color = TextGray, fontSize = 12.sp)
+                }
+            }
+            Text("脚本存在应用私有目录，只在本机运行。点音源设为当前，解析失败自动换下一个。",
+                color = TextGray, fontSize = 12.sp)
+        }
+        SectionTitle("音源管理")
+        Column(Modifier.clip(RoundedCornerShape(20.dp)).background(CardBg)) {
             if (MusicState.sources.isEmpty()) {
                 Text(
                     "还没有音源，先导入一个。", color = TextMain, fontSize = 15.sp,
@@ -1181,8 +1194,10 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
                         )
                     }
                     if (current) {
-                        Text("当前", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.width(4.dp))
+                        Text("当前", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(Accent)
+                                .padding(horizontal = 10.dp, vertical = 3.dp))
+                        Spacer(Modifier.width(2.dp))
                     }
                     IconButton(onClick = { MusicState.deleteSource(context, source.id) }) {
                         Icon(Icons.Rounded.Delete, contentDescription = "删除", tint = TextGray)

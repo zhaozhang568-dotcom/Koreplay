@@ -1638,10 +1638,7 @@ private fun ImmersivePlayer(context: Context) {
                                 val itemPx = listState.layoutInfo.visibleItemsInfo
                                     .firstOrNull()?.size ?: 170
                                 val offset = if (vp > 0) -(vp / 2 - itemPx / 2) else -420
-                                listState.animateScrollToItem(
-                                    curIdx, offset,
-                                    androidx.compose.animation.core.tween(650),
-                                )
+                                listState.animateScrollToItem(curIdx, offset)
                             }
                         }
                         LazyColumn(

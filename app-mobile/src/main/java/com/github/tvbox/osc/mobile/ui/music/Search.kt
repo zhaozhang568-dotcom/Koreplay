@@ -462,8 +462,22 @@ internal object Search {
             .digest(s.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
 
-    /** 歌词：QQ / 网易云 / 酷狗 / 咪咕公开接口，酷我与汽水暂无稳定公开接口返回空。 */
+    /** 歌词：QQ / 网易云 / 酷狗 / 咪咕公开接口；酷我汽水无接口或取空时跨平台搜同名歌补歌词。 */
     fun lyric(song: Song): String {
+        val own = lyricOwn(song)
+        if (own.isNotBlank()) return own
+        for (plat in listOf("wy", "tx", "kg")) {
+            if (plat == song.source) continue
+            val found = runCatching { search(plat, "${song.name} ${song.singer}") }.getOrNull().orEmpty()
+            val match = found.firstOrNull { it.name.contains(song.name) || song.name.contains(it.name) }
+                ?: continue
+            val text = lyricOwn(match)
+            if (text.isNotBlank()) return text
+        }
+        return ""
+    }
+
+    private fun lyricOwn(song: Song): String {
         return try {
             when (song.source) {
                 "tx" -> {

@@ -827,7 +827,7 @@ name.startsWith('com.github.tvbox.osc.mobile.MobileApp') ||
                         // linker namespace; plugin-private extraction cannot satisfy DT_NEEDED.
                         def keepPythonInterpreter = hasPythonRuntime && entry.name ==~ /lib\/[^\/]+\/libpython3\.10\.so/
                         if (!entry.directory && !keepPythonInterpreter && ((entry.name.startsWith('assets/') && scope != 'host') || entry.name.startsWith('lib/')) &&
-                            !(entry.name ==~ /lib\/[^\/]+\/(libmobile_guard|libc\+\+_shared|libconceal)\.so/)) {
+                            !(entry.name ==~ /lib\/[^\/]+\/(libmobile_guard|libc\+\+_shared|libconceal|libconscrypt_jni)\.so/)) {
                             if (scope == 'host') {
                                 throw new GradleException("Unassigned native file " + entry.name +
                                     ": declare its plugin in capability() or explicitly retain it in the host")

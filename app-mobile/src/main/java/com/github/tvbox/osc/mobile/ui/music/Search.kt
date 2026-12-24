@@ -172,16 +172,23 @@ internal object Search {
     fun playlistTracks(id: String): List<Song> = chartNetease(id)
 
     private fun chartKuwo(bangId: Int): List<Song> {
-        val url = "http://kbangserver.kuwo.cn/ksong.s?from=pc&fmt=json&pn=0&rn=50" +
+        // 多取一倍，过滤 DJ/改编/翻唱版后仍凑满 50 首原唱
+        val url = "http://kbangserver.kuwo.cn/ksong.s?from=pc&fmt=json&pn=0&rn=120" +
             "&type=bang&data=content&id=$bangId&show_copyright_off=1&pcmp4=1&isbang=1"
         val root = JSONObject(Http.get(url).text)
         val list = root.optJSONArray("musiclist") ?: return emptyList()
         val songs = mutableListOf<Song>()
+        val remixRe = Regex(
+            "dj|remix|改编|翻唱|cover|伴奏|变速|加速版|抖音版|快手版|\\([^)]*版\\)|（[^）]*版）",
+            RegexOption.IGNORE_CASE,
+        )
         for (i in 0 until list.length()) {
+            if (songs.size >= 50) break
             val item = list.optJSONObject(i) ?: continue
             val id = item.optString("id")
             val name = cleanText(item.optString("name"))
             if (id.isBlank() || name.isBlank()) continue
+            if (remixRe.containsMatchIn(name)) continue
             songs.add(
                 Song(
                     source = "kw",

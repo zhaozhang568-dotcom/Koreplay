@@ -577,13 +577,13 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
             }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, bottom = bottomPadding + 8.dp),
+            .padding(start = 12.dp, end = 12.dp, bottom = bottomPadding + 4.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             PlayerBar(context)
             // 视频式底部导航：悬浮胶囊五入口，选中红色
-            Row(Modifier.fillMaxWidth().shadow(12.dp, RoundedCornerShape(50)).clip(RoundedCornerShape(50))
-                .background(Brush.horizontalGradient(listOf(Color(0xFF5A5A60), Color(0xFF48484E))))
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+            Row(Modifier.fillMaxWidth().shadow(8.dp, RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp))
+                .background(Color(0xE63A3A40))
+                .padding(horizontal = 4.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly) {
                 NavItem("返回主页", Icons.Rounded.Home, false) { onBackHome() }
                 NavItem("主页", Icons.Rounded.MusicNote, tab == 0) { tab = 0 }
@@ -599,11 +599,11 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
 
 @Composable
 private fun NavItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, click: () -> Unit) {
-    Column(Modifier.clip(RoundedCornerShape(50)).clickable { click() }
-        .padding(horizontal = 8.dp, vertical = 4.dp),
+    Column(Modifier.clip(RoundedCornerShape(20.dp)).clickable { click() }
+        .padding(horizontal = 7.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, label, tint = if (on) Accent else Color(0xFFD8D8DC), modifier = Modifier.size(26.dp))
-        Text(label, color = if (on) Accent else Color(0xFFD8D8DC), fontSize = 12.sp,
+        Icon(icon, label, tint = if (on) Accent else Color(0xFFD8D8DC), modifier = Modifier.size(21.dp))
+        Text(label, color = if (on) Accent else Color(0xFFD8D8DC), fontSize = 10.sp,
             fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
     }
 }
@@ -758,7 +758,7 @@ private fun Segmented(options: List<Pair<String, String>>, selected: String, onS
 private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Unit) {
     val platName = Search.platforms.first { it.first == MusicState.platform }.second
     val kindLabel = Search.chartKinds.first { it.first == MusicState.chartKind }.second
-    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(22.dp)) {
+    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // 为你推荐 · 榜单：大封面横滑卡
         item {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -858,7 +858,7 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
                     item { PlaylistGrid(context, "更多宝藏歌单", MusicState.hqPlaylists) }
             }
         }
-        item { Spacer(Modifier.height(24.dp)) }
+        item { Spacer(Modifier.height(118.dp)) }
     }
 }
 
@@ -873,8 +873,6 @@ private fun ChannelCard(label: String, img: String, modifier: Modifier, click: (
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.38f)))
             Text(label, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(8.dp))
-        Text(label, color = TextMain, fontSize = 15.sp)
     }
 }
 
@@ -979,8 +977,9 @@ private fun PlaylistCard(context: Context, playlist: Playlist, modifier: Modifie
                     .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.45f))
                     .padding(horizontal = 7.dp, vertical = 2.dp))
         }
-        Text(playlist.name, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(8.dp))
+        Text(playlist.name, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp).height(46.dp))
     }
 }
 

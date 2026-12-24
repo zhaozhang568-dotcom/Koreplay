@@ -413,6 +413,7 @@ object EmbyProxy {
             serverNames = listOf(SNIHostName(host))
             if (alpnHttp11 && Build.VERSION.SDK_INT >= 29) applicationProtocols = arrayOf("http/1.1")
         }
+        remainingTestMs()?.let { ssl.soTimeout = it }
         ssl.startHandshake()
         return ssl
     }
@@ -437,9 +438,13 @@ object EmbyProxy {
                 if (alpn && Build.VERSION.SDK_INT >= 29) applicationProtocols = arrayOf("http/1.1")
             }
             Conscrypt.setEchConfigList(ssl, config)
+            remainingTestMs()?.let { ssl.soTimeout = it }
             ssl.startHandshake()
             return ssl
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            // 测速预算快耗尽时不再回退重连，避免单节点耗时成倍叠加拖住整轮
+            val remain = runCatching { remainingTestMs() }.getOrNull()
+            if (testDeadlineMs.get() != null && (remain == null || remain < 800)) throw e
             return wrapTls(connectNode(node), host, alpn)
         }
     }
@@ -447,7 +452,6 @@ object EmbyProxy {
     private val echCache = ConcurrentHashMap<String, ByteArray>()
     @Volatile private var echFailAt = 0L
 
-    @Synchronized
     private fun echConfigList(node: Node): ByteArray {
         if (node.echConfig.isNotBlank()) {
             val clean = node.echConfig.replace('-', '+').replace('_', '/')
@@ -492,7 +496,9 @@ object EmbyProxy {
 
     private fun dohQuery(url: String, query: ByteArray): ByteArray? {
         val conn = URL(url).openConnection() as java.net.HttpURLConnection
-        val dt = testTimeoutMs.get() ?: 6000
+        // 测速时单次 DoH 最多占 1.5 秒预算，避免 5 个尝试串行吃光整轮
+        val dt = remainingTestMs()?.coerceAtMost(1500) ?: 6000
+        if (dt < 300) return null
         conn.connectTimeout = dt; conn.readTimeout = dt
         conn.requestMethod = "POST"
         conn.setRequestProperty("Content-Type", "application/dns-message")
@@ -505,7 +511,7 @@ object EmbyProxy {
 
     private fun udpDnsQuery(server: String, query: ByteArray): ByteArray? {
         DatagramSocket().use { sock ->
-            sock.soTimeout = testTimeoutMs.get() ?: 4000
+            sock.soTimeout = remainingTestMs()?.coerceAtMost(1000) ?: 4000
             sock.send(DatagramPacket(query, query.size, InetAddress.getByName(server), 53))
             val buf = ByteArray(4096)
             val packet = DatagramPacket(buf, buf.size)
@@ -560,31 +566,43 @@ object EmbyProxy {
         else -> throw IOException("不支持的节点类型 ${node.type}")
     }
 
-    // 测速专用超时（毫秒）：testNode 在拨号线程上设置，connectNode/DoH 据此收紧，
-    // 避免死节点在 VLESS/WS 响应读取上卡满 30 秒 soTimeout 拖住整轮测速。
-    private val testTimeoutMs = ThreadLocal<Int>()
+    // 测速总预算截止时间：testNode 在拨号线程上设置，各步（连接/TLS 握手/
+    // ECH 的 DoH/回退重连）都只用剩余预算，不再每步各占一份超时叠加。
+    private val testDeadlineMs = ThreadLocal<Long>()
 
-    fun testNode(node: Node, host: String, port: Int, timeoutMs: Int = 4000): Long {
+    /** 测速剩余预算毫秒；非测速返回 null，预算耗尽抛异常直接判不通。 */
+    private fun remainingTestMs(): Int? {
+        val deadline = testDeadlineMs.get() ?: return null
+        val remain = deadline - System.currentTimeMillis()
+        if (remain <= 0) throw IOException("测速超时")
+        return remain.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    // 测速专用线程池，与中继 pool 分开，卡住的测速线程不占中继
+    private val testPool = Executors.newCachedThreadPool { r ->
+        Thread(r, "emby-test-dial").apply { isDaemon = true }
+    }
+
+    fun testNode(node: Node, host: String, port: Int, timeoutMs: Int = 3000): Long {
         val start = System.currentTimeMillis()
-        val future = pool.submit<Long> {
-            testTimeoutMs.set(timeoutMs)
+        val future = testPool.submit<Long> {
+            testDeadlineMs.set(start + timeoutMs)
             try {
                 runCatching {
                     dial(node, host, port).use { System.currentTimeMillis() - start }
                 }.getOrDefault(-1)
-            } finally { testTimeoutMs.remove() }
+            } finally { testDeadlineMs.remove() }
         }
-        // 硬超时：到点直接判不通返回，不等阻塞 IO 自然结束（线程为守护线程，
-        // 底层 socket 已被 testTimeoutMs 收紧，最多再滞留一个 timeoutMs）
+        // 硬超时：到点直接判不通返回，不等阻塞 IO（DNS/握手）自然结束；
+        // 守护线程各步受剩余预算约束，最多再滞留一小段时间自行消亡
         return runCatching {
-            future.get(timeoutMs + 1000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            future.get(timeoutMs + 500L, java.util.concurrent.TimeUnit.MILLISECONDS)
         }.getOrElse { future.cancel(true); -1 }
     }
 
     private fun connectNode(node: Node): Socket = Socket().apply {
-        val t = testTimeoutMs.get()
-        connect(InetSocketAddress(node.server, node.port), t ?: 12000)
-        soTimeout = t ?: 30000
+        connect(InetSocketAddress(node.server, node.port), remainingTestMs() ?: 12000)
+        soTimeout = remainingTestMs() ?: 30000
     }
 
     private fun addrBytes(host: String): Pair<Int, ByteArray> {

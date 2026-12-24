@@ -50,12 +50,9 @@ import coil3.compose.SubcomposeAsyncImage
 import com.github.tvbox.osc.mobile.data.emby.EmbyClient
 import com.github.tvbox.osc.mobile.data.emby.EmbyProxy
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import java.util.concurrent.Semaphore
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.key
 
 /**
@@ -422,38 +419,54 @@ private fun ProxyDialog(onDismiss: () -> Unit) {
         val targets = list.filter { it.supported }
         if (targets.isEmpty()) return "没有可测速的节点"
         val (host, port) = EmbyClient.serverHostPort()
-        // 16 并发 + 单节点 4 秒硬超时 + 整轮 30 秒封顶：节点再多也不会一直处理中；
-        // 每个节点测完立即刷新延迟显示，不等全部测完
-        val semaphore = Semaphore(16)
-        val deadline = System.currentTimeMillis() + 30_000
+        // 硬截止返回，不等卡住的线程：此前用 async+awaitAll+withTimeoutOrNull，
+        // 子任务阻塞在 Java Semaphore.acquire()/future.get() 里，协程取消不中断
+        // 阻塞线程，结构化并发又必须等全部子任务结束，超时形同虚设、一直处理中。
+        // 改为完成队列轮询：24 并发真拨号，15 秒到点直接用已测完的结果选最快，
+        // 未测完的守护线程 shutdownNow 后自行消亡，不拖住界面。
         val result = java.util.concurrent.ConcurrentHashMap<String, Long>()
         latencies = emptyMap()
-        withTimeoutOrNull(30_000) {
-            withContext(Dispatchers.IO) {
-                targets.map { node ->
-                    async {
-                        semaphore.acquire()
-                        try {
-                            // 整轮超时后排队的节点直接跳过，不再逐波测下去
-                            if (System.currentTimeMillis() > deadline) return@async
-                            val ms = EmbyProxy.testNode(node, host, port)
-                            result[node.id] = ms
-                            withContext(Dispatchers.Main) { latencies = HashMap(result) }
-                        } finally { semaphore.release() }
-                    }
-                }.awaitAll()
+        val deadline = System.currentTimeMillis() + 15_000
+        val executor = java.util.concurrent.Executors.newFixedThreadPool(24) { r ->
+            Thread(r, "emby-test").apply { isDaemon = true }
+        }
+        val completion =
+            java.util.concurrent.ExecutorCompletionService<Pair<String, Long>>(executor)
+        try {
+            targets.forEach { node ->
+                completion.submit(java.util.concurrent.Callable {
+                    node.id to if (System.currentTimeMillis() > deadline) -1L
+                    else EmbyProxy.testNode(node, host, port, 3000)
+                })
             }
+            var done = 0
+            withContext(Dispatchers.IO) {
+                while (done < targets.size && isActive) {
+                    val remain = deadline - System.currentTimeMillis()
+                    if (remain <= 0) break
+                    val future = completion.poll(
+                        minOf(remain, 200L), java.util.concurrent.TimeUnit.MILLISECONDS,
+                    ) ?: continue
+                    // poll 返回的 future 已完成，get 不会阻塞
+                    val (id, ms) = runCatching { future.get() }.getOrNull() ?: continue
+                    done++; result[id] = ms
+                    withContext(Dispatchers.Main) { latencies = HashMap(result) }
+                }
+            }
+        } finally {
+            executor.shutdownNow()
         }
         latencies = HashMap(result)
         val fastest = targets
             .filter { (result[it.id] ?: -1L) >= 0L }
             .minByOrNull { result[it.id]!! }
+        val partial = if (result.size < targets.size) "（已测 ${result.size}/${targets.size}）" else ""
         return when {
-            fastest == null -> "节点都不通，保持原选择"
-            manualPick -> "测速完成，最快 ${fastest.name}（${result[fastest.id]}ms），保留你手动选的节点"
+            fastest == null -> "节点都不通，保持原选择$partial"
+            manualPick -> "测速完成，最快 ${fastest.name}（${result[fastest.id]}ms），保留你手动选的节点$partial"
             else -> {
                 selected = fastest.id; EmbyProxy.select(fastest.id)
-                "已自动选最快：${fastest.name}（${result[fastest.id]}ms）"
+                "已自动选最快：${fastest.name}（${result[fastest.id]}ms）$partial"
             }
         }
     }

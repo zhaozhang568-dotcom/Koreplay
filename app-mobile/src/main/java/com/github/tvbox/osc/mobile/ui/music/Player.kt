@@ -2,8 +2,11 @@ package com.github.tvbox.osc.mobile.ui.music
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.PowerManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -23,6 +26,12 @@ internal object Player {
     var queueIndex: Int = -1
     var onNext: (() -> Unit)? = null
     var onError: ((String) -> Unit)? = null
+    /** 真正播放失败（链接失效/格式不支持），供自动跳下一首；手动操作报错走 onError 不跳。 */
+    var onPlaybackFailed: ((String) -> Unit)? = null
+    /** 播放状态变化（起播/暂停/切歌），供后台播放通知刷新。 */
+    var onStateChanged: (() -> Unit)? = null
+    private var resumeOnFocusGain = false
+    private var focusRequest: AudioFocusRequest? = null
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -42,23 +51,59 @@ internal object Player {
             durationMs = it.duration.coerceAtLeast(0)
             it.start()
             playing = true
+            onStateChanged?.invoke()
         }
         player.setOnCompletionListener {
             playing = false
             positionMs = durationMs
+            onStateChanged?.invoke()
             onNext?.invoke()
         }
+        // 熄屏/切后台保活，避免一首播完系统回收导致不自动下一首
+        runCatching { appContext?.let { player.setWakeMode(it, PowerManager.PARTIAL_WAKE_LOCK) } }
         player.setOnErrorListener { _, what, extra ->
             preparing = false
             playing = false
-            onError?.invoke("播放失败（$what/$extra），链接可能失效或格式不支持")
+            onPlaybackFailed?.invoke("播放失败（$what/$extra），链接可能失效或格式不支持")
             true
         }
         mp = player
         return player
     }
 
+    private fun requestAudioFocus() {
+        val ctx = appContext ?: return
+        runCatching {
+            val am = ctx.getSystemService(AudioManager::class.java) ?: return
+            val listener = AudioManager.OnAudioFocusChangeListener { change ->
+                when (change) {
+                    AudioManager.AUDIOFOCUS_LOSS -> { resumeOnFocusGain = false; if (playing) toggle() }
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                        resumeOnFocusGain = playing
+                        if (playing) toggle()
+                    }
+                    AudioManager.AUDIOFOCUS_GAIN -> {
+                        if (resumeOnFocusGain && !playing) toggle()
+                        resumeOnFocusGain = false
+                    }
+                }
+            }
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setOnAudioFocusChangeListener(listener)
+                .build()
+            focusRequest = request
+            am.requestAudioFocus(request)
+        }
+    }
+
     fun play(song: Song, url: String) {
+        requestAudioFocus()
         current = song
         preparing = true
         playing = false
@@ -74,9 +119,10 @@ internal object Player {
                 player.setDataSource(url)
             }
             player.prepareAsync()
+            onStateChanged?.invoke()
         } catch (e: Exception) {
             preparing = false
-            onError?.invoke("播放失败：${e.message}")
+            onPlaybackFailed?.invoke("播放失败：${e.message}")
         }
     }
 
@@ -86,11 +132,20 @@ internal object Player {
             if (player.isPlaying) {
                 player.pause(); playing = false
             } else {
+                requestAudioFocus()
                 player.start(); playing = true
             }
+            onStateChanged?.invoke()
         } catch (e: Exception) {
             onError?.invoke("播放状态异常：${e.message}")
         }
+    }
+
+    fun stop() {
+        runCatching { mp?.pause() }
+        playing = false
+        preparing = false
+        onStateChanged?.invoke()
     }
 
     fun seekTo(ms: Int) {

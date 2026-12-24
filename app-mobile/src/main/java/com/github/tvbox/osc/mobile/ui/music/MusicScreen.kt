@@ -115,12 +115,33 @@ internal object MusicState {
     var lyricScroll by mutableStateOf(true)
     var backgroundPlay by mutableStateOf(true)
 
+    private var consecutiveFailures = 0
+    private var playToken = 0
     private var runtime: LxRuntime? = null
     private var runtimeSourceId: String? = null
     private var loaded = false
 
     fun ensureLoaded(context: Context) {
         runCatching { Player.init(context) }
+        // 回调每次都绑（用 applicationContext 防旧 Activity 失效），不依赖 loadFromStore 成功：
+        // 此前只在 loadFromStore 末尾绑一次，初始化任一步抛错就永远没有自动下一首。
+        val appCtx = context.applicationContext
+        Player.onNext = { if (autoNext) playRelative(appCtx, 1) }
+        Player.onError = { status = it }
+        Player.onPlaybackFailed = { msg ->
+            status = msg
+            if (autoNext) skipAfterFailure(appCtx)
+        }
+        // 后台播放：前台服务保活+通知/锁屏控制，开关关时不启动
+        MusicPlaybackService.onToggle = { Player.toggle() }
+        MusicPlaybackService.onNext = { playRelative(appCtx, 1) }
+        MusicPlaybackService.onPrevious = { playRelative(appCtx, -1) }
+        MusicPlaybackService.onStopMusic = { Player.stop() }
+        Player.onStateChanged = {
+            if (backgroundPlay && Player.current != null) {
+                MusicPlaybackService.startOrRefresh(appCtx)
+            }
+        }
         if (loaded) return
         loaded = true
         runCatching { loadFromStore(context) }.onFailure { status = "初始化失败：${it.message}" }
@@ -136,8 +157,6 @@ internal object MusicState {
         showWave = Store.bool(context, "show_wave", true)
         lyricScroll = Store.bool(context, "lyric_scroll", true)
         backgroundPlay = Store.bool(context, "background_play", true)
-        Player.onNext = { if (autoNext) playRelative(context, 1) }
-        Player.onError = { status = it }
     }
 
     private fun runtimeFor(context: Context): LxRuntime {
@@ -231,21 +250,36 @@ internal object MusicState {
     }
 
     fun playAt(context: Context, list: List<Song>, index: Int) {
-        if (index !in list.indices || resolving) return
+        if (index !in list.indices) return
+        consecutiveFailures = 0
         Player.queue = list
         Player.queueIndex = index
         playSong(context, list[index])
     }
 
+    /** 上一首/下一首/播完自动切：队尾队首循环，歌单连续播放不停。 */
     fun playRelative(context: Context, delta: Int) {
-        val next = Player.queueIndex + delta
-        if (next in Player.queue.indices) {
-            Player.queueIndex = next
-            playSong(context, Player.queue[next])
+        val queue = Player.queue
+        if (queue.isEmpty()) return
+        val next = Math.floorMod(Player.queueIndex + delta, queue.size)
+        Player.queueIndex = next
+        playSong(context, queue[next])
+    }
+
+    /** 解析/播放失败自动跳下一首；整单都失败才停，防死循环。 */
+    private fun skipAfterFailure(context: Context) {
+        if (Player.queue.isEmpty() || currentSourceId == null) return
+        consecutiveFailures++
+        if (consecutiveFailures >= Player.queue.size) {
+            status = "歌单连续解析/播放失败，已停止自动播放"
+            return
         }
+        status = "这首放不了，自动跳下一首…"
+        playRelative(context, 1)
     }
 
     private fun playSong(context: Context, song: Song) {
+        val token = ++playToken
         resolving = true
         status = "解析中：${song.name}"
         lyric = ""
@@ -269,15 +303,21 @@ internal object MusicState {
                     }
                 }
                 if (url.isNullOrBlank()) throw lastError ?: IllegalStateException("音源没返回链接")
+                if (token != playToken) return@launch // 已切到别的歌，丢弃过期解析结果
                 status = null
+                consecutiveFailures = 0
                 Player.play(song, url)
                 launch {
                     lyric = withContext(Dispatchers.IO) { Search.lyric(song) }
                 }
             } catch (e: Exception) {
-                status = "解析失败：${e.message}"
+                if (token == playToken) {
+                    status = "解析失败：${e.message}"
+                    // 此前解析失败就停住（插件版一首就停的主因），现在自动跳下一首
+                    if (autoNext) skipAfterFailure(context)
+                }
             } finally {
-                resolving = false
+                if (token == playToken) resolving = false
             }
         }
     }
@@ -746,8 +786,13 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
                 MusicState.losslessFirst = it; Store.setBool(context, "lossless_first", it)
                 if (it) MusicState.setQuality(context, "flac")
             }
-            SettingSwitch("后台播放", "切到其他页签音乐继续播放", MusicState.backgroundPlay) {
+            SettingSwitch("后台播放", "切后台/熄屏继续播放，通知栏可控制", MusicState.backgroundPlay) {
                 MusicState.backgroundPlay = it; Store.setBool(context, "background_play", it)
+                if (it) {
+                    if (Player.current != null) MusicPlaybackService.startOrRefresh(context)
+                } else {
+                    MusicPlaybackService.stop(context)
+                }
             }
             SettingSwitch("自动下一首", "播完自动切下一首", MusicState.autoNext) {
                 MusicState.autoNext = it; Store.setBool(context, "auto_next", it)

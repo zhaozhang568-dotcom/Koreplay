@@ -213,10 +213,11 @@ private class Tab private constructor(
     companion object {
         val Home = Tab("home", "首页", Icons.Outlined.Home, Icons.Rounded.Home, 0)
         val Ai = Tab("ai", "AI", Icons.Outlined.SmartToy, Icons.Rounded.SmartToy, 20)
+        val Emby = Tab("emby", "Emby", Icons.Outlined.PlayCircleOutline, Icons.Outlined.PlayCircleOutline, 25)
         val Channel = Tab("channel", "频道", Icons.Outlined.LiveTv, Icons.Rounded.LiveTv, 30)
         val ShortDrama = Tab("shortDrama", "短剧", Icons.Outlined.Movie, Icons.Rounded.Movie, 40)
         val Settings = Tab("settings", "设置", Icons.Outlined.Settings, Icons.Rounded.Settings, 100)
-        private val builtins = listOf(Home, Ai, Channel, ShortDrama, Settings)
+        private val builtins = listOf(Home, Ai, Emby, Channel, ShortDrama, Settings)
 
         fun of(tab: com.github.tvbox.osc.mobile.extension.NavTab) =
             Tab("ext:" + tab.id, tab.label, tab.icon, tab.activeIcon, tab.order, tab)
@@ -1116,6 +1117,17 @@ fun MobileRoot() {
                             Tab.Ai -> com.github.tvbox.osc.mobile.ui.ai.AiChatScreen(
                                 onOpenDetail = { item -> openVodItem(item) },
                                 onGoSettings = { tab = Tab.Settings },
+                            )
+
+                            Tab.Emby -> com.github.tvbox.osc.mobile.ui.emby.EmbyScreen(
+                                onPlay = { title, url, pic ->
+                                    openPlaybackItem(VodItem(
+                                        id = url, name = title, pic = pic, note = "", year = 0,
+                                        type = "Emby", area = "",
+                                        sourceKey = com.github.tvbox.osc.api.ApiConfig.get().pushSourceBean.key,
+                                        tag = "",
+                                    ))
+                                },
                             )
 
                             Tab.Channel -> LiveScreen(

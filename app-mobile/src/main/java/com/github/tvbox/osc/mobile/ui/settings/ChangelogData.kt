@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("影视车Emby", "2026-12-24", "Emby 集成：底部新增 Emby 页，登录服务器（默认予初）、片库浏览/最新入库/搜索、详情选集、直连播放，账号密码与 token 加密存储；节点代理设置：自定义订阅链接解析节点（Clash/base64/分享链接，支持 SS/Trojan/VLESS/SOCKS5/HTTP，可测速），选中节点只对 Emby 的登录/片库/海报/播放生效，站源直播不受影响"),
         Entry("影视车听视频", "2026-12-24", "听视频默认关闭修复：切集/切视频不再自动打开听视频（地址伪装成 .mp3 的视频曾被误判纯音频黑屏），只有确认无视频轨的纯音频才自动进入；黑屏检测排除听视频模式，手动打开后取消在途检测"),
         Entry("影视车DoH", "2026-12-24", "DoH 切换：设置→服务与存储新增 DoH 入口，关/阿里/腾讯/Cloudflare/Google 五选一，保存立即生效，站源与播放网络请求走加密 DNS 防劫持污染，用户选择不被接口 doh 列表覆盖"),
         Entry("影视车历史恢复", "2026-12-24", "播放历史消失修复：历史改按解密后的稳定接口地址分区（此前按每次都变的加密密文分区，重登录/刷新后旧记录被孤立），旧记录自动迁移恢复显示"),

@@ -1,0 +1,503 @@
+package com.github.tvbox.osc.mobile.ui.emby
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.SubcomposeAsyncImage
+import com.github.tvbox.osc.mobile.data.emby.EmbyClient
+import com.github.tvbox.osc.mobile.data.emby.EmbyProxy
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Emby 页：登录服务器、片库浏览、搜索、详情选集、直连播放。
+ * 节点代理设置也在本页：自定义订阅链接解析节点，只对 Emby 生效。
+ */
+@Composable
+fun EmbyScreen(onPlay: (title: String, url: String, pic: String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var loggedIn by remember { mutableStateOf(EmbyClient.loggedIn) }
+    var showProxy by remember { mutableStateOf(false) }
+    var detail by remember { mutableStateOf<EmbyClient.Item?>(null) }
+
+    Box(Modifier.fillMaxSize()) {
+        if (!loggedIn) {
+            LoginForm(
+                onLoggedIn = { loggedIn = true },
+                onProxy = { showProxy = true },
+            )
+        } else if (detail != null) {
+            DetailView(
+                item = detail!!,
+                onBack = { detail = null },
+                onPlay = onPlay,
+            )
+        } else {
+            LibraryView(
+                onOpen = { detail = it },
+                onProxy = { showProxy = true },
+                onLogout = { EmbyClient.logout(); loggedIn = false },
+            )
+        }
+        if (showProxy) {
+            ProxyDialog(onDismiss = { showProxy = false })
+        }
+    }
+}
+
+@Composable
+private fun LoginForm(onLoggedIn: () -> Unit, onProxy: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var server by remember { mutableStateOf(EmbyClient.server()) }
+    var user by remember { mutableStateOf(EmbyClient.username()) }
+    var pass by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("Emby", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "登录你的 Emby 服务器看片库" +
+                if (EmbyProxy.enabled) "（当前经节点：${EmbyProxy.selectedNode()?.name}）" else "",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(20.dp))
+        OutlinedTextField(server, { server = it }, label = { Text("服务器地址") },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(user, { user = it }, label = { Text("用户名") },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(pass, { pass = it }, label = { Text("密码") },
+            singleLine = true, visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth())
+        if (error.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(error, color = MaterialTheme.colorScheme.error)
+        }
+        Spacer(Modifier.height(20.dp))
+        Button(
+            enabled = !busy && server.isNotBlank() && user.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                busy = true; error = ""
+                scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { EmbyClient.login(server, user, pass) } }
+                        .onSuccess { onLoggedIn() }
+                        .onFailure { error = it.message ?: "登录失败" }
+                    busy = false
+                }
+            },
+        ) { Text(if (busy) "登录中…" else "登录") }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = onProxy, modifier = Modifier.fillMaxWidth()) {
+            Text("节点代理设置（只对 Emby 生效）")
+        }
+    }
+}
+
+@Composable
+private fun LibraryView(onOpen: (EmbyClient.Item) -> Unit, onProxy: () -> Unit, onLogout: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var libraries by remember { mutableStateOf<List<EmbyClient.Item>>(emptyList()) }
+    var selectedLib by remember { mutableStateOf<String?>(null) } // null = 最新
+    var items by remember { mutableStateOf<List<EmbyClient.Item>>(emptyList()) }
+    var total by remember { mutableStateOf(0) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf("") }
+    var keyword by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+
+    fun load() {
+        loading = true; error = ""
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    if (libraries.isEmpty()) libraries = EmbyClient.libraries()
+                    if (searching && keyword.isNotBlank()) {
+                        EmbyClient.search(keyword) to 0
+                    } else if (selectedLib == null) {
+                        EmbyClient.latest() to 0
+                    } else {
+                        EmbyClient.browse(selectedLib!!, 0, 60)
+                    }
+                }
+            }.onSuccess { (list, t) -> items = list; total = t }
+                .onFailure { error = it.message ?: "加载失败" }
+            loading = false
+        }
+    }
+    LaunchedEffect(selectedLib, searching) { load() }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Emby", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onProxy) {
+                Text(if (EmbyProxy.enabled) "节点：${EmbyProxy.selectedNode()?.name}" else "节点代理")
+            }
+            TextButton(onClick = onLogout) { Text("退出") }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                keyword, { keyword = it }, label = { Text("搜索片库") }, singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = { searching = keyword.isNotBlank(); if (!searching) load() }) { Text("搜") }
+            if (searching) TextButton(onClick = { searching = false; keyword = "" }) { Text("清除") }
+        }
+        if (!searching) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    Chip("最新入库", selectedLib == null) { selectedLib = null }
+                }
+                items(libraries) { lib ->
+                    Chip(lib.name, selectedLib == lib.id) { selectedLib = lib.id }
+                }
+            }
+        }
+        when {
+            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            error.isNotBlank() -> Column(
+                Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(error, color = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = { load() }) { Text("重试") }
+            }
+            items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("没有内容", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            else -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(110.dp),
+                contentPadding = PaddingValues(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(items) { item -> PosterCard(item) { onOpen(item) } }
+                if (selectedLib != null && !searching && items.size < total) {
+                    item {
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        EmbyClient.browse(selectedLib!!, items.size, 60)
+                                    }
+                                }.onSuccess { (more, t) -> items = items + more; total = t }
+                            }
+                        }) { Text("加载更多（${items.size}/$total）") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (selected) scheme.primary else scheme.surfaceVariant)
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+    ) {
+        Text(label, color = if (selected) scheme.onPrimary else scheme.onSurfaceVariant, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun PosterCard(item: EmbyClient.Item, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.clickable { onClick() }) {
+        SubcomposeAsyncImage(
+            model = EmbyClient.imageUrl(item),
+            contentDescription = item.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(12.dp)).background(scheme.surfaceVariant),
+        )
+        Text(item.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        val sub = listOf(
+            if (item.year > 0) item.year.toString() else "",
+            if (item.rating > 0) "★ %.1f".format(item.rating) else "",
+            if (item.type == "Series") "剧集" else if (item.type == "Movie") "电影" else item.type,
+        ).filter { it.isNotBlank() }.joinToString(" · ")
+        if (sub.isNotBlank()) Text(sub, fontSize = 11.sp, color = scheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+@Composable
+private fun DetailView(
+    item: EmbyClient.Item,
+    onBack: () -> Unit,
+    onPlay: (title: String, url: String, pic: String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var detail by remember { mutableStateOf(item) }
+    var seasons by remember { mutableStateOf<List<EmbyClient.Item>>(emptyList()) }
+    var selectedSeason by remember { mutableStateOf<String?>(null) }
+    var episodes by remember { mutableStateOf<List<EmbyClient.Item>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf("") }
+
+    LaunchedEffect(item.id) {
+        runCatching {
+            withContext(Dispatchers.IO) {
+                detail = EmbyClient.detail(item.id)
+                if (detail.type == "Series") {
+                    seasons = EmbyClient.seasons(item.id)
+                    selectedSeason = seasons.firstOrNull()?.id
+                }
+            }
+        }.onFailure { error = it.message ?: "详情加载失败" }
+        loading = false
+    }
+    LaunchedEffect(selectedSeason) {
+        val sid = selectedSeason ?: return@LaunchedEffect
+        runCatching {
+            withContext(Dispatchers.IO) { episodes = EmbyClient.episodes(item.id, sid) }
+        }.onFailure { error = it.message ?: "选集加载失败" }
+    }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+        item {
+            TextButton(onClick = onBack) { Text("← 返回") }
+            Row {
+                SubcomposeAsyncImage(
+                    model = EmbyClient.imageUrl(detail, 400),
+                    contentDescription = detail.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.width(120.dp).aspectRatio(2f / 3f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                )
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(detail.name, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    val meta = listOf(
+                        if (detail.year > 0) detail.year.toString() else "",
+                        if (detail.rating > 0) "★ %.1f".format(detail.rating) else "",
+                        if (detail.runtimeMin > 0) "${detail.runtimeMin} 分钟" else "",
+                        detail.genres,
+                    ).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (meta.isNotBlank()) Text(meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (detail.type != "Series") {
+                        Spacer(Modifier.height(14.dp))
+                        Button(onClick = {
+                            onPlay(detail.name, EmbyClient.streamUrl(detail), EmbyClient.imageUrl(detail))
+                        }) { Text("▶ 播放") }
+                    }
+                }
+            }
+            if (detail.overview.isNotBlank()) {
+                Spacer(Modifier.height(14.dp))
+                Text(detail.overview, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (loading) {
+                Spacer(Modifier.height(16.dp)); CircularProgressIndicator()
+            }
+            if (error.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                Text(error, color = MaterialTheme.colorScheme.error)
+            }
+            if (seasons.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(seasons) { season ->
+                        Chip(season.name, selectedSeason == season.id) { selectedSeason = season.id }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+        items(episodes) { ep ->
+            Row(
+                Modifier.fillMaxWidth().clickable {
+                    val title = "${detail.name} S${ep.season}E${ep.episode} ${ep.name}"
+                    onPlay(title, EmbyClient.streamUrl(ep), EmbyClient.imageUrl(detail))
+                }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("${ep.episode}", fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(ep.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (ep.overview.isNotBlank()) Text(
+                        ep.overview, fontSize = 12.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text("▶", color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+/** 节点代理设置：自定义订阅链接 → 解析节点 → 选择，只对 Emby 生效。 */
+@Composable
+private fun ProxyDialog(onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var subUrl by remember { mutableStateOf(EmbyProxy.subscriptionUrl()) }
+    var nodes by remember { mutableStateOf(EmbyProxy.nodes()) }
+    var selected by remember { mutableStateOf(EmbyProxy.selectedId()) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var latencies by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Emby 节点代理") },
+        text = {
+            Column {
+                Text(
+                    "填订阅链接解析节点，选中的节点只走 Emby 的登录/片库/海报/播放，" +
+                        "站源直播不受影响。支持 SS/Trojan/VLESS/SOCKS5/HTTP。",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    subUrl, { subUrl = it }, label = { Text("订阅链接") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    Button(
+                        enabled = !busy && subUrl.isNotBlank(),
+                        onClick = {
+                            busy = true; message = ""
+                            scope.launch {
+                                runCatching { withContext(Dispatchers.IO) { EmbyProxy.fetchSubscription(subUrl) } }
+                                    .onSuccess {
+                                        nodes = it; selected = EmbyProxy.selectedId()
+                                        message = "解析到 ${it.size} 个节点"
+                                    }
+                                    .onFailure { message = it.message ?: "订阅拉取失败" }
+                                busy = false
+                            }
+                        },
+                    ) { Text(if (busy) "解析中…" else "拉取订阅") }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        enabled = nodes.isNotEmpty() && !busy,
+                        onClick = {
+                            busy = true
+                            scope.launch {
+                                val (host, port) = EmbyClient.serverHostPort()
+                                val result = withContext(Dispatchers.IO) {
+                                    nodes.filter { it.supported }.associate {
+                                        it.id to EmbyProxy.testNode(it, host, port)
+                                    }
+                                }
+                                latencies = result; busy = false
+                            }
+                        },
+                    ) { Text("测速") }
+                }
+                if (message.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp)); Text(message, fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(10.dp))
+                LazyColumn(Modifier.height(300.dp)) {
+                    item {
+                        NodeRow("直连（不用节点）", "", selected.isEmpty()) {
+                            selected = ""; EmbyProxy.select("")
+                        }
+                    }
+                    items(nodes) { node ->
+                        val latency = latencies[node.id]
+                        val sub = buildString {
+                            append("${node.type} · ${node.server}:${node.port}")
+                            if (!node.supported) append(" · 不支持")
+                            if (latency != null) append(if (latency < 0) " · 不通" else " · ${latency}ms")
+                        }
+                        NodeRow(node.name, sub, selected == node.id) {
+                            if (node.supported) { selected = node.id; EmbyProxy.select(node.id) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
+    )
+}
+
+@Composable
+private fun NodeRow(name: String, sub: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(if (selected) "●" else "○", color = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotBlank()) Text(
+                sub, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}

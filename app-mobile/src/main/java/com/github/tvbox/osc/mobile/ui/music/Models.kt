@@ -3,7 +3,7 @@ package com.github.tvbox.osc.mobile.ui.music
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 一首搜索结果。source 为 LX 平台代号：kw 酷我 / tx QQ / wy 网易云。 */
+/** 一首搜索结果。source 为 LX 平台代号：kw 酷我 / tx QQ / wy 网易云 / kg 酷狗 / qs 汽水 / mg 咪咕。 */
 internal data class Song(
     val source: String,
     val songmid: String,
@@ -14,6 +14,8 @@ internal data class Song(
     val intervalSec: Int = 0,
     val img: String = "",
     val hash: String = "",
+    val copyrightId: String = "",
+    val lrcUrl: String = "",
 ) {
     val intervalText: String
         get() = if (intervalSec > 0) "%d:%02d".format(intervalSec / 60, intervalSec % 60) else ""
@@ -38,7 +40,7 @@ internal data class Song(
             .put("types", types)
             .put("_types", typeMap)
             .put("hash", hash)
-            .put("copyrightId", "")
+            .put("copyrightId", copyrightId)
     }
 }
 

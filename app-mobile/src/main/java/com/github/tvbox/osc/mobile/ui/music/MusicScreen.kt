@@ -29,6 +29,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -450,7 +452,7 @@ internal fun MusicScreen(bottomPadding: Dp) {
     LaunchedEffect(Unit) { MusicState.ensureLoaded(context); MusicState.loadChart(); MusicState.loadPlaylists() }
     var tab by remember { mutableStateOf(0) } // 0主页 1设置 2收藏 3本地 4搜索
     val titles = listOf("主页", "设置", "收藏", "本地", "搜索")
-    val platShort = mapOf("kw" to "酷我", "tx" to "QQ", "wy" to "网易")
+    val platShort = mapOf("kw" to "酷我", "tx" to "QQ", "wy" to "网易", "kg" to "酷狗", "qs" to "汽水", "mg" to "咪咕")
     Box(Modifier.fillMaxSize().background(PageBg)) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding()
@@ -598,9 +600,11 @@ private fun SearchBar(context: Context) {
 
 @Composable
 private fun PlatformRow(context: Context) {
-    val colors = mapOf("kw" to Color(0xFFFFC400), "tx" to Color(0xFF31C27C), "wy" to Color(0xFFE60026))
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Color(0xFFE3E0EE)).padding(6.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly) {
+    val colors = mapOf("kw" to Color(0xFFFFC400), "tx" to Color(0xFF31C27C), "wy" to Color(0xFFE60026),
+        "kg" to Color(0xFF2CA2F9), "qs" to Color(0xFF00C2A8), "mg" to Color(0xFFE40077))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Color(0xFFE3E0EE))
+        .horizontalScroll(rememberScrollState()).padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for ((code, label) in Search.platforms) {
             val on = MusicState.platform == code
             Row(Modifier.clip(RoundedCornerShape(50)).background(if (on) Color.White else Color.Transparent)

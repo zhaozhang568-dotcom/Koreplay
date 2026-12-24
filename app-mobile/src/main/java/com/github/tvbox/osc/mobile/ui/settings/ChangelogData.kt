@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("影视车音乐加平台", "2026-12-24", "音乐平台从三家扩到六家：新增酷狗、汽水、咪咕。酷狗搜索/热歌新歌飙升榜/歌词走移动端公开接口，汽水搜索走车机接口（无公开榜单，榜单用热歌/新歌/抖音热歌关键词搜索结果），咪咕搜索带签名头、榜单走尖叫热歌/新歌/音乐风向榜、歌词直达；取链走 LX 音源对应平台（kg/qs/mg，已导入音源支持即可播），平台条六家横滑切换，收藏一并保存酷狗 hash 与咪咕 copyrightId"),
         Entry("影视车Emby节点自动测速", "2026-12-24", "Emby 节点自动测速选最快：拉取订阅后、打开节点弹窗时、点「测速选最快」时，并行真拨号到 Emby 服务器测全部节点延迟，自动选中最快且通的节点，列表按延迟从快到慢排序，都不通保持原选择"),
         Entry("影视车Emby节点ECH", "2026-12-24", "Emby 节点弹窗透明重叠修复：弹窗改不透明深色底，不再透出背景图与底层列表；节点支持 ECH：订阅里带 ech 的 VLESS/Trojan 节点（Clash ech-opts 与分享链接 ech 参数都认）拨号时用打包的 Conscrypt 加密 ClientHello 隐藏 SNI，ECH 配置取节点自带或经 DoH 查 HTTPS 记录，失败自动回退明文 SNI，节点列表标注 ECH"),
         Entry("影视车音乐编译修复", "2026-12-24", "编译失败修复：音乐播放页 animateFloatAsState 导入路径修正为 animation.core，封面缩放与歌词透明度动效正常出包"),

@@ -340,11 +340,7 @@ internal object MusicState {
                     try {
                         if (index > 0) status = "换音源「${source.name}」解析：${song.name}"
                         val rt = runtimeFor(context, source.id)
-                        val platforms = rt.awaitInited()
-                        if (platforms.isNotEmpty() && song.source !in platforms && ordered.size > 1) {
-                            lastError = IllegalStateException("音源「${source.name}」不支持该平台")
-                            continue
-                        }
+                        rt.awaitInited()
                         for (q in ladder) {
                             try {
                                 url = rt.musicUrl(song, q)

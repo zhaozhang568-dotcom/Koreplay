@@ -1618,8 +1618,13 @@ private fun ImmersivePlayer(context: Context) {
                         val listState = rememberLazyListState()
                         LaunchedEffect(curIdx, MusicState.lyricScroll) {
                             if (MusicState.lyricScroll && curIdx >= 0) {
+                                // 按视口高度算居中偏移，高亮行落在正中间
+                                val vp = listState.layoutInfo.viewportSize.height
+                                val itemPx = listState.layoutInfo.visibleItemsInfo
+                                    .firstOrNull()?.size ?: 170
+                                val offset = if (vp > 0) -(vp / 2 - itemPx / 2) else -420
                                 listState.animateScrollToItem(
-                                    curIdx, -420,
+                                    curIdx, offset,
                                     androidx.compose.animation.core.tween(650),
                                 )
                             }
@@ -1629,7 +1634,7 @@ private fun ImmersivePlayer(context: Context) {
                             modifier = Modifier.fillMaxWidth().weight(1f),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 220.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 260.dp),
                         ) {
                             itemsIndexed(lines) { i, line ->
                                 val on = i == curIdx

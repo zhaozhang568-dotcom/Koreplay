@@ -7,6 +7,7 @@ import com.github.tvbox.osc.data.AppDataBase;
 import com.github.tvbox.osc.data.AppDataManager;
 import com.google.gson.ExclusionStrategy;
 import com.github.tvbox.osc.util.HawkConfig;
+import com.github.tvbox.osc.util.ApiLinkCrypto;
 import com.github.tvbox.osc.util.HistoryHelper;
 import com.google.gson.FieldAttributes;
 import com.google.gson.Gson;
@@ -48,7 +49,33 @@ public class RoomDataManger {
     }
 
     public static String currentHistoryApi() {
-        return Hawk.get(HawkConfig.API_URL, "").trim();
+        // API_URL 落盘是加密的且每次加密密文都不同，历史分区必须用解密后的稳定地址，
+        // 否则重登录/刷新后密文变化，旧历史记录会被孤立、看起来像消失了。
+        return HistoryHelper.getApiUrl().trim();
+    }
+
+    /** 把旧版按密文/明文地址存的历史记录迁移到当前稳定地址，恢复显示。 */
+    public static void migrateLegacyHistoryApi() {
+        String current = currentHistoryApi();
+        if (current.isEmpty()) return;
+        AppDataBase database = AppDataManager.get();
+        database.runInTransaction(() -> {
+            VodRecordDao dao = database.getVodRecordDao();
+            for (VodRecord record : dao.getAllAny()) {
+                String stored = record.apiUrl == null ? "" : record.apiUrl.trim();
+                if (stored.equals(current)) continue;
+                if (!ApiLinkCrypto.decryptFromStorage(stored).trim().equals(current)) continue;
+                VodRecord existing = dao.getVodRecord(current, record.sourceKey, record.vodId);
+                if (existing == null) {
+                    dao.updateApiUrl(record.getId(), current);
+                } else if (record.updateTime > existing.updateTime) {
+                    dao.delete(existing);
+                    dao.updateApiUrl(record.getId(), current);
+                } else {
+                    dao.delete(record);
+                }
+            }
+        });
     }
 
     public static void insertVodRecord(String sourceKey, VodInfo vodInfo) {
@@ -101,6 +128,7 @@ public class RoomDataManger {
     }
 
     public static List<VodInfo> getAllVodRecord(int limit) {
+        migrateLegacyHistoryApi();
         VodRecordDao dao = AppDataManager.get().getVodRecordDao();
         String apiUrl = currentHistoryApi();
         Integer index = Hawk.get(HawkConfig.HISTORY_NUM, 0);

@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 收藏条目，对应 VodCollect 表 */
 data class FavoriteItem(
@@ -127,6 +128,7 @@ class LibraryViewModel : ViewModel() {
                     _state.update { it.copy(totalWatchedMs = total) }
                 }
             }
+            runCatching { withContext(Dispatchers.IO) { RoomDataManger.migrateLegacyHistoryApi() } }
             AppDataManager.get().vodRecordDao.observeHistory(apiUrl).asFlow().map { records ->
                 records.mapNotNull { record ->
                     val info = parseVodInfo(record.dataJson) ?: return@mapNotNull null

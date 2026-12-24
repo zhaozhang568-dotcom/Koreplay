@@ -34,6 +34,12 @@ public interface VodRecordDao {
     @Delete
     int delete(VodRecord record);
 
+    @Query("select * from vodRecord")
+    List<VodRecord> getAllAny();
+
+    @Query("UPDATE vodRecord SET apiUrl=:apiUrl WHERE id=:id")
+    void updateApiUrl(int id, String apiUrl);
+
     @Query("select count(*) from vodRecord where apiUrl=:apiUrl")
     int getCount(String apiUrl);
 

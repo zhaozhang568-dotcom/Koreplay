@@ -119,6 +119,14 @@ internal object Player {
                 player.setDataSource(url)
             }
             player.prepareAsync()
+            // 准备超时兜底：链接失效时 MediaPlayer 可能一直转圈不报错
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                if (preparing && current == song) {
+                    preparing = false
+                    runCatching { player.reset() }
+                    onPlaybackFailed?.invoke("播放准备超时，链接可能失效")
+                }
+            }, 15000)
             onStateChanged?.invoke()
         } catch (e: Exception) {
             preparing = false

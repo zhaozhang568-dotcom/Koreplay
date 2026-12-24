@@ -141,7 +141,7 @@ internal object MusicState {
     }
 
     private fun runtimeFor(context: Context): LxRuntime {
-        val id = currentSourceId ?: throw IllegalStateException("还没导入音源，先到「音源」页导入")
+        val id = currentSourceId ?: throw IllegalStateException("还没导入音源，先到「设置」页导入音源")
         if (runtime != null && runtimeSourceId == id) return runtime!!
         runtime?.close()
         val script = Store.script(context, id) ?: throw IllegalStateException("音源文件丢了，重新导入")
@@ -381,7 +381,7 @@ internal fun MusicScreen(bottomPadding: Dp) {
                 Column(Modifier.weight(1f)) {
                     Text(greeting(), color = TextGray, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Text(
-                        if (tab == 0) "音乐" else "音源",
+                        if (tab == 0) "音乐" else "音乐设置",
                         color = TextMain, fontSize = 34.sp, fontWeight = FontWeight.Bold,
                     )
                     Text(
@@ -398,7 +398,7 @@ internal fun MusicScreen(bottomPadding: Dp) {
                         .padding(horizontal = 18.dp, vertical = 9.dp),
                 ) {
                     Text(
-                        if (tab == 0) "音源" else "返回",
+                        if (tab == 0) "设置" else "返回",
                         color = if (tab == 1) Color.White else Accent,
                         fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, softWrap = false,

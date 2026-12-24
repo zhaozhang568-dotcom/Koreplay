@@ -389,7 +389,7 @@ def verifyArm64Node = tasks.register('verifyArm64Node') {
     }
 }
 tasks.matching { it.name in ['preBuild', 'preUniversalDebugBuild', 'preUniversalReleaseBuild'] }.configureEach {
-    dependsOn syncChangelog, verifyArm64Node
+    dependsOn verifyArm64Node // syncChangelog disabled: shallow CI checkout overwrote manual Chinese changelog
 }
 
 // libmpv's FFmpeg must win over Media3's same-named libs (private avutil symbols).

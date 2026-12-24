@@ -41,7 +41,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Emby 专用节点代理：自定义订阅链接解析节点，选中的节点只对 Emby 流量生效
  * （API / 海报 / 播放流都经本地中继转发），不影响站源、直播、AI 等其他网络。
- * 支持节点：Shadowsocks(AEAD)、Trojan、VLESS(TCP/TLS/WS，含 ECH)、SOCKS5、HTTP 代理。
+ * 支持节点：Shadowsocks(AEAD)、Trojan、AnyTLS、VLESS(TCP/TLS/WS，含 ECH)、SOCKS5、HTTP 代理。
  * ECH：打包 Conscrypt 做真 ECH（不靠系统 API），配置取节点自带 base64，
  * 没有则经 DoH 查 query-server-name 的 HTTPS 记录；ECH 失败回退明文 SNI 重连一次。
  * VMess / Hysteria2 / TUIC 等暂不支持，列表里标注。
@@ -86,7 +86,7 @@ object EmbyProxy {
         }
     }
 
-    private val SUPPORTED = setOf("ss", "trojan", "vless", "socks5", "http")
+    private val SUPPORTED = setOf("ss", "trojan", "anytls", "vless", "socks5", "http")
     private const val KEY_SUB_URL = "emby_sub_url"
     private const val KEY_NODES = "emby_nodes"
     private const val KEY_SELECTED = "emby_node_selected"
@@ -114,6 +114,14 @@ object EmbyProxy {
     val enabled: Boolean get() = selectedNode() != null
 
     fun fetchSubscription(url: String): List<Node> {
+        // 直接粘贴节点内容（分享链接多行/Clash YAML）也认，不必先托管成订阅链接
+        if (url.contains("://") && !url.trim().startsWith("http")) {
+            val parsed = parseSubscription(url)
+            if (parsed.isEmpty()) throw IOException("粘贴内容里没解析到节点")
+            saveNodes(parsed)
+            if (selectedId().isNotEmpty() && parsed.none { it.id == selectedId() }) select("")
+            return parsed
+        }
         val conn = URL(url.trim()).openConnection() as java.net.HttpURLConnection
         conn.connectTimeout = 10000; conn.readTimeout = 15000
         conn.setRequestProperty("User-Agent", "clash.meta")
@@ -161,7 +169,7 @@ object EmbyProxy {
                         password = mp.substringAfter(":"), cipher = mp.substringBefore(":"), raw = link)
                 }
             }
-            "trojan", "vless", "vmess", "hysteria2", "hy2", "tuic", "socks5", "socks", "http", "https" -> {
+            "trojan", "anytls", "vless", "vmess", "hysteria2", "hy2", "tuic", "socks5", "socks", "http", "https" -> {
                 val type = when (scheme) { "hy2" -> "hysteria2"; "socks" -> "socks5"; "https" -> "http"; else -> scheme }
                 if (type == "vmess") {
                     val dec = String(Base64.decode(main, Base64.DEFAULT), Charsets.UTF_8)
@@ -188,7 +196,7 @@ object EmbyProxy {
                     hp.substringAfterLast(":").toIntOrNull() ?: 443,
                     password = if (type == "vless") "" else userInfo.substringAfter(":", userInfo),
                     uuid = if (type == "vless") userInfo else "",
-                    tls = q["security"] in setOf("tls", "reality") || type == "trojan" || type == "hysteria2" || ech.first,
+                    tls = q["security"] in setOf("tls", "reality") || type == "trojan" || type == "anytls" || type == "hysteria2" || ech.first,
                     sni = q["sni"] ?: q["peer"] ?: "",
                     network = q["type"] ?: "tcp",
                     wsPath = q["path"] ?: "",
@@ -233,7 +241,7 @@ object EmbyProxy {
                     m["name"] ?: server, type, server, port,
                     password = m["password"] ?: "", uuid = m["uuid"] ?: "",
                     cipher = m["cipher"] ?: "",
-                    tls = m["tls"] == "true" || type == "trojan" || m["ech-enable"] == "true",
+                    tls = m["tls"] == "true" || type == "trojan" || type == "anytls" || m["ech-enable"] == "true",
                     sni = m["sni"] ?: m["servername"] ?: "",
                     network = m["network"] ?: "tcp",
                     wsPath = m["ws-path"] ?: "",
@@ -562,6 +570,7 @@ object EmbyProxy {
         "http" -> dialHttpProxy(node, host, port)
         "ss" -> dialShadowsocks(node, host, port)
         "trojan" -> dialTrojan(node, host, port)
+        "anytls" -> dialAnyTls(node, host, port)
         "vless" -> dialVless(node, host, port)
         else -> throw IOException("不支持的节点类型 ${node.type}")
     }
@@ -665,6 +674,91 @@ object EmbyProxy {
         out.write(byteArrayOf(1, atyp.toByte()) + addr + byteArrayOf((port shr 8).toByte(), port.toByte()))
         out.write("\r\n".toByteArray()); out.flush()
         return s
+    }
+
+    private fun anyTlsFrame(cmd: Int, sid: Int, data: ByteArray): ByteArray =
+        byteArrayOf(cmd.toByte(), (sid shr 24).toByte(), (sid shr 16).toByte(),
+            (sid shr 8).toByte(), sid.toByte(), (data.size shr 8).toByte(), data.size.toByte()) + data
+
+    private fun dialAnyTls(node: Node, host: String, port: Int): Socket {
+        val s = connectTlsNode(node)
+        val auth = MessageDigest.getInstance("SHA-256").digest(node.password.toByteArray())
+        val (atyp, addr) = addrBytes(host)
+        val dest = byteArrayOf(atyp.toByte()) + addr + byteArrayOf((port shr 8).toByte(), port.toByte())
+        val settings = "v=2\nclient=koreplay".toByteArray()
+        val out = s.getOutputStream()
+        // 认证+设置+SYN+目标地址一次写出，避免服务端把首个 TLS 记录当认证包时读不全
+        out.write(auth + byteArrayOf(0, 0) +
+            anyTlsFrame(4, 0, settings) + anyTlsFrame(1, 1, ByteArray(0)) + anyTlsFrame(2, 1, dest))
+        out.flush()
+        return AnyTlsSocket(s)
+    }
+
+    /** AnyTLS 单流套接字：写走 PSH 帧，读拆帧（丢弃 waste/settings，FIN 为 EOF，心跳自动回应）。 */
+    private class AnyTlsSocket(private val inner: Socket) : Socket() {
+        private val rawIn = DataInputStream(BufferedInputStream(inner.getInputStream()))
+        private val rawOut = inner.getOutputStream()
+        private var buf = ByteArray(0); private var pos = 0
+        @Volatile private var closedFlag = false
+        private val input = object : InputStream() {
+            override fun read(): Int {
+                val b = ByteArray(1); val n = read(b, 0, 1); return if (n < 0) -1 else b[0].toInt() and 0xFF
+            }
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (pos >= buf.size && !nextFrame()) return -1
+                val n = minOf(len, buf.size - pos)
+                System.arraycopy(buf, pos, b, off, n); pos += n; return n
+            }
+            private fun nextFrame(): Boolean {
+                while (true) {
+                    val head = ByteArray(7)
+                    try { rawIn.readFully(head) } catch (e: Exception) { return false }
+                    val cmd = head[0].toInt() and 0xFF
+                    val length = ((head[5].toInt() and 0xFF) shl 8) or (head[6].toInt() and 0xFF)
+                    val data = ByteArray(length)
+                    try { rawIn.readFully(data) } catch (e: Exception) { return false }
+                    when (cmd) {
+                        2 -> if (data.isNotEmpty()) { buf = data; pos = 0; return true }
+                        3, 5 -> return false
+                        8 -> runCatching {
+                            synchronized(rawOut) {
+                                rawOut.write(byteArrayOf(9, 0, 0, 0, 0, 0, 0)); rawOut.flush()
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+        }
+        private val output = object : OutputStream() {
+            override fun write(b: Int) = write(byteArrayOf(b.toByte()))
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                var p = off; var remain = len
+                synchronized(rawOut) {
+                    while (remain > 0) {
+                        val chunk = minOf(remain, 16384)
+                        rawOut.write(byteArrayOf(2, 0, 0, 0, 1, (chunk shr 8).toByte(), chunk.toByte()))
+                        rawOut.write(b, p, chunk)
+                        p += chunk; remain -= chunk
+                    }
+                    rawOut.flush()
+                }
+            }
+        }
+        override fun getInputStream(): InputStream = input
+        override fun getOutputStream(): OutputStream = output
+        override fun close() {
+            if (closedFlag) return; closedFlag = true
+            runCatching {
+                synchronized(rawOut) {
+                    rawOut.write(byteArrayOf(3, 0, 0, 0, 1, 0, 0)); rawOut.flush()
+                }
+            }
+            runCatching { inner.close() }
+        }
+        override fun isClosed(): Boolean = closedFlag || inner.isClosed
+        override fun setSoTimeout(timeout: Int) { inner.soTimeout = timeout }
+        override fun getSoTimeout(): Int = inner.soTimeout
     }
 
     private fun sha224Hex(text: String): String {

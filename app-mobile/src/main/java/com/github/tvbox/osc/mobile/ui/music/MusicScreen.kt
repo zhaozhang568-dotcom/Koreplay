@@ -201,8 +201,8 @@ internal object MusicState {
         favorites = Store.favorites(context)
     }
 
-    private fun runtimeFor(context: Context): LxRuntime {
-        val id = currentSourceId ?: throw IllegalStateException("还没导入音源，先到「设置」页导入音源")
+    private fun runtimeFor(context: Context, sourceId: String? = null): LxRuntime {
+        val id = sourceId ?: currentSourceId ?: throw IllegalStateException("还没导入音源，先到「设置」页导入音源")
         if (runtime != null && runtimeSourceId == id) return runtime!!
         runtime?.close()
         val script = Store.script(context, id) ?: throw IllegalStateException("音源文件丢了，重新导入")
@@ -327,24 +327,40 @@ internal object MusicState {
         lyric = ""
         scope.launch {
             try {
-                val rt = runtimeFor(context)
-                val platforms = rt.awaitInited()
-                if (platforms.isNotEmpty() && song.source !in platforms) {
-                    status = "当前音源不支持${Search.platforms.firstOrNull { it.first == song.source }?.second ?: song.source}，试着解析…"
-                }
-                // 选中音质失败时逐级降
+                // 自动切换音源：当前音源优先，解析失败按列表顺序换下一个，
+                // 哪个成功就切到哪个；全部失败才抛错跳下一首。
                 val ladder = (if (losslessFirst) listOf("flac", quality, "320k", "128k") else listOf(quality, "320k", "128k")).distinct()
+                val ordered = sources.sortedByDescending { it.id == currentSourceId }
+                if (ordered.isEmpty()) throw IllegalStateException("还没导入音源，先到「设置」页导入音源")
                 var lastError: Exception? = null
                 var url: String? = null
-                for (q in ladder) {
+                for ((index, source) in ordered.withIndex()) {
+                    if (token != playToken) return@launch
                     try {
-                        url = rt.musicUrl(song, q)
-                        break
+                        if (index > 0) status = "换音源「${source.name}」解析：${song.name}"
+                        val rt = runtimeFor(context, source.id)
+                        val platforms = rt.awaitInited()
+                        if (platforms.isNotEmpty() && song.source !in platforms && ordered.size > 1) {
+                            lastError = IllegalStateException("音源「${source.name}」不支持该平台")
+                            continue
+                        }
+                        for (q in ladder) {
+                            try {
+                                url = rt.musicUrl(song, q)
+                                break
+                            } catch (e: Exception) {
+                                lastError = e
+                            }
+                        }
+                        if (!url.isNullOrBlank()) {
+                            if (source.id != currentSourceId) selectSource(context, source.id)
+                            break
+                        }
                     } catch (e: Exception) {
                         lastError = e
                     }
                 }
-                if (url.isNullOrBlank()) throw lastError ?: IllegalStateException("音源没返回链接")
+                if (url.isNullOrBlank()) throw lastError ?: IllegalStateException("全部音源都没返回链接")
                 if (token != playToken) return@launch // 已切到别的歌，丢弃过期解析结果
                 status = null
                 consecutiveFailures = 0

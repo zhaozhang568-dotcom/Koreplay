@@ -468,6 +468,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                     VideoView.STATE_PREPARED -> {
                         triedEngines.clear()
                         scheduleBlackScreenCheck()
+                        confirmAudioOnlyIfPureAudio()
                         preloadPreparedOnce = true
                         onEpisodePlaybackReady?.invoke()
                         applyPlaybackSpeed()
@@ -585,7 +586,9 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         currentLyric = ""
         nextLyric = lyricLines.firstOrNull()?.text.orEmpty()
         audioModeOverridden = false
-        audioOnly = request.audioOnly || isAudioUrl(request.url)
+        // 听视频默认关闭：切集/切视频不自动打开。源标记/地址后缀（如伪装成 .mp3 的视频）
+        // 只作纯音频提示，起播确认无视频轨/无画面尺寸后才自动进入，见 confirmAudioOnlyIfPureAudio。
+        audioOnly = false
         applyAudioOnlyView()
         message = ""
         if (parseFrom.isNotBlank()) toast("解析来自：$parseFrom")
@@ -1582,6 +1585,12 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         lyricLines = parseLrc(adopted.lrc)
         currentLyric = ""
         nextLyric = lyricLines.firstOrNull()?.text.orEmpty()
+        // 无缝切集同样默认关闭听视频，不把上一集状态带过来
+        audioModeOverridden = false
+        audioOnly = false
+        applyAudioOnlyView()
+        scheduleBlackScreenCheck()
+        confirmAudioOnlyIfPureAudio()
         lastPreloadHitSummary = adopted.preloadHitSummary
         liveRecoveryAttempted = false
         preloadRecoveryAttempted = false
@@ -1698,8 +1707,12 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
             externalSubtitleUrl = request?.subtitle.orEmpty()
             if (!audioModeOverridden && media3Available && player is ExoPlayer) {
                 val info = player.trackInfo
-                audioOnly = request?.audioOnly == true || isAudioUrl(request?.url.orEmpty()) ||
-                    (info.audio.isNotEmpty() && info.video.isEmpty())
+                // 只认轨道事实：有视频轨必关听视频（.mp3 伪装视频不再误开），
+                // 只有音轨才开；轨道还没出来时保持默认关闭，等确认定时器兜底。
+                when {
+                    info.video.isNotEmpty() -> audioOnly = false
+                    info.audio.isNotEmpty() -> audioOnly = true
+                }
                 applyAudioOnlyView()
             }
         }
@@ -1796,11 +1809,18 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     }
 
     private fun syncVideoSize() {
+        val size = videoView.videoSize
+        // 自动进入的听视频一旦出现真实画面尺寸，立即退出（伪装后缀的视频自愈）；
+        // 用户手动打开的听视频不干预。
+        if (audioOnly && !audioModeOverridden && size != null && size.size >= 2 && size[0] > 0 && size[1] > 0) {
+            audioOnly = false
+            applyAudioOnlyView()
+            return
+        }
         if (audioOnly) {
             exoSubtitleView.setVideoGeometry(0, 0, scale)
             return
         }
-        val size = videoView.videoSize
         if (size != null && size.size >= 2 && size[1] > 0) {
             val aspect = size[0].toFloat() / size[1]
             if (aspect > 0f) {
@@ -1894,7 +1914,26 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     fun toggleAudioOnly() {
         audioModeOverridden = true
         audioOnly = !audioOnly
+        // 手动打开听视频后取消在途黑屏检测，避免误判黑屏去换软解/内核/源
+        if (audioOnly) blackCheckToken++
         applyAudioOnlyView()
+    }
+
+    /** 源提示为音频时，起播后确认确实没有画面（无视频尺寸）才自动进入听视频。 */
+    private fun confirmAudioOnlyIfPureAudio() {
+        val req = request ?: return
+        if (req.isLive || audioModeOverridden) return
+        if (!req.audioOnly && !isAudioUrl(req.url) && lyricLines.isEmpty()) return
+        main.postDelayed({
+            if (request !== req || audioModeOverridden || audioOnly) return@postDelayed
+            val size = videoView.videoSize
+            val hasPicture = size != null && size.size >= 2 && size[0] > 0 && size[1] > 0
+            if (!hasPicture && videoView.duration > 0) {
+                audioOnly = true
+                blackCheckToken++
+                applyAudioOnlyView()
+            }
+        }, 3000L)
     }
 
     /** 纯音频时连画面层一起收起：SurfaceView 不受 alpha 影响 */
@@ -2049,7 +2088,18 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     private fun sampleBlackFrame(callback: (Boolean) -> Unit) {
         if (!videoView.isPlaying || audioOnly) { callback(false); return }
         val size = videoView.videoSize
-        if (size == null || size.size < 2 || size[0] <= 0 || size[1] <= 0) { callback(true); return }
+        if (size == null || size.size < 2 || size[0] <= 0 || size[1] <= 0) {
+            // 源提示为音频且无画面尺寸：是纯音频（听书/音乐），不是黑屏故障，
+            // 自动进入听视频并排除黑屏检测；伪装后缀的视频有画面尺寸，不受影响。
+            val req = request
+            if (!audioModeOverridden && req != null && (req.audioOnly || isAudioUrl(req.url) || lyricLines.isNotEmpty())) {
+                audioOnly = true
+                applyAudioOnlyView()
+                callback(false)
+                return
+            }
+            callback(true); return
+        }
         val surface = videoView.surfaceView
         if (surface == null) {
             val bitmap = runCatching { videoView.doScreenShot() }.getOrNull()

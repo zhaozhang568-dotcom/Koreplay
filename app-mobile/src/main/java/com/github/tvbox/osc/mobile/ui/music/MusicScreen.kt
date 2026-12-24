@@ -693,12 +693,12 @@ private fun SearchBar(context: Context) {
 private fun PlatformRow(context: Context) {
     val colors = mapOf("kw" to Color(0xFFFFC400), "tx" to Color(0xFF31C27C), "wy" to Color(0xFFE60026),
         "kg" to Color(0xFF2CA2F9), "qs" to Color(0xFF00C2A8), "mg" to Color(0xFFE40077))
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Color(0xFFE3E0EE))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(CardBg)
         .horizontalScroll(rememberScrollState()).padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for ((code, label) in Search.platforms) {
             val on = MusicState.platform == code
-            Row(Modifier.clip(RoundedCornerShape(50)).background(if (on) Color.White else Color.Transparent)
+            Row(Modifier.clip(RoundedCornerShape(50)).background(if (on) Accent else Color.Transparent)
                 .clickable {
                     MusicState.platform = code; MusicState.viewMode = "home"; MusicState.loadChart()
                 }.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -708,7 +708,7 @@ private fun PlatformRow(context: Context) {
                     Text(label.take(1), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.width(6.dp))
-                Text(label, color = TextMain, fontSize = 14.sp,
+                Text(label, color = if (on) Color.White else TextGray, fontSize = 14.sp,
                     fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false)
             }
         }
@@ -740,13 +740,13 @@ private fun Segmented(options: List<Pair<String, String>>, selected: String, onS
                 Modifier.weight(1f)
                     .then(if (on) Modifier.shadow(2.dp, RoundedCornerShape(8.dp)) else Modifier)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (on) Color.White else Color.Transparent)
+                    .background(if (on) Accent else Color.Transparent)
                     .clickable { onSelect(code) }
                     .padding(vertical = 7.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    label, color = if (on) TextMain else TextGray,
+                    label, color = if (on) Color.White else TextGray,
                     fontSize = 14.sp,
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1, softWrap = false,
@@ -824,7 +824,7 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
                             Text(label, color = if (on) Color.White else TextMain, fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clip(RoundedCornerShape(50))
-                                    .background(if (on) Accent else Color.White)
+                                    .background(if (on) Accent else CardBg)
                                     .clickable { MusicState.chartKind = kind; MusicState.loadChart() }
                                     .padding(horizontal = 16.dp, vertical = 8.dp))
                         }

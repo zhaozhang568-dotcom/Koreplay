@@ -527,7 +527,20 @@ private fun ProxyDialog(onDismiss: () -> Unit) {
                         onClick = {
                             val clip = clipboard.getText()?.text.orEmpty()
                             if (clip.isBlank()) message = "剪贴板是空的"
-                            else { subUrl = clip; message = "已读取剪贴板，点拉取订阅解析" }
+                            else {
+                                subUrl = clip; busy = true; message = ""
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { EmbyProxy.fetchSubscription(clip) } }
+                                        .onSuccess {
+                                            nodes = it; selected = EmbyProxy.selectedId()
+                                            message = "解析到 ${it.size} 个节点，自动测速中…"
+                                            message = "解析到 ${it.size} 个节点，" +
+                                                runCatching { testAndPick(it) }.getOrDefault("自动测速失败")
+                                        }
+                                        .onFailure { message = it.message ?: "剪贴板解析失败" }
+                                    busy = false
+                                }
+                            }
                         },
                     ) { Text("读剪贴板") }
                     Spacer(Modifier.width(8.dp))

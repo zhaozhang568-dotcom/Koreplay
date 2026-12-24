@@ -462,14 +462,15 @@ internal object MusicState {
     }
 }
 
-// 界面按视频复刻：米白底、大标题、红色强调、彩色频道卡、粉色悬浮播放栏；播放页歌曲/歌词双页。
+// 界面参考深灰风：深灰渐变底、白字，榜单/频道卡用封面图加暗色遮罩，不用纯色底。
 private val Accent = Color(0xFFE94A56)
-private val PageBg = Color(0xFF5A5A5E)
-private val CardBg = Color.White
+private val PageBgTop = Color(0xFF6E6E73)
+private val PageBgBottom = Color(0xFF3C3C40)
+private val CardBg = Color(0xFF55555B)
 private val FieldBg = Color(0xFF6E6E72)
 private val TextMain = Color(0xFFFFFFFF)
 private val TextGray = Color(0xFFC9C9CC)
-private val DividerColor = Color(0xFFE5E5EA)
+private val DividerColor = Color(0xFF77777D)
 
 @Composable
 internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
@@ -478,7 +479,7 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
     var tab by remember { mutableStateOf(0) } // 0主页 1设置 2收藏 3本地 4搜索
     val titles = listOf("主页", "设置", "收藏", "本地", "搜索")
     val platShort = mapOf("kw" to "酷我", "tx" to "QQ", "wy" to "网易", "kg" to "酷狗", "qs" to "汽水", "mg" to "咪咕")
-    Box(Modifier.fillMaxSize().background(PageBg)) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PageBgTop, PageBgBottom)))) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = bottomPadding + 152.dp),
@@ -500,7 +501,7 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
                 }
                 Spacer(Modifier.width(10.dp))
                 Row(Modifier.shadow(6.dp, RoundedCornerShape(50)).clip(RoundedCornerShape(50))
-                    .background(Color.White)
+                    .background(Color.White.copy(alpha = 0.16f))
                     .clickable {
                         val idx = Search.platforms.indexOfFirst { it.first == MusicState.platform }
                         MusicState.platform = Search.platforms[(idx + 1) % Search.platforms.size].first
@@ -534,7 +535,7 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
             PlayerBar(context)
             // 视频式底部导航：悬浮胶囊五入口，选中红色
             Row(Modifier.fillMaxWidth().shadow(12.dp, RoundedCornerShape(50)).clip(RoundedCornerShape(50))
-                .background(Brush.horizontalGradient(listOf(Color(0xFFFFF1F1), Color.White, Color(0xFFEFFBF3))))
+                .background(Brush.horizontalGradient(listOf(Color(0xFF5A5A60), Color(0xFF48484E))))
                 .padding(horizontal = 8.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly) {
                 NavItem("返回主页", Icons.Rounded.Home, false) { onBackHome() }
@@ -554,8 +555,8 @@ private fun NavItem(label: String, icon: androidx.compose.ui.graphics.vector.Ima
     Column(Modifier.clip(RoundedCornerShape(50)).clickable { click() }
         .padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, label, tint = if (on) Accent else Color(0xFF6E6A66), modifier = Modifier.size(26.dp))
-        Text(label, color = if (on) Accent else Color(0xFF6E6A66), fontSize = 12.sp,
+        Icon(icon, label, tint = if (on) Accent else Color(0xFFD8D8DC), modifier = Modifier.size(26.dp))
+        Text(label, color = if (on) Accent else Color(0xFFD8D8DC), fontSize = 12.sp,
             fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
     }
 }
@@ -567,7 +568,7 @@ private fun FavPane(context: Context, modifier: Modifier) {
             Text("还没有喜欢的歌，点歌曲右侧红心收藏", color = TextGray, fontSize = 15.sp)
         }
     } else {
-        LazyColumn(modifier.clip(RoundedCornerShape(20.dp)).background(Color.White)) {
+        LazyColumn(modifier.clip(RoundedCornerShape(20.dp)).background(CardBg)) {
             itemsIndexed(MusicState.favorites) { index, song ->
                 SongRow(song, playing = Player.current == song) { MusicState.playAt(context, MusicState.favorites, index) }
             }
@@ -579,7 +580,7 @@ private fun FavPane(context: Context, modifier: Modifier) {
 private fun LocalPane(context: Context, modifier: Modifier, goTab: (Int) -> Unit) {
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("本地", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White).padding(16.dp),
+        Column(Modifier.clip(RoundedCornerShape(20.dp)).background(CardBg).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("已导入音源 ${MusicState.sources.size} 个", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text(MusicState.sources.firstOrNull { it.id == MusicState.currentSourceId }?.let { "当前 · ${it.name}" } ?: "还没导入音源",
@@ -589,7 +590,7 @@ private fun LocalPane(context: Context, modifier: Modifier, goTab: (Int) -> Unit
         }
         Text("播放队列", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         if (Player.queue.isEmpty()) Text("暂无队列，先去推荐里点一首", color = TextGray, fontSize = 14.sp)
-        else Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White)) {
+        else Column(Modifier.clip(RoundedCornerShape(20.dp)).background(CardBg)) {
             Player.queue.forEachIndexed { index, song ->
                 SongRow(song, playing = Player.current == song) { MusicState.playAt(context, Player.queue, index) }
             }
@@ -608,7 +609,7 @@ private fun SearchOnlyPane(context: Context, modifier: Modifier) {
                 Text(if (MusicState.searching) "搜索中…" else "搜索歌曲、歌手、专辑或歌单…", color = TextGray, fontSize = 15.sp)
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)).background(Color.White)) {
+            LazyColumn(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)).background(CardBg)) {
                 itemsIndexed(MusicState.songs) { index, song ->
                     SongRow(song, playing = Player.current == song) { MusicState.playAt(context, MusicState.songs, index) }
                 }
@@ -619,7 +620,7 @@ private fun SearchOnlyPane(context: Context, modifier: Modifier) {
 
 @Composable
 private fun SearchBar(context: Context) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Color.White)
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(CardBg)
         .padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Search, null, tint = TextGray, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(8.dp))
@@ -743,21 +744,24 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
         item {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("频道", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                val covers = (MusicState.chartSongs.map { it.img } +
+                    MusicState.recPlaylists.map { it.img }).filter { it.isNotBlank() }
+                fun coverAt(i: Int) = covers.getOrNull(i) ?: ""
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    ChannelCard("热歌", Color(0xFFF2547D), Modifier.weight(1f)) {
+                    ChannelCard("热歌榜", coverAt(0), Modifier.weight(1f)) {
                         MusicState.chartKind = "hot"; MusicState.viewMode = "chart"; MusicState.loadChart()
                     }
-                    ChannelCard("新歌", Color(0xFF7B5CFF), Modifier.weight(1f)) {
+                    ChannelCard("新歌榜", coverAt(1), Modifier.weight(1f)) {
                         MusicState.chartKind = "new"; MusicState.viewMode = "chart"; MusicState.loadChart()
                     }
-                    ChannelCard("飙升", Color(0xFFF27D9D), Modifier.weight(1f)) {
+                    ChannelCard("飙升榜", coverAt(2), Modifier.weight(1f)) {
                         MusicState.chartKind = "rise"; MusicState.viewMode = "chart"; MusicState.loadChart()
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    ChannelCard("歌单", Color(0xFF3D8BFD), Modifier.weight(1f)) { MusicState.viewMode = "playlists" }
-                    ChannelCard("歌手", Color(0xFF22304A), Modifier.weight(1f)) { MusicState.viewMode = "singers" }
-                    ChannelCard("喜欢", Color(0xFFF2542D), Modifier.weight(1f)) { goTab(2) }
+                    ChannelCard("歌单", coverAt(3), Modifier.weight(1f)) { MusicState.viewMode = "playlists" }
+                    ChannelCard("歌手", coverAt(4), Modifier.weight(1f)) { MusicState.viewMode = "singers" }
+                    ChannelCard("喜欢", coverAt(5), Modifier.weight(1f)) { goTab(2) }
                 }
             }
         }
@@ -793,7 +797,7 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
                             Text("新歌榜", color = TextMain, fontSize = 26.sp,
                                 fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             Text("播放全部", color = Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White)
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(CardBg)
                                     .clickable { if (MusicState.chartSongs.isNotEmpty()) MusicState.playAt(context, MusicState.chartSongs, 0) }
                                     .padding(horizontal = 14.dp, vertical = 6.dp))
                         }
@@ -812,14 +816,15 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
 }
 
 @Composable
-private fun ChannelCard(label: String, color: Color, modifier: Modifier, click: () -> Unit) {
+private fun ChannelCard(label: String, img: String, modifier: Modifier, click: () -> Unit) {
+    // 参考精品榜单卡：封面图打底、暗色遮罩、榜单名居中压图，下方再标名字，不用纯色底
     Column(modifier.clickable { click() }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(22.dp)).background(color)
-            .padding(14.dp), verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
-            Text("CHANNEL", color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, letterSpacing = 1.sp)
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF5A5A60), Color(0xFF3C3C40)))),
+            contentAlignment = Alignment.Center) {
+            if (img.isNotBlank()) BigCover(img, Modifier.fillMaxSize(), 0.dp)
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.38f)))
+            Text(label, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(8.dp))
         Text(label, color = TextMain, fontSize = 15.sp)
@@ -834,7 +839,7 @@ private fun SongListCard(context: Context, list: List<Song>) {
         }
         return
     }
-    Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White)) {
+    Column(Modifier.clip(RoundedCornerShape(20.dp)).background(CardBg)) {
         list.forEachIndexed { index, song ->
             SongRow(song, playing = Player.current == song, rank = index + 1) {
                 MusicState.playAt(context, list, index)
@@ -850,10 +855,10 @@ private fun ChartCard(context: Context, platName: String) {
             Text("$platName · 官方风向榜", color = TextMain, fontSize = 20.sp,
                 fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text("全部", color = TextMain, fontSize = 13.sp,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFDCE6FB))
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f))
                     .clickable { MusicState.viewMode = "chart" }.padding(horizontal = 14.dp, vertical = 6.dp))
         }
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White)
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardBg)
             .clickable { MusicState.viewMode = "chart" }.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Cover(MusicState.chartSongs.firstOrNull()?.img ?: "", 92.dp)
@@ -905,7 +910,7 @@ private fun PlaylistGrid(context: Context, title: String, playlists: List<Playli
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text("更多", color = TextMain, fontSize = 13.sp,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFDCE6FB)).padding(horizontal = 14.dp, vertical = 6.dp))
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 14.dp, vertical = 6.dp))
         }
         playlists.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -918,7 +923,7 @@ private fun PlaylistGrid(context: Context, title: String, playlists: List<Playli
 
 @Composable
 private fun PlaylistCard(context: Context, playlist: Playlist, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(18.dp)).background(Color.White)
+    Column(modifier.clip(RoundedCornerShape(18.dp)).background(CardBg)
         .clickable { MusicState.openPlaylist(context, playlist) }) {
         Box {
             BigCover(playlist.img, Modifier.fillMaxWidth().aspectRatio(1f), 0.dp)
@@ -941,7 +946,7 @@ private fun PlaylistSection(context: Context, title: String, playlists: List<Pla
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text("更多", color = TextMain, fontSize = 13.sp,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFDCE6FB)).padding(horizontal = 14.dp, vertical = 6.dp))
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 14.dp, vertical = 6.dp))
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(playlists) { _, playlist -> PlaylistCard(context, playlist, Modifier.width(168.dp)) }
@@ -1019,7 +1024,7 @@ private fun Cover(url: String, size: Dp) {
     }
     Box(
         Modifier.size(size).clip(RoundedCornerShape(14.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFFFF6482), Accent))),
+            .background(Brush.linearGradient(listOf(Color(0xFF5A5A60), Color(0xFF3C3C40)))),
         contentAlignment = Alignment.Center,
     ) {
         val b = bmp
@@ -1189,7 +1194,7 @@ private fun PlayerBar(context: Context) {
     // 视频式粉色悬浮播放栏：圆封面 + 歌名/歌手 + 播放/下一首
     Row(
         Modifier.fillMaxWidth().shadow(14.dp, RoundedCornerShape(50)).clip(RoundedCornerShape(50))
-            .background(Brush.horizontalGradient(listOf(Color.White, Color(0xFFFFE9EC))))
+            .background(Brush.horizontalGradient(listOf(Color(0xFF5A5A60), Color(0xFF48484E))))
             .clickable { MusicState.showPlayer = true }
             .padding(start = 10.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1500,7 +1505,7 @@ private fun ImmersivePlayer(context: Context) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
                 .clickable { showQueue = false }) {
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.62f)
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(Color.White)
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(CardBg)
                     .clickable(enabled = false) {}
                     .padding(horizontal = 20.dp, vertical = 16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1516,7 +1521,7 @@ private fun ImmersivePlayer(context: Context) {
                         itemsIndexed(Player.queue) { index, song ->
                             val on = Player.current == song
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                .background(if (on) Color(0xFFFFE9EC) else Color.Transparent)
+                                .background(if (on) Accent.copy(alpha = 0.25f) else Color.Transparent)
                                 .clickable { MusicState.playAt(context, Player.queue, index) }
                                 .padding(horizontal = 10.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
@@ -1571,7 +1576,7 @@ private fun BigCover(url: String, modifier: Modifier, corner: Dp) {
         }
     }
     Box(modifier.clip(RoundedCornerShape(corner))
-        .background(Brush.linearGradient(listOf(Color(0xFFFF8FA3), Accent))),
+        .background(Brush.linearGradient(listOf(Color(0xFF5A5A60), Color(0xFF3C3C40)))),
         contentAlignment = Alignment.Center) {
         val b = bmp
         if (b != null) {

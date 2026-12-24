@@ -491,13 +491,13 @@ private fun ProxyDialog(onDismiss: () -> Unit) {
         text = {
             Column {
                 Text(
-                    "填订阅链接解析节点，选中的节点只走 Emby 的登录/片库/海报/播放，" +
-                        "站源直播不受影响。支持 SS/Trojan/VLESS（含 ECH）/SOCKS5/HTTP。拉取后自动测速并选中最快节点。",
+                    "填订阅链接，或直接粘贴节点内容（anytls:// 等分享链接多行），选中的节点只走 Emby 的登录/片库/海报/播放，" +
+                        "站源直播不受影响。支持 SS/Trojan/AnyTLS/VLESS（含 ECH）/SOCKS5/HTTP。拉取后自动测速并选中最快节点。",
                     fontSize = 12.sp, color = Color(0xFFB8B8C2),
                 )
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
-                    subUrl, { subUrl = it }, label = { Text("订阅链接") }, singleLine = true,
+                    subUrl, { subUrl = it }, label = { Text("订阅链接或节点内容") }, singleLine = false, maxLines = 4,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))

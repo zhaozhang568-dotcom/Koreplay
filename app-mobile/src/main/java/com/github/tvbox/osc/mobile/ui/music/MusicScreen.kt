@@ -428,7 +428,7 @@ internal object MusicState {
     }
 
     fun selectSource(context: Context, id: String) {
-        if (currentSourceId != id) {
+        if (runtimeSourceId != null && runtimeSourceId != id) {
             runtime?.close()
             runtime = null
             runtimeSourceId = null

@@ -352,39 +352,10 @@ def changelogFile = file('src/main/java/com/github/tvbox/osc/mobile/ui/settings/
 // 旧记录永不删除、永不覆盖。本任务即使手动运行也只把缺失的 git 提交追加进去，
 // 不会重写或清空已有条目；且已从 preBuild 摘除，云端浅克隆编译不会动日志。
 def syncChangelog = tasks.register('syncChangelog') {
-    def out = changelogFile
-    def repo = rootProject.projectDir
-    outputs.upToDateWhen { false }
+    // 更新日志只保留影视车二开记录、手工追加式维护；此任务不再从 git log 自动追加，
+    // 防止上游历史条目被重新加回 ChangelogData.kt。
     doLast {
-        def existing = out.exists() ? out.getText('UTF-8') : ''
-        def known = [] as Set
-        (existing =~ /Entry\("([^"]+)"/).each { m -> known << m[1] }
-        def process = new ProcessBuilder('git', 'log', '--date=format:%Y-%m-%d', '--pretty=format:%h|%ad|%s')
-            .directory(repo).redirectErrorStream(true).start()
-        def text = process.inputStream.getText('UTF-8')
-        process.waitFor()
-        def added = []
-        text.readLines().findAll { it.trim() }.each { line ->
-            def parts = line.split('\\|', 3)
-            if (parts.length == 3 && !known.contains(parts[0]) && !parts[2].startsWith('chore:')) {
-                def message = parts[2].replace('\\', '\\\\').replace('"', '\\"')
-                added << '        Entry("' + parts[0] + '", "' + parts[1] + '", "' + message + '"),'
-                known << parts[0]
-            }
-        }
-        if (added.isEmpty()) {
-            logger.lifecycle('更新日志：无缺失条目，未做任何修改（追加式，不覆盖）')
-            return
-        }
-        def marker = 'val entries: List<Entry> = listOf(\n'
-        def idx = existing.indexOf(marker)
-        if (idx < 0) {
-            throw new GradleException('ChangelogData.kt 结构异常，拒绝自动修改以免覆盖日志')
-        }
-        def insertAt = idx + marker.length()
-        def merged = existing.substring(0, insertAt) + added.join('\n') + '\n' + existing.substring(insertAt)
-        out.withWriter('UTF-8') { it.write(merged) }
-        logger.lifecycle("更新日志：追加 ${added.size()} 条缺失提交，旧条目全部保留")
+        logger.lifecycle('更新日志：只保留影视车二开记录，手工追加维护，未做任何自动修改')
     }
 }
 def verifyArm64Node = tasks.register('verifyArm64Node') {

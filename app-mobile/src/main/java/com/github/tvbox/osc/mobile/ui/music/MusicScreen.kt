@@ -116,6 +116,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -321,6 +322,77 @@ internal object MusicState {
         playRelative(context, 1)
     }
 
+    // 秒播缓存：预解析下一首，点开/切歌直接用，不等解析
+    private val urlCache = mutableMapOf<String, String>()
+    private fun cacheKey(song: Song) = "${song.source}|${song.songmid}|${song.hash}"
+
+    /**
+     * 秒播解析：各音质档并行请求，不串行降级等。
+     * 最高档先回来直接用；低档先回来只给高档留 2.5 秒宽限，
+     * 宽限内高档回来用高档，否则立刻播已拿到的最高档。
+     * 当前音源全失败才换下一个音源（同样并行）。
+     */
+    private suspend fun resolveFast(context: Context, song: Song, token: Int): String {
+        urlCache[cacheKey(song)]?.let { return it }
+        val ladder = listOf("flac24bit", "flac", "320k", "128k")
+        val ordered = sources.sortedByDescending { it.id == currentSourceId }
+        if (ordered.isEmpty()) throw IllegalStateException("还没导入音源，先到「设置」页导入音源")
+        var lastError: Exception? = null
+        for ((index, source) in ordered.withIndex()) {
+            if (token != 0 && token != playToken) throw IllegalStateException("已切歌")
+            try {
+                val rt = runtimeFor(context, source.id)
+                rt.awaitInited()
+                val declared = rt.platformQualitys[song.source]
+                val qualities = if (declared.isNullOrEmpty()) listOf("flac", "320k", "128k")
+                    else ladder.filter { it in declared }.ifEmpty { listOf("320k", "128k") }
+                val timeoutMs = if (index == 0) 20000L else 12000L
+                val jobs = qualities.map { q ->
+                    q to scope.async {
+                        runCatching { rt.musicUrl(song, q, timeoutMs) }
+                    }
+                }
+                var best: Pair<Int, String>? = null
+                var graceDeadline = Long.MAX_VALUE
+                val hardDeadline = System.currentTimeMillis() + timeoutMs
+                while (System.currentTimeMillis() < hardDeadline) {
+                    for ((i, pair) in jobs.withIndex()) {
+                        val (q, job) = pair
+                        if (job.isCompleted) {
+                            job.await().onSuccess { u ->
+                                if (u.isNotBlank() && (best == null || i < best!!.first)) {
+                                    if (best == null) graceDeadline = System.currentTimeMillis() + 2500
+                                    best = i to u
+                                }
+                            }.onFailure { lastError = it as? Exception ?: lastError }
+                        }
+                    }
+                    if (best != null && (best!!.first == 0 || System.currentTimeMillis() >= graceDeadline)) break
+                    if (jobs.all { it.second.isCompleted }) break
+                    delay(80)
+                }
+                jobs.forEach { it.second.cancel() }
+                val url = best?.second
+                if (!url.isNullOrBlank()) {
+                    if (source.id != currentSourceId) selectSource(context, source.id)
+                    urlCache[cacheKey(song)] = url
+                    return url
+                }
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IllegalStateException("全部音源都没返回链接")
+    }
+
+    private fun prefetchNext(context: Context) {
+        val queue = Player.queue
+        if (queue.isEmpty()) return
+        val next = queue[Math.floorMod(Player.queueIndex + 1, queue.size)]
+        if (urlCache.containsKey(cacheKey(next))) return
+        scope.launch { runCatching { resolveFast(context, next, 0) } }
+    }
+
     private fun playSong(context: Context, song: Song) {
         val token = ++playToken
         resolving = true
@@ -328,58 +400,18 @@ internal object MusicState {
         lyric = ""
         scope.launch {
             try {
-                // 自动切换音源：当前音源优先，解析失败按列表顺序换下一个，
-                // 哪个成功就切到哪个；全部失败才抛错跳下一首。
-                // 自动音质、最高优先：按音源声明的该平台最高档往下试
-                // （flac24bit > flac > 320k > 128k），声明里没有的档不试，
-                // 免得酷我这类最高 flac 的平台试 flac24bit 反被脚本降成 mp3。
-                val ladder = listOf("flac24bit", "flac", "320k", "128k")
-                val ordered = sources.sortedByDescending { it.id == currentSourceId }
-                if (ordered.isEmpty()) throw IllegalStateException("还没导入音源，先到「设置」页导入音源")
-                var lastError: Exception? = null
-                var url: String? = null
-                for ((index, source) in ordered.withIndex()) {
-                    if (token != playToken) return@launch
-                    try {
-                        if (index > 0) status = "换音源「${source.name}」解析：${song.name}"
-                        val rt = runtimeFor(context, source.id)
-                        rt.awaitInited()
-                        // 当前音源走正式版之前的老路：全音质梯、每档 30 秒、超时也继续降音质；
-                        // 换到其他音源才缩短（只试 320k/128k、每档 15 秒），免得一首歌等几分钟。
-                        val declared = rt.platformQualitys[song.source]
-                        val autoLadder = if (declared.isNullOrEmpty()) listOf("flac", "320k", "128k")
-                            else ladder.filter { it in declared }.ifEmpty { listOf("320k", "128k") }
-                        val qualities = if (index == 0) autoLadder else autoLadder.takeLast(2)
-                        val timeoutMs = if (index == 0) 30000L else 15000L
-                        for (q in qualities) {
-                            try {
-                                status = "解析中（${source.name} · $q）：${song.name}"
-                                url = rt.musicUrl(song, q, timeoutMs)
-                                break
-                            } catch (e: Exception) {
-                                lastError = e
-                            }
-                        }
-                        if (!url.isNullOrBlank()) {
-                            if (source.id != currentSourceId) selectSource(context, source.id)
-                            break
-                        }
-                    } catch (e: Exception) {
-                        lastError = e
-                    }
-                }
-                if (url.isNullOrBlank()) throw lastError ?: IllegalStateException("全部音源都没返回链接")
-                if (token != playToken) return@launch // 已切到别的歌，丢弃过期解析结果
+                val url = resolveFast(context, song, token)
+                if (token != playToken) return@launch
                 status = null
                 consecutiveFailures = 0
                 Player.play(song, url)
+                prefetchNext(context)
                 launch {
                     lyric = withContext(Dispatchers.IO) { Search.lyric(song) }
                 }
             } catch (e: Exception) {
                 if (token == playToken) {
                     status = "解析失败：${e.message}（自动跳下一首）"
-                    // 此前解析失败就停住（插件版一首就停的主因），现在自动跳下一首
                     if (autoNext) { delay(4000); if (token == playToken) skipAfterFailure(context) }
                 }
             } finally {

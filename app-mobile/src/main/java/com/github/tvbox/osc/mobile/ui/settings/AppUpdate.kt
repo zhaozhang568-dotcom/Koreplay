@@ -51,9 +51,9 @@ object AppUpdate {
             val target = File(dir, "koreplay-update-${release.build}.apk")
             // 直连 GitHub 慢/不通时依次走加速镜像；覆盖安装有签名校验，镜像改包也装不上
             val urls = listOf(
+                "https://gh-proxy.com/" + release.apkUrl,
                 release.apkUrl,
                 "https://ghfast.top/" + release.apkUrl,
-                "https://gh-proxy.com/" + release.apkUrl,
             )
             var lastError: Exception? = null
             var downloaded = false

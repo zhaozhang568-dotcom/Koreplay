@@ -986,7 +986,8 @@ name.startsWith('com.github.tvbox.osc.mobile.MobileApp') ||
                         def pluginDirectory = new File(pluginOutput, scope + '/' + abi)
                         pluginDirectory.mkdirs()
                         def artifact = new File(pluginDirectory, scope + '-' + abi + '.koreplugin')
-                        new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(artifact))).withCloseable { target ->
+                        def artifactBytes = new ByteArrayOutputStream()
+                        new ZipOutputStream(new BufferedOutputStream(artifactBytes)).withCloseable { target ->
                             [[name: 'plugin.json', data: externalManifestBytes],
                              [name: 'plugin.sig', data: externalSignatureBytes],
                              [name: 'payload.kpg', data: encrypted]].each { item ->
@@ -996,6 +997,12 @@ name.startsWith('com.github.tvbox.osc.mobile.MobileApp') ||
                                 target.write(item.data)
                                 target.closeEntry()
                             }
+                        }
+                        artifact.bytes = artifactBytes.toByteArray()
+                        // Self-contained release: embed builtin plugin packages in the APK so the
+                        // shell installs them on first launch instead of needing a plugin market.
+                        if (!extensions.containsKey(scope)) {
+                            extraEntries['assets/koreplay/builtin/' + scope + '-' + abi + '.koreplugin'] = artifactBytes.toByteArray()
                         }
                     }
                 }

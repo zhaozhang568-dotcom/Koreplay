@@ -1005,13 +1005,16 @@ private fun SingerSection(context: Context) {
 
 @Composable
 private fun PlaylistGrid(context: Context, title: String, playlists: List<Playlist>) {
+    var expanded by remember(title) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text("更多", color = TextMain, fontSize = 13.sp,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 14.dp, vertical = 6.dp))
+            Text(if (expanded) "收起" else "更多", color = TextMain, fontSize = 13.sp,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f))
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 14.dp, vertical = 6.dp))
         }
-        playlists.chunked(3).forEach { row ->
+        (if (expanded) playlists else playlists.take(6)).chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { pl -> PlaylistCard(context, pl, Modifier.weight(1f)) }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -1042,14 +1045,26 @@ private fun fmtCount(n: Long): String = if (n >= 10000) "%.1f万".format(n / 100
 
 @Composable
 private fun PlaylistSection(context: Context, title: String, playlists: List<Playlist>) {
+    var expanded by remember(title) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text("更多", color = TextMain, fontSize = 13.sp,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 14.dp, vertical = 6.dp))
+            Text(if (expanded) "收起" else "更多", color = TextMain, fontSize = 13.sp,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f))
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 14.dp, vertical = 6.dp))
         }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            itemsIndexed(playlists) { _, playlist -> PlaylistCard(context, playlist, Modifier.width(168.dp)) }
+        if (expanded) {
+            playlists.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { pl -> PlaylistCard(context, pl, Modifier.weight(1f)) }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        } else {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                itemsIndexed(playlists) { _, playlist -> PlaylistCard(context, playlist, Modifier.width(168.dp)) }
+            }
         }
     }
 }

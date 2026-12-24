@@ -144,8 +144,8 @@ internal class LxRuntime(context: Context, private val script: String) {
                 if (cont.isActive) r.fold({ cont.resume(it) }, { cont.resumeWithException(it) })
             }
             main.postDelayed({
-                pending.remove(id)?.invoke(Result.failure(IllegalStateException("音源解析超时（30 秒）")))
-            }, 30000)
+                pending.remove(id)?.invoke(Result.failure(IllegalStateException("音源解析超时（12 秒）")))
+            }, 12000)
             main.post {
                 val js = "window.__lxCall(${JSONObject.quote(id)},${JSONObject.quote(song.source)}," +
                     "${JSONObject.quote(quality)},${JSONObject.quote(infoJson)})"

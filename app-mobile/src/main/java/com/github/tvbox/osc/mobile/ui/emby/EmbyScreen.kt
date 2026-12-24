@@ -50,6 +50,9 @@ import coil3.compose.SubcomposeAsyncImage
 import com.github.tvbox.osc.mobile.data.emby.EmbyClient
 import com.github.tvbox.osc.mobile.data.emby.EmbyProxy
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import java.util.concurrent.Semaphore
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -408,6 +411,41 @@ private fun ProxyDialog(onDismiss: () -> Unit) {
     var message by remember { mutableStateOf("") }
     var latencies by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
 
+    // 自动测速选最快：并行（最多 8 个）真拨号到 Emby 服务器计时，
+    // 延迟最低且通的自动选中；都不通则保持原选择并提示。
+    suspend fun testAndPick(list: List<EmbyProxy.Node>): String {
+        val targets = list.filter { it.supported }
+        if (targets.isEmpty()) return "没有可测速的节点"
+        val (host, port) = EmbyClient.serverHostPort()
+        val semaphore = Semaphore(8)
+        val result = withContext(Dispatchers.IO) {
+            targets.map { node ->
+                async {
+                    semaphore.acquire()
+                    try { node.id to EmbyProxy.testNode(node, host, port) }
+                    finally { semaphore.release() }
+                }
+            }.awaitAll().toMap()
+        }
+        latencies = result
+        val fastest = targets
+            .filter { (result[it.id] ?: -1L) >= 0L }
+            .minByOrNull { result[it.id]!! }
+        return if (fastest != null) {
+            selected = fastest.id; EmbyProxy.select(fastest.id)
+            "已自动选最快：${fastest.name}（${result[fastest.id]}ms）"
+        } else "节点都不通，保持原选择"
+    }
+
+    // 打开弹窗已有节点时自动测速选最快一次（手动改选在测速完成后仍可覆盖）
+    LaunchedEffect(Unit) {
+        if (nodes.isNotEmpty() && !busy) {
+            busy = true; message = "自动测速中…"
+            message = runCatching { testAndPick(nodes) }.getOrDefault("自动测速失败")
+            busy = false
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         // 显式不透明底色：主题 surface 带透明时弹窗会透出背景图与底层列表重叠看不清
@@ -419,7 +457,7 @@ private fun ProxyDialog(onDismiss: () -> Unit) {
             Column {
                 Text(
                     "填订阅链接解析节点，选中的节点只走 Emby 的登录/片库/海报/播放，" +
-                        "站源直播不受影响。支持 SS/Trojan/VLESS（含 ECH）/SOCKS5/HTTP。",
+                        "站源直播不受影响。支持 SS/Trojan/VLESS（含 ECH）/SOCKS5/HTTP。拉取后自动测速并选中最快节点。",
                     fontSize = 12.sp, color = Color(0xFFB8B8C2),
                 )
                 Spacer(Modifier.height(10.dp))
@@ -437,29 +475,27 @@ private fun ProxyDialog(onDismiss: () -> Unit) {
                                 runCatching { withContext(Dispatchers.IO) { EmbyProxy.fetchSubscription(subUrl) } }
                                     .onSuccess {
                                         nodes = it; selected = EmbyProxy.selectedId()
-                                        message = "解析到 ${it.size} 个节点"
+                                        message = "解析到 ${it.size} 个节点，自动测速中…"
+                                        message = "解析到 ${it.size} 个节点，" +
+                                            runCatching { testAndPick(it) }.getOrDefault("自动测速失败")
                                     }
                                     .onFailure { message = it.message ?: "订阅拉取失败" }
                                 busy = false
                             }
                         },
-                    ) { Text(if (busy) "解析中…" else "拉取订阅") }
+                    ) { Text(if (busy) "处理中…" else "拉取订阅") }
                     Spacer(Modifier.width(8.dp))
                     OutlinedButton(
                         enabled = nodes.isNotEmpty() && !busy,
                         onClick = {
-                            busy = true
+                            busy = true; message = "测速中…"
                             scope.launch {
-                                val (host, port) = EmbyClient.serverHostPort()
-                                val result = withContext(Dispatchers.IO) {
-                                    nodes.filter { it.supported }.associate {
-                                        it.id to EmbyProxy.testNode(it, host, port)
-                                    }
-                                }
-                                latencies = result; busy = false
+                                message = runCatching { testAndPick(nodes) }
+                                    .getOrDefault("测速失败")
+                                busy = false
                             }
                         },
-                    ) { Text("测速") }
+                    ) { Text("测速选最快") }
                 }
                 if (message.isNotBlank()) {
                     Spacer(Modifier.height(8.dp)); Text(message, fontSize = 12.sp)
@@ -471,7 +507,7 @@ private fun ProxyDialog(onDismiss: () -> Unit) {
                             selected = ""; EmbyProxy.select("")
                         }
                     }
-                    items(nodes) { node ->
+                    items(nodes.sortedBy { latencies[it.id]?.takeIf { ms -> ms >= 0 } ?: Long.MAX_VALUE }) { node ->
                         val latency = latencies[node.id]
                         val sub = buildString {
                             append("${node.type} · ${node.server}:${node.port}"); if (node.echEnable) append(" · ECH")

@@ -447,6 +447,7 @@ object EmbyProxy {
     private val echCache = ConcurrentHashMap<String, ByteArray>()
     @Volatile private var echFailAt = 0L
 
+    @Synchronized
     private fun echConfigList(node: Node): ByteArray {
         if (node.echConfig.isNotBlank()) {
             val clean = node.echConfig.replace('-', '+').replace('_', '/')

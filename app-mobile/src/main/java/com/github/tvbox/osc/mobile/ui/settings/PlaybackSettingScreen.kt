@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.AlertDialog
@@ -137,6 +138,7 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
     val audioFocus = remember(resetKey) { Pref(PlaybackPrefs.audioFocus) { PlaybackPrefs.audioFocus = it } }
     val noisyPause = remember(resetKey) { Pref(PlaybackPrefs.noisyPause) { PlaybackPrefs.noisyPause = it } }
     val autoNext = remember(resetKey) { Pref(PlaybackPrefs.autoNext) { PlaybackPrefs.autoNext = it } }
+    val autoSwitchSource = remember(resetKey) { Pref(PlaybackPrefs.autoSwitchSource) { PlaybackPrefs.autoSwitchSource = it } }
     val nextPreload = remember(resetKey) { Pref(PlaybackPrefs.nextEpisodePreload) { PlaybackPrefs.nextEpisodePreload = it } }
     val nextPrecache = remember(resetKey) { Pref(PlaybackPrefs.nextEpisodePrecache) { PlaybackPrefs.nextEpisodePrecache = it } }
     val nextPrecacheWifiOnly = remember(resetKey) {
@@ -346,6 +348,14 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                 subtitle = "本集播完接着播下一集；单集循环不受影响",
                 checked = autoNext.value,
                 onCheckedChange = autoNext::set,
+            )
+            SettingsSwitchRow(
+                title = "播放失败自动换源",
+                icon = Icons.Rounded.SwapHoriz,
+                iconColor = SettingsTint.Orange,
+                subtitle = "播失败时自动去其他站源搜同名、播同一集并恢复进度；关闭后只报错",
+                checked = autoSwitchSource.value,
+                onCheckedChange = autoSwitchSource::set,
             )
             SettingsSwitchRow(
                 title = "下一集预加载",

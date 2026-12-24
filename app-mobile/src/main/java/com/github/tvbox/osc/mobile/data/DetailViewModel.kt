@@ -840,6 +840,7 @@ class DetailViewModel : ViewModel() {
      * 换过去播同一集并恢复进度；新源再失败继续换下一个，最多试 5 个站源。
      */
     fun autoSwitchSourceOnFailure(failed: PlayRequest, position: Long): Boolean {
+        if (!PlaybackPrefs.autoSwitchSource) return false
         if (failed.isLive || failed.audioOnly) return false
         val current = _state.value
         val info = current.info ?: return false

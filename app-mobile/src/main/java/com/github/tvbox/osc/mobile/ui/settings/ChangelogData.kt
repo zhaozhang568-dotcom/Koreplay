@@ -5,6 +5,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("影视车00", "2026-12-24", "播放失败自动换源加开关：设置→播放设置→播放行为，默认开，关闭后只报错不换源"),
         Entry("影视车01", "2026-12-24", "播放失败自动切换站源：其他源搜同名、播同一集并恢复进度，失败继续换下一个"),
         Entry("影视车02", "2026-12-24", "每次打开 App 冷启动立即强制刷新接口一次，不再等 2 秒、切后台回来不重复刷"),
         Entry("影视车03", "2026-12-24", "AI 页修复 SEARCH 协议行泄露到聊天气泡"),

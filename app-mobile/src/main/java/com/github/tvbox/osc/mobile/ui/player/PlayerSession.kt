@@ -184,6 +184,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                 if (refreshLivePlayback()) return@Runnable
             }
             if (recoverMpvLoopback()) return@Runnable
+            if (autoSwitchEngine()) return@Runnable
             val failed = request
             if (failed != null && !failed.isLive &&
                 onPlaybackFailed?.invoke(failed, videoView.currentPosition.coerceAtLeast(0L)) == true
@@ -197,6 +198,8 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     private var liveRecoveryAttempted = false
     /** MPV 本地代理恢复阶段：0 未恢复 1 已重新解析 2 已切 EXO，换集重置 */
     private var mpvRecoveryStage = 0
+    /** 本集已试过的内核，起播成功/换集清零，防轮换死循环 */
+    private val triedEngines = mutableSetOf<Int>()
     private var pendingLiveRefresh: PlayRequest? = null
     private var preloadRecoveryAttempted = false
     private var preloadPreparedOnce = false
@@ -459,6 +462,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                 if (playing) history?.start()
                 when (state) {
                     VideoView.STATE_PREPARED -> {
+                        triedEngines.clear()
                         preloadPreparedOnce = true
                         onEpisodePlaybackReady?.invoke()
                         applyPlaybackSpeed()
@@ -550,7 +554,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         val continuingLiveRecovery = pendingLiveRefresh?.title == request.title
         pendingLiveRefresh = null
         if (!continuingLiveRecovery) liveRecoveryAttempted = false
-        if (previous?.title != request.title) mpvRecoveryStage = 0
+        if (previous?.title != request.title) { mpvRecoveryStage = 0; triedEngines.clear() }
         preloadRecoveryAttempted = false
         preloadPreparedOnce = false
         lastPreloadHitSummary = request.preloadHitSummary
@@ -970,6 +974,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     fun updateEngine(type: Int) {
         if (type == engine) return
         engine = type
+        triedEngines.clear()
         Hawk.put(HawkConfig.PLAY_TYPE, type)
         val current = request ?: return
         val position = videoView.currentPosition.coerceAtLeast(0L)
@@ -1973,12 +1978,38 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     private fun fallbackToExo() {
         val current = request ?: return
         mpvRecoveryStage = 2
+        triedEngines.add(3)
         engine = 2
         toast("MPV 播不了，已自动切 EXO")
         message = ""
         val position = videoView.currentPosition.coerceAtLeast(0L)
         releasePlayer()
         play(current.copy(startPositionMs = position))
+    }
+
+    /**
+     * 播放失败自动换内核：MPV/EXO/IJK 轮换重试同一地址、恢复进度，不改默认内核设置。
+     * 跳过没装插件的内核；三个都试过返回 false，交给自动换源/报错。
+     */
+    private fun autoSwitchEngine(): Boolean {
+        val current = request ?: return false
+        if (current.isLive || !PlaybackPrefs.autoSwitchEngine) return false
+        triedEngines.add(engine)
+        val order = listOf(2, 3, 1)
+        val next = order.firstOrNull { candidate ->
+            candidate !in triedEngines && (candidate == 3 ||
+                com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability(
+                    if (candidate == 1) "ijk" else "media3"))
+        } ?: return false
+        val fromName = when (engine) { 1 -> "IJK"; 3 -> "MPV"; else -> "EXO" }
+        val toName = when (next) { 1 -> "IJK"; 3 -> "MPV"; else -> "EXO" }
+        engine = next
+        toast("$fromName 播不了，已自动切 $toName")
+        message = ""
+        val position = videoView.currentPosition.coerceAtLeast(0L)
+        releasePlayer()
+        play(current.copy(startPositionMs = position))
+        return true
     }
 
     private fun refreshLivePlayback(): Boolean {

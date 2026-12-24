@@ -139,6 +139,7 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
     val noisyPause = remember(resetKey) { Pref(PlaybackPrefs.noisyPause) { PlaybackPrefs.noisyPause = it } }
     val autoNext = remember(resetKey) { Pref(PlaybackPrefs.autoNext) { PlaybackPrefs.autoNext = it } }
     val autoSwitchSource = remember(resetKey) { Pref(PlaybackPrefs.autoSwitchSource) { PlaybackPrefs.autoSwitchSource = it } }
+    val autoSwitchEngine = remember(resetKey) { Pref(PlaybackPrefs.autoSwitchEngine) { PlaybackPrefs.autoSwitchEngine = it } }
     val nextPreload = remember(resetKey) { Pref(PlaybackPrefs.nextEpisodePreload) { PlaybackPrefs.nextEpisodePreload = it } }
     val nextPrecache = remember(resetKey) { Pref(PlaybackPrefs.nextEpisodePrecache) { PlaybackPrefs.nextEpisodePrecache = it } }
     val nextPrecacheWifiOnly = remember(resetKey) {
@@ -356,6 +357,14 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                 subtitle = "播失败时自动去其他站源搜同名、播同一集并恢复进度；关闭后只报错",
                 checked = autoSwitchSource.value,
                 onCheckedChange = autoSwitchSource::set,
+            )
+            SettingsSwitchRow(
+                title = "播放失败自动换播放器",
+                icon = Icons.Rounded.SwapHoriz,
+                iconColor = SettingsTint.Orange,
+                subtitle = "播失败时自动在 MPV / EXO / IJK 内核间轮换重试（不改默认内核），都失败再自动换源；关闭后不换内核",
+                checked = autoSwitchEngine.value,
+                onCheckedChange = autoSwitchEngine::set,
             )
             SettingsSwitchRow(
                 title = "下一集预加载",

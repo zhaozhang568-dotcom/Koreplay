@@ -1127,6 +1127,7 @@ private fun SectionTitle(text: String) {
 private fun SourcesPane(context: Context, modifier: Modifier) {
     var paste by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
+    var section by remember { mutableStateOf("sources") }
     // 文件导入：从手机文件里选 .js 音源，读全文导入，不怕粘贴截断
     val fileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -1160,8 +1161,29 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
             Text("脚本存在应用私有目录，只在本机运行。点音源设为当前，解析失败自动换下一个。",
                 color = TextGray, fontSize = 12.sp)
         }
+        // 分组菜单（按参考图）：点开哪组看哪组，音源再多不往下顶
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(CardBg)) {
+            for ((key, title, sub) in listOf(
+                Triple("play", "播放与歌词", "音质、歌词滚动、后台播放与波形进度"),
+                Triple("sources", "音源管理", "LX 音源启用、排序与导入"),
+            )) {
+                Row(Modifier.fillMaxWidth().clickable { section = if (section == key) "" else key }
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(title, color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text(sub, color = TextGray, fontSize = 12.sp)
+                    }
+                    Text(if (section == key) "⌄" else "›", color = TextGray, fontSize = 20.sp)
+                }
+                if (key == "play") Box(Modifier.fillMaxWidth().padding(start = 18.dp)
+                    .height(0.5.dp).background(DividerColor))
+            }
+        }
+        if (section == "sources") {
         SectionTitle("音源管理")
-        Column(Modifier.clip(RoundedCornerShape(20.dp)).background(CardBg)) {
+        Column(Modifier.heightIn(max = 264.dp).verticalScroll(rememberScrollState())
+            .clip(RoundedCornerShape(20.dp)).background(CardBg)) {
             if (MusicState.sources.isEmpty()) {
                 Text(
                     "还没有音源，先导入一个。", color = TextMain, fontSize = 15.sp,
@@ -1245,7 +1267,8 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Accent),
         ) { Text("粘贴导入", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
-        Spacer(Modifier.height(6.dp))
+        }
+        if (section == "play") {
         SectionTitle("播放音质")
         Segmented(
             listOf("128k" to "128k", "320k" to "320k", "flac" to "无损"),
@@ -1275,6 +1298,7 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
             SettingSwitch("波形进度", "沉浸播放页显示波形进度条", MusicState.showWave) {
                 MusicState.showWave = it; Store.setBool(context, "show_wave", it)
             }
+        }
         }
         // 底部留白：宿主悬浮导航栏高度，避免输入框/按钮被遮挡
         Spacer(Modifier.height(96.dp))

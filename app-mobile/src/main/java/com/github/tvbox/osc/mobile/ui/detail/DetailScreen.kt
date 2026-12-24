@@ -648,6 +648,7 @@ fun DetailScreen(
                         onDanmakuSearch = { playerSheet = PlayerSheet.DanmakuSearch },
                         isFavorite = isFavorite,
                         onToggleFavorite = onToggleFavorite,
+                        likeInfo = state.effectiveInfo ?: state.info,
                     )
                 } else DetailTabRow(
                     tabs = tabs,
@@ -659,6 +660,7 @@ fun DetailScreen(
                     onDanmakuSearch = { playerSheet = PlayerSheet.DanmakuSearch },
                     isFavorite = isFavorite,
                     onToggleFavorite = onToggleFavorite,
+                    likeInfo = state.effectiveInfo ?: state.info,
                 )
 
             if (state.currentEpisode != null) {
@@ -1625,6 +1627,7 @@ private fun DetailTabRow(
     onDanmakuSearch: () -> Unit,
     isFavorite: Boolean = false,
     onToggleFavorite: () -> Unit = {},
+    likeInfo: DetailInfo? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
@@ -1695,6 +1698,10 @@ private fun DetailTabRow(
                         DmOffIcon(iconSize = 22.dp, tint = if (immersive) Color.White.copy(alpha = 0.8f) else scheme.onSurfaceVariant, label = "开启弹幕")
                     }
                 }
+                DetailLikeButton(
+                    likeInfo,
+                    if (immersive) Color.White.copy(alpha = 0.8f) else scheme.onSurfaceVariant,
+                )
                 // 弹幕开关右侧是收藏星标，已收藏时用 error 色
                 IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
                     Icon(

@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.github.tvbox.osc.mobile.data.DetailInfo
 import com.github.tvbox.osc.mobile.ui.modern.ModernHeart
 import com.github.tvbox.osc.mobile.ui.modern.ModernIconButton
 import com.github.tvbox.osc.mobile.ui.modern.ModernIcons
@@ -63,6 +64,7 @@ internal fun ModernDetailTabRow(
     onDanmakuSearch: () -> Unit,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    likeInfo: DetailInfo? = null,
 ) {
     val palette = modernPalette()
     val accent = if (immersive) LocalAccentTones.current.dark else palette.accent
@@ -134,6 +136,7 @@ internal fun ModernDetailTabRow(
                     tint = if (danmakuOn) accent else tint,
                     filled = false,
                 )
+                DetailLikeButton(likeInfo, tint, compact = true)
                 FavoriteHeart(isFavorite, tint, onToggleFavorite)
             }
         }

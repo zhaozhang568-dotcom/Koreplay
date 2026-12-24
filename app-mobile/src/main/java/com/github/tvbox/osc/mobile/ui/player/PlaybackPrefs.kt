@@ -22,6 +22,7 @@ object PlaybackPrefs {
     private const val KEY_AUTO_NEXT = "mobile_auto_next"
     private const val KEY_AUTO_SWITCH_SOURCE = "mobile_auto_switch_source"
     private const val KEY_AUTO_SWITCH_ENGINE = "mobile_auto_switch_engine"
+    private const val KEY_BLACK_SCREEN_DETECT = "mobile_black_screen_detect"
     private const val KEY_NEXT_PRELOAD = "mobile_next_preload"
     private const val KEY_NEXT_PRECACHE = "mobile_next_precache"
     private const val KEY_NEXT_PRECACHE_WIFI_ONLY = "mobile_next_precache_wifi_only"
@@ -161,6 +162,11 @@ object PlaybackPrefs {
         get() = Hawk.get(KEY_AUTO_SWITCH_ENGINE, true)
         set(value) { Hawk.put(KEY_AUTO_SWITCH_ENGINE, value) }
 
+    /** 黑屏检测：有声音没画面判定失败，自动切软解/换内核；默认开 */
+    var blackScreenDetect: Boolean
+        get() = Hawk.get(KEY_BLACK_SCREEN_DETECT, true)
+        set(value) { Hawk.put(KEY_BLACK_SCREEN_DETECT, value) }
+
     /** L1：本集快播完时提前静默解析下一集播放地址（EXO / IJK 通用） */
     var nextEpisodePreload: Boolean
         get() = Hawk.get(KEY_NEXT_PRELOAD, true)
@@ -251,7 +257,7 @@ object PlaybackPrefs {
         listOf(
             HawkConfig.PLAY_SCALE, HawkConfig.EXO_FFMPEG_AUDIO, HawkConfig.EXO_BUFFER_MODE,
             KEY_AUTO_PIP, KEY_PIP_ACTIONS, KEY_PIP_HIDE_DANMAKU, KEY_BG_PLAY, KEY_AUDIO_FOCUS,
-            KEY_NOISY_PAUSE, KEY_AUTO_PLAY, KEY_PLAYER_BG, KEY_AUTO_NEXT, KEY_AUTO_SWITCH_SOURCE, KEY_AUTO_SWITCH_ENGINE,
+            KEY_NOISY_PAUSE, KEY_AUTO_PLAY, KEY_PLAYER_BG, KEY_AUTO_NEXT, KEY_AUTO_SWITCH_SOURCE, KEY_AUTO_SWITCH_ENGINE, KEY_BLACK_SCREEN_DETECT,
             KEY_NEXT_PRELOAD, KEY_NEXT_PRECACHE, KEY_NEXT_PRECACHE_WIFI_ONLY,
             KEY_NEXT_PRECACHE_LEVEL, KEY_NEXT_SEAMLESS,
             KEY_RESUME_PROGRESS, KEY_REMEMBER_SPEED,

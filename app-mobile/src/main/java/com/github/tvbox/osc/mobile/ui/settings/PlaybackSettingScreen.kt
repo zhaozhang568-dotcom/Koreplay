@@ -140,6 +140,7 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
     val autoNext = remember(resetKey) { Pref(PlaybackPrefs.autoNext) { PlaybackPrefs.autoNext = it } }
     val autoSwitchSource = remember(resetKey) { Pref(PlaybackPrefs.autoSwitchSource) { PlaybackPrefs.autoSwitchSource = it } }
     val autoSwitchEngine = remember(resetKey) { Pref(PlaybackPrefs.autoSwitchEngine) { PlaybackPrefs.autoSwitchEngine = it } }
+    val blackScreenDetect = remember(resetKey) { Pref(PlaybackPrefs.blackScreenDetect) { PlaybackPrefs.blackScreenDetect = it } }
     val nextPreload = remember(resetKey) { Pref(PlaybackPrefs.nextEpisodePreload) { PlaybackPrefs.nextEpisodePreload = it } }
     val nextPrecache = remember(resetKey) { Pref(PlaybackPrefs.nextEpisodePrecache) { PlaybackPrefs.nextEpisodePrecache = it } }
     val nextPrecacheWifiOnly = remember(resetKey) {
@@ -365,6 +366,14 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                 subtitle = "播失败时自动在 MPV / EXO / IJK 内核间轮换重试（不改默认内核），都失败再自动换源；关闭后不换内核",
                 checked = autoSwitchEngine.value,
                 onCheckedChange = autoSwitchEngine::set,
+            )
+            SettingsSwitchRow(
+                title = "黑屏检测自动恢复",
+                icon = Icons.Rounded.SwapHoriz,
+                iconColor = SettingsTint.Orange,
+                subtitle = "有声音没画面时判定播放失败，自动切软解或换播放器内核；关闭后不检测",
+                checked = blackScreenDetect.value,
+                onCheckedChange = blackScreenDetect::set,
             )
             SettingsSwitchRow(
                 title = "下一集预加载",

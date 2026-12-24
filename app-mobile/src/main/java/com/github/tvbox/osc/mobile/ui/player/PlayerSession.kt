@@ -200,6 +200,10 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     private var mpvRecoveryStage = 0
     /** 本集已试过的内核，起播成功/换集清零，防轮换死循环 */
     private val triedEngines = mutableSetOf<Int>()
+    /** 黑屏已试内核（PREPARED 不清零，防黑屏轮换死循环），换集清零 */
+    private val blackTriedEngines = mutableSetOf<Int>()
+    private var blackSoftDecodeTried = false
+    private var blackCheckToken = 0
     private var pendingLiveRefresh: PlayRequest? = null
     private var preloadRecoveryAttempted = false
     private var preloadPreparedOnce = false
@@ -463,6 +467,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                 when (state) {
                     VideoView.STATE_PREPARED -> {
                         triedEngines.clear()
+                        scheduleBlackScreenCheck()
                         preloadPreparedOnce = true
                         onEpisodePlaybackReady?.invoke()
                         applyPlaybackSpeed()
@@ -554,7 +559,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         val continuingLiveRecovery = pendingLiveRefresh?.title == request.title
         pendingLiveRefresh = null
         if (!continuingLiveRecovery) liveRecoveryAttempted = false
-        if (previous?.title != request.title) { mpvRecoveryStage = 0; triedEngines.clear() }
+        if (previous?.title != request.title) { mpvRecoveryStage = 0; triedEngines.clear(); blackTriedEngines.clear(); blackSoftDecodeTried = false }
         preloadRecoveryAttempted = false
         preloadPreparedOnce = false
         lastPreloadHitSummary = request.preloadHitSummary
@@ -1995,9 +2000,10 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         val current = request ?: return false
         if (current.isLive || !PlaybackPrefs.autoSwitchEngine) return false
         triedEngines.add(engine)
+        blackTriedEngines.add(engine)
         val order = listOf(2, 3, 1)
         val next = order.firstOrNull { candidate ->
-            candidate !in triedEngines && (candidate == 3 ||
+            candidate !in triedEngines && candidate !in blackTriedEngines && (candidate == 3 ||
                 com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability(
                     if (candidate == 1) "ijk" else "media3"))
         } ?: return false
@@ -2010,6 +2016,103 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         releasePlayer()
         play(current.copy(startPositionMs = position))
         return true
+    }
+
+
+    /**
+     * 黑屏检测：起播后采样画面两次（间隔 3 秒），都在播放、进度在走，
+     * 但画面几乎全黑（或无视频尺寸）判定有声音没画面：
+     * EXO 先切 FFmpeg 软解（仅本次会话，不改设置），仍黑屏换内核，
+     * 内核都试过再自动换源。纯音频/直播不检测。
+     */
+    private fun scheduleBlackScreenCheck() {
+        if (!PlaybackPrefs.blackScreenDetect) return
+        val req = request ?: return
+        if (req.isLive || audioOnly) return
+        val token = ++blackCheckToken
+        main.postDelayed({
+            if (token != blackCheckToken || request !== req) return@postDelayed
+            sampleBlackFrame { firstBlack ->
+                if (!firstBlack || token != blackCheckToken || request !== req) return@sampleBlackFrame
+                val pos1 = videoView.currentPosition
+                main.postDelayed({
+                    if (token != blackCheckToken || request !== req) return@postDelayed
+                    if (!videoView.isPlaying || videoView.currentPosition <= pos1) return@postDelayed
+                    sampleBlackFrame { secondBlack ->
+                        if (secondBlack && token == blackCheckToken && request === req) recoverBlackScreen()
+                    }
+                }, 3000L)
+            }
+        }, 5000L)
+    }
+
+    private fun sampleBlackFrame(callback: (Boolean) -> Unit) {
+        if (!videoView.isPlaying || audioOnly) { callback(false); return }
+        val size = videoView.videoSize
+        if (size == null || size.size < 2 || size[0] <= 0 || size[1] <= 0) { callback(true); return }
+        val surface = videoView.surfaceView
+        if (surface == null) {
+            val bitmap = runCatching { videoView.doScreenShot() }.getOrNull()
+            if (bitmap == null) { callback(false); return }
+            val black = isNearBlack(bitmap)
+            bitmap.recycle()
+            callback(black)
+            return
+        }
+        if (surface.width <= 0 || surface.height <= 0) { callback(false); return }
+        val bitmap = android.graphics.Bitmap.createBitmap(
+            surface.width, surface.height, android.graphics.Bitmap.Config.ARGB_8888,
+        )
+        PixelCopy.request(surface, bitmap, { result ->
+            val black = result == PixelCopy.SUCCESS && isNearBlack(bitmap)
+            bitmap.recycle()
+            callback(black)
+        }, main)
+    }
+
+    private fun isNearBlack(bitmap: android.graphics.Bitmap): Boolean {
+        val stepX = (bitmap.width / 16).coerceAtLeast(1)
+        val stepY = (bitmap.height / 16).coerceAtLeast(1)
+        var total = 0
+        var dark = 0
+        var y = stepY / 2
+        while (y < bitmap.height) {
+            var x = stepX / 2
+            while (x < bitmap.width) {
+                val px = bitmap.getPixel(x, y)
+                val lum = (android.graphics.Color.red(px) * 3 +
+                    android.graphics.Color.green(px) * 6 +
+                    android.graphics.Color.blue(px)) / 10
+                if (lum < 8) dark++
+                total++
+                x += stepX
+            }
+            y += stepY
+        }
+        return total > 0 && dark * 100 >= total * 98
+    }
+
+    private fun recoverBlackScreen() {
+        val current = request ?: return
+        if (current.isLive || audioOnly) return
+        // EXO 先切软解试一次（仅本次会话，不改播放设置里的解码偏好）
+        if (engine == 2 && !blackSoftDecodeTried && videoDecode != 2) {
+            blackSoftDecodeTried = true
+            videoDecode = 2
+            videoView.mediaPlayer.installedExo()?.setDecodeModes(audioDecode, 2)
+            toast("检测到黑屏，已自动切软解")
+            scheduleBlackScreenCheck()
+            return
+        }
+        if (autoSwitchEngine()) {
+            toast("检测到黑屏，正在换播放器")
+            return
+        }
+        if (onPlaybackFailed?.invoke(current, videoView.currentPosition.coerceAtLeast(0L)) == true) {
+            message = "检测到黑屏，正在自动切换站源…"
+            return
+        }
+        message = "检测到黑屏（有声音没画面），请手动换播放器或站源"
     }
 
     private fun refreshLivePlayback(): Boolean {

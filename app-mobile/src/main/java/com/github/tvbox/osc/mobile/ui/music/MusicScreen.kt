@@ -997,7 +997,9 @@ private fun Cover(url: String, size: Dp) {
         if (url.isNotBlank() && !CoverCache.map.containsKey(url)) {
             val loaded = withContext(Dispatchers.IO) {
                 runCatching {
-                    val bytes = Http.get(url, timeoutMs = 10000).body
+                    var bytes = Http.get(url, timeoutMs = 10000).body
+                    val asText = bytes.decodeToString().trim()
+                    if (asText.startsWith("http")) bytes = Http.get(asText, timeoutMs = 10000).body
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
                 }.getOrNull()
             }
@@ -1548,7 +1550,9 @@ private fun BigCover(url: String, modifier: Modifier, corner: Dp) {
         if (url.isNotBlank() && !CoverCache.map.containsKey(url)) {
             val loaded = withContext(Dispatchers.IO) {
                 runCatching {
-                    val bytes = Http.get(url, timeoutMs = 10000).body
+                    var bytes = Http.get(url, timeoutMs = 10000).body
+                    val asText = bytes.decodeToString().trim()
+                    if (asText.startsWith("http")) bytes = Http.get(asText, timeoutMs = 10000).body
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
                 }.getOrNull()
             }

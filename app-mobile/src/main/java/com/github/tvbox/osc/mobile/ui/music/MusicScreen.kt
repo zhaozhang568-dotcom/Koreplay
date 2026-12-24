@@ -562,7 +562,7 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PageBgTop, PageBgBottom)))) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = bottomPadding + 172.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = bottomPadding + 84.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // 视频式顶栏：左大标题 + 右平台胶囊
@@ -891,7 +891,7 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
                     item { PlaylistGrid(context, "更多宝藏歌单", MusicState.hqPlaylists) }
             }
         }
-        item { Spacer(Modifier.height(118.dp)) }
+        item { Spacer(Modifier.height(8.dp)) }
     }
 }
 

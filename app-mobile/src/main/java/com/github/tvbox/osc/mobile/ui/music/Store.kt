@@ -103,4 +103,22 @@ internal object Store {
     fun setQuality(context: Context, q: String) {
         prefs(context).edit().putString("quality", q).apply()
     }
+    fun favorites(context: Context): List<Song> {
+        return try {
+            val arr = JSONArray(prefs(context).getString("favorites", "[]") ?: "[]")
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                Song(o.optString("source"), o.optString("songmid"), o.optString("name"),
+                    o.optString("singer"), o.optString("albumName"), o.optString("albumId"),
+                    o.optInt("intervalSec"), o.optString("img"), o.optString("hash"))
+            }.filter { it.songmid.isNotBlank() && it.name.isNotBlank() }
+        } catch (e: Exception) { emptyList() }
+    }
+    fun saveFavorites(context: Context, list: List<Song>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONObject().put("source", it.source).put("songmid", it.songmid)
+            .put("name", it.name).put("singer", it.singer).put("albumName", it.albumName)
+            .put("albumId", it.albumId).put("intervalSec", it.intervalSec).put("img", it.img).put("hash", it.hash)) }
+        prefs(context).edit().putString("favorites", arr.toString()).apply()
+    }
 }

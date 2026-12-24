@@ -136,26 +136,24 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    /** 登录后延迟强制刷新的任务，避免重复调度 */
-    private var loginRefreshJob: Job? = null
+    companion object {
+        /** 本进程是否已做过打开 App 的强制刷新；进程被杀重开会重置，
+         * 从后台切回、旋转屏幕、页面重组都不会重复刷。 */
+        @Volatile
+        private var coldStartForceRefreshDone = false
+    }
 
-    /** force 为真时重新拉取接口配置；登录进入接口后等 2 秒再强制刷新一遍：
-     * JAR 聚合解析首次命中不了，靠刷新重拉 JAR 并清站源/解析缓存后才能命中 */
+    /** force 为真时重新拉取接口配置。每次打开 App（冷启动）第一次 load
+     * 无条件强制刷新一次：不用缓存重拉配置与 JAR 并清站源缓存。
+     * 旧逻辑只靠登录标记 + 延迟 2 秒的任务，已登录直接打开不刷，
+     * 延迟任务还可能随页面销毁被取消，所以不是每次生效；改为立即执行。 */
     fun load(activity: Activity, force: Boolean = false) {
         val loginForce = Hawk.get(HawkConfig.API_FORCE_REFRESH, false)
-        if (loginForce) {
-            Hawk.delete(HawkConfig.API_FORCE_REFRESH)
-            if (!force) {
-                // 先正常进入接口，2 秒后再强制刷新（useCache=false 重拉配置与 JAR）
-                loginRefreshJob?.cancel()
-                loginRefreshJob = viewModelScope.launch {
-                    delay(2000)
-                    android.util.Log.i("HomeVM", "login delayed force refresh")
-                    load(activity, force = true)
-                }
-            }
-        }
-        if (force) {
+        if (loginForce) Hawk.delete(HawkConfig.API_FORCE_REFRESH)
+        val coldStartForce = !coldStartForceRefreshDone && HistoryHelper.getApiUrl().isNotBlank()
+        if (coldStartForce) coldStartForceRefreshDone = true
+        val effectiveForce = force || loginForce || coldStartForce
+        if (effectiveForce) {
             // 强制刷新不铺旧快照，加载态明确可见，避免看起来没刷新
             shownSnapshot = null
             android.util.Log.i("HomeVM", "force refresh api config")
@@ -164,23 +162,23 @@ class HomeViewModel : ViewModel() {
         localConfigRefreshMessage = null
         startHomeLoad load@{
             // 已经铺着快照就别切回加载态，不然会闪一下骨架屏
-            val snapshotOnScreen = !force && shownSnapshot != null && _state.value.phase == LoadPhase.Ready
-            if (!snapshotOnScreen) _state.update { it.copy(phase = LoadPhase.Loading, message = if (force) "正在刷新接口…" else "") }
+            val snapshotOnScreen = !effectiveForce && shownSnapshot != null && _state.value.phase == LoadPhase.Ready
+            if (!snapshotOnScreen) _state.update { it.copy(phase = LoadPhase.Loading, message = if (effectiveForce) "正在刷新接口…" else "") }
 
             if (HistoryHelper.getApiUrl().isBlank()) {
                 _state.update { it.copy(phase = LoadPhase.NeedApi, sites = emptyList(), canManageSites = false) }
                 _configurationReady.value = true
                 return@load
             }
-            if (force || ApiConfig.get().sourceBeanList.isEmpty()) {
+            if (effectiveForce || ApiConfig.get().sourceBeanList.isEmpty()) {
                 // 长按 logo / 登录强制刷新：先清站源缓存，再不用缓存重拉接口配置
-                if (force) ApiConfig.get().clearAllSources()
+                if (effectiveForce) ApiConfig.get().clearAllSources()
                 sourcesReady = false
                 // 冷启动：接口和爬虫还在初始化，先把上次的首页铺出来
-                if (!force) showLatestSnapshot()
-                if (!initConfig(activity, useCache = !force)) {
+                if (!effectiveForce) showLatestSnapshot()
+                if (!initConfig(activity, useCache = !effectiveForce)) {
                     // 强制重载失败也可以退回当前接口的快照；配置失败不应遮住已恢复的首页。
-                    if (force) showLatestSnapshot()
+                    if (effectiveForce) showLatestSnapshot()
                     if (!keepSnapshot(HistoryHelper.getApiUrl())) {
                         shownSnapshot = null
                         _state.update {
@@ -193,7 +191,7 @@ class HomeViewModel : ViewModel() {
                 }
                 // 接口自带 lives 时自动登记成直播源
                 LiveConfigStore.syncFromApiConfig()
-                if (force) _actionMessage.value = "接口已刷新"
+                if (effectiveForce) _actionMessage.value = "接口已刷新"
             }
             loadHome()
             localConfigRefreshMessage?.let { _actionMessage.value = it }

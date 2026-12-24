@@ -56,6 +56,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Person
@@ -463,6 +464,17 @@ internal fun MusicScreen(bottomPadding: Dp) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(titles[tab], color = TextMain, fontSize = 34.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f))
+                // 音源导入显眼入口：顶栏红色胶囊，不用先猜设置在哪
+                Row(Modifier.shadow(6.dp, RoundedCornerShape(50)).clip(RoundedCornerShape(50))
+                    .background(Accent)
+                    .clickable { tab = 1 }
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Download, "导入音源", tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("导入音源", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.width(10.dp))
                 Row(Modifier.shadow(6.dp, RoundedCornerShape(50)).clip(RoundedCornerShape(50))
                     .background(Color.White)
                     .clickable {
@@ -479,7 +491,11 @@ internal fun MusicScreen(bottomPadding: Dp) {
                     Text("  ⌄", color = Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            MusicState.status?.let { Text(it, color = Accent, fontSize = 13.sp, maxLines = 2) }
+            MusicState.status?.let { msg ->
+                Text(msg, color = Accent, fontSize = 13.sp, maxLines = 2,
+                    modifier = if (msg.contains("音源")) Modifier.clickable { tab = 1 }.padding(vertical = 2.dp)
+                    else Modifier)
+            }
             when (tab) {
                 0 -> SearchPane(context, Modifier.weight(1f)) { tab = it }
                 2 -> FavPane(context, Modifier.weight(1f))
@@ -1004,37 +1020,6 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
         modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        SectionTitle("播放音质")
-        Segmented(
-            listOf("128k" to "128k", "320k" to "320k", "flac" to "无损"),
-            MusicState.quality,
-        ) { MusicState.setQuality(context, it) }
-        Spacer(Modifier.height(6.dp))
-        SectionTitle("播放设置")
-        Column(Modifier.clip(RoundedCornerShape(14.dp)).background(CardBg)) {
-            SettingSwitch("无损音质优先", "优先解析 FLAC 无损，失败自动降级", MusicState.losslessFirst) {
-                MusicState.losslessFirst = it; Store.setBool(context, "lossless_first", it)
-                if (it) MusicState.setQuality(context, "flac")
-            }
-            SettingSwitch("后台播放", "切后台/熄屏继续播放，通知栏可控制", MusicState.backgroundPlay) {
-                MusicState.backgroundPlay = it; Store.setBool(context, "background_play", it)
-                if (it) {
-                    if (Player.current != null) MusicPlaybackService.startOrRefresh(context)
-                } else {
-                    MusicPlaybackService.stop(context)
-                }
-            }
-            SettingSwitch("自动下一首", "播完自动切下一首", MusicState.autoNext) {
-                MusicState.autoNext = it; Store.setBool(context, "auto_next", it)
-            }
-            SettingSwitch("歌词滚动", "沉浸播放页歌词随进度滚动高亮", MusicState.lyricScroll) {
-                MusicState.lyricScroll = it; Store.setBool(context, "lyric_scroll", it)
-            }
-            SettingSwitch("波形进度", "沉浸播放页显示波形进度条", MusicState.showWave) {
-                MusicState.showWave = it; Store.setBool(context, "show_wave", it)
-            }
-        }
-        Spacer(Modifier.height(6.dp))
         SectionTitle("音源启用、排序与导入")
         Text(
             "壳内音乐不内置音源，把你自己的 LX 音源脚本粘贴进来或填链接下载。脚本存在应用私有目录，只在本机运行。",
@@ -1116,6 +1101,37 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Accent),
         ) { Text("粘贴导入", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+        Spacer(Modifier.height(6.dp))
+        SectionTitle("播放音质")
+        Segmented(
+            listOf("128k" to "128k", "320k" to "320k", "flac" to "无损"),
+            MusicState.quality,
+        ) { MusicState.setQuality(context, it) }
+        Spacer(Modifier.height(6.dp))
+        SectionTitle("播放设置")
+        Column(Modifier.clip(RoundedCornerShape(14.dp)).background(CardBg)) {
+            SettingSwitch("无损音质优先", "优先解析 FLAC 无损，失败自动降级", MusicState.losslessFirst) {
+                MusicState.losslessFirst = it; Store.setBool(context, "lossless_first", it)
+                if (it) MusicState.setQuality(context, "flac")
+            }
+            SettingSwitch("后台播放", "切后台/熄屏继续播放，通知栏可控制", MusicState.backgroundPlay) {
+                MusicState.backgroundPlay = it; Store.setBool(context, "background_play", it)
+                if (it) {
+                    if (Player.current != null) MusicPlaybackService.startOrRefresh(context)
+                } else {
+                    MusicPlaybackService.stop(context)
+                }
+            }
+            SettingSwitch("自动下一首", "播完自动切下一首", MusicState.autoNext) {
+                MusicState.autoNext = it; Store.setBool(context, "auto_next", it)
+            }
+            SettingSwitch("歌词滚动", "沉浸播放页歌词随进度滚动高亮", MusicState.lyricScroll) {
+                MusicState.lyricScroll = it; Store.setBool(context, "lyric_scroll", it)
+            }
+            SettingSwitch("波形进度", "沉浸播放页显示波形进度条", MusicState.showWave) {
+                MusicState.showWave = it; Store.setBool(context, "show_wave", it)
+            }
+        }
         // 底部留白：宿主悬浮导航栏高度，避免输入框/按钮被遮挡
         Spacer(Modifier.height(96.dp))
     }

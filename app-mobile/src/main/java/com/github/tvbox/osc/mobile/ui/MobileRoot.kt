@@ -1133,7 +1133,11 @@ fun MobileRoot() {
                                 },
                             )
 
-                            Tab.Music -> com.github.tvbox.osc.mobile.ui.music.MusicScreen(bottomPadding = 0.dp)
+                            Tab.Music -> com.github.tvbox.osc.mobile.ui.music.MusicScreen(
+                                // 音乐页自带底部导航+播放栏，必须让出壳悬浮导航栏高度，否则两条底栏重叠、音乐设置点不到
+                                bottomPadding = if (shellLandscape) systemBottom + 8.dp
+                                else bottomInset ?: (systemBottom + 76.dp),
+                            )
 
                             Tab.Channel -> LiveScreen(
                                 onFullscreenChanged = { liveFullscreen = it },

@@ -38,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -409,13 +410,17 @@ private fun ProxyDialog(onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        // 显式不透明底色：主题 surface 带透明时弹窗会透出背景图与底层列表重叠看不清
+        containerColor = Color(0xFF1E1E24),
+        titleContentColor = Color.White,
+        textContentColor = Color(0xFFE8E8EC),
         title = { Text("Emby 节点代理") },
         text = {
             Column {
                 Text(
                     "填订阅链接解析节点，选中的节点只走 Emby 的登录/片库/海报/播放，" +
-                        "站源直播不受影响。支持 SS/Trojan/VLESS/SOCKS5/HTTP。",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        "站源直播不受影响。支持 SS/Trojan/VLESS（含 ECH）/SOCKS5/HTTP。",
+                    fontSize = 12.sp, color = Color(0xFFB8B8C2),
                 )
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
@@ -469,7 +474,7 @@ private fun ProxyDialog(onDismiss: () -> Unit) {
                     items(nodes) { node ->
                         val latency = latencies[node.id]
                         val sub = buildString {
-                            append("${node.type} · ${node.server}:${node.port}")
+                            append("${node.type} · ${node.server}:${node.port}"); if (node.echEnable) append(" · ECH")
                             if (!node.supported) append(" · 不支持")
                             if (latency != null) append(if (latency < 0) " · 不通" else " · ${latency}ms")
                         }
@@ -495,7 +500,7 @@ private fun NodeRow(name: String, sub: String, selected: Boolean, onClick: () ->
         Column {
             Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (sub.isNotBlank()) Text(
-                sub, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                sub, fontSize = 11.sp, color = Color(0xFFB8B8C2),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

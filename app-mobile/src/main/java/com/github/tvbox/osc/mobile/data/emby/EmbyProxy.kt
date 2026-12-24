@@ -1,5 +1,6 @@
 package com.github.tvbox.osc.mobile.data.emby
 
+import android.os.Build
 import android.util.Base64
 import com.github.tvbox.osc.util.ApiLinkCrypto
 import com.orhanobut.hawk.Hawk
@@ -30,12 +31,19 @@ import javax.crypto.spec.SecretKeySpec
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLParameters
 import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocketFactory
+import org.conscrypt.Conscrypt
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Emby 专用节点代理：自定义订阅链接解析节点，选中的节点只对 Emby 流量生效
  * （API / 海报 / 播放流都经本地中继转发），不影响站源、直播、AI 等其他网络。
- * 支持节点：Shadowsocks(AEAD)、Trojan、VLESS(TCP/TLS/WS)、SOCKS5、HTTP 代理。
+ * 支持节点：Shadowsocks(AEAD)、Trojan、VLESS(TCP/TLS/WS，含 ECH)、SOCKS5、HTTP 代理。
+ * ECH：打包 Conscrypt 做真 ECH（不靠系统 API），配置取节点自带 base64，
+ * 没有则经 DoH 查 query-server-name 的 HTTPS 记录；ECH 失败回退明文 SNI 重连一次。
  * VMess / Hysteria2 / TUIC 等暂不支持，列表里标注。
  */
 object EmbyProxy {
@@ -54,6 +62,9 @@ object EmbyProxy {
         val wsPath: String = "",
         val wsHost: String = "",
         val raw: String = "",
+        val echEnable: Boolean = false,
+        val echConfig: String = "",
+        val echQueryName: String = "",
     ) {
         val supported: Boolean get() = type in SUPPORTED
         val id: String get() = "$type|$server|$port|$name"
@@ -61,14 +72,16 @@ object EmbyProxy {
             put("name", name); put("type", type); put("server", server); put("port", port)
             put("password", password); put("uuid", uuid); put("cipher", cipher); put("tls", tls)
             put("sni", sni); put("network", network); put("wsPath", wsPath); put("wsHost", wsHost)
-            put("raw", raw)
+            put("raw", raw); put("echEnable", echEnable); put("echConfig", echConfig)
+            put("echQueryName", echQueryName)
         }
         companion object {
             fun fromJson(o: JSONObject) = Node(
                 o.optString("name"), o.optString("type"), o.optString("server"), o.optInt("port"),
                 o.optString("password"), o.optString("uuid"), o.optString("cipher"), o.optBoolean("tls"),
                 o.optString("sni"), o.optString("network", "tcp"), o.optString("wsPath"),
-                o.optString("wsHost"), o.optString("raw"),
+                o.optString("wsHost"), o.optString("raw"), o.optBoolean("echEnable"),
+                o.optString("echConfig"), o.optString("echQueryName"),
             )
         }
     }
@@ -169,22 +182,39 @@ object EmbyProxy {
                     val kv = it.split("=", limit = 2)
                     if (kv.size == 2) kv[0] to URLDecoder.decode(kv[1], "UTF-8") else null
                 }.toMap()
+                val ech = echFromQuery(q)
                 Node(
                     name.ifBlank { hp }, type, hp.substringBeforeLast(":"),
                     hp.substringAfterLast(":").toIntOrNull() ?: 443,
                     password = if (type == "vless") "" else userInfo.substringAfter(":", userInfo),
                     uuid = if (type == "vless") userInfo else "",
-                    tls = q["security"] in setOf("tls", "reality") || type == "trojan" || type == "hysteria2",
+                    tls = q["security"] in setOf("tls", "reality") || type == "trojan" || type == "hysteria2" || ech.first,
                     sni = q["sni"] ?: q["peer"] ?: "",
                     network = q["type"] ?: "tcp",
                     wsPath = q["path"] ?: "",
                     wsHost = q["host"] ?: "",
                     raw = link,
+                    echEnable = ech.first, echConfig = ech.second, echQueryName = ech.third,
                 )
             }
             else -> null
         }
     }.getOrNull()
+
+    /** 分享链接 ECH 参数：ech=域名→query-server-name，ech=base64→config，ech=true/yes→开。 */
+    private fun echFromQuery(q: Map<String, String>): Triple<Boolean, String, String> {
+        var enable = false; var config = ""; var query = ""
+        val raw = (q["ech"] ?: q["ech-config"] ?: q["echConfigList"] ?: q["ech_config"] ?: "").trim()
+        when {
+            raw.lowercase() in setOf("true", "yes", "1", "on") -> enable = true
+            raw.matches(Regex("[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+")) -> { enable = true; query = raw }
+            raw.isNotBlank() -> { enable = true; config = raw }
+        }
+        (q["ech-query-server-name"] ?: q["query-server-name"] ?: q["echQueryServerName"])
+            ?.takeIf { it.isNotBlank() }?.let { enable = true; query = it }
+        if ((q["ech-enable"] ?: q["echEnable"])?.lowercase() in setOf("true", "yes", "1")) enable = true
+        return Triple(enable, config, query)
+    }
 
     private fun parseClashYaml(text: String): List<Node> {
         val result = mutableListOf<Node>()
@@ -203,11 +233,15 @@ object EmbyProxy {
                     m["name"] ?: server, type, server, port,
                     password = m["password"] ?: "", uuid = m["uuid"] ?: "",
                     cipher = m["cipher"] ?: "",
-                    tls = m["tls"] == "true" || type == "trojan",
+                    tls = m["tls"] == "true" || type == "trojan" || m["ech-enable"] == "true",
                     sni = m["sni"] ?: m["servername"] ?: "",
                     network = m["network"] ?: "tcp",
                     wsPath = m["ws-path"] ?: "",
                     wsHost = m["ws-host"] ?: "",
+                    echEnable = m["ech-enable"] == "true" || !m["ech-config"].isNullOrBlank() ||
+                        !m["ech-query"].isNullOrBlank(),
+                    echConfig = m["ech-config"] ?: "",
+                    echQueryName = m["ech-query"] ?: "",
                 )
             )
             cur = null
@@ -227,12 +261,30 @@ object EmbyProxy {
             if (t == "-") { flush(); cur = mutableMapOf(); continue }
             val m = cur ?: continue
             when {
-                t.startsWith("ws-opts:") -> section = "ws"
+                t.startsWith("ech-opts:") -> {
+                    section = "ech"
+                    parseInlineOpts(t.substringAfter("ech-opts:")) { k, v ->
+                        when (k) {
+                            "enable" -> m["ech-enable"] = v
+                            "config" -> m["ech-config"] = v
+                            "query-server-name" -> m["ech-query"] = v
+                        }
+                    }
+                }
+                t.startsWith("ws-opts:") -> {
+                    section = "ws"
+                    parseInlineOpts(t.substringAfter("ws-opts:")) { k, v ->
+                        if (k == "path") m["ws-path"] = v
+                    }
+                }
                 t.startsWith("headers:") -> if (section == "ws") section = "ws-headers"
                 t.contains(":") -> {
                     val k = t.substringBefore(":").trim()
                     val v = unquote(t.substringAfter(":").trim())
                     when {
+                        section == "ech" && k == "enable" -> m["ech-enable"] = v
+                        section == "ech" && k == "config" -> m["ech-config"] = v
+                        section == "ech" && k == "query-server-name" -> m["ech-query"] = v
                         section == "ws" && k == "path" -> m["ws-path"] = v
                         section == "ws-headers" && k.equals("Host", true) -> m["ws-host"] = v
                         k in setOf("name", "type", "server", "port", "password", "uuid", "cipher", "tls", "sni", "servername", "network") -> {
@@ -246,6 +298,16 @@ object EmbyProxy {
         }
         flush()
         return result
+    }
+
+    /** 解析 YAML flow 写法 {enable: true, query-server-name: x}，块写法返回空。 */
+    private fun parseInlineOpts(text: String, put: (String, String) -> Unit) {
+        val body = text.trim().removeSurrounding("{", "}")
+        if (!body.contains(":")) return
+        for (part in body.split(",")) {
+            val kv = part.split(":", limit = 2)
+            if (kv.size == 2) put(kv[0].trim(), unquote(kv[1].trim()))
+        }
     }
 
     private fun unquote(v: String): String =
@@ -344,14 +406,147 @@ object EmbyProxy {
         }
     }
 
-    private fun wrapTls(socket: Socket, host: String): Socket {
+    private fun wrapTls(socket: Socket, host: String, alpnHttp11: Boolean = false): Socket {
         val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
         val ssl = factory.createSocket(socket, host, socket.port, true) as SSLSocket
         ssl.sslParameters = SSLParameters().apply {
             serverNames = listOf(SNIHostName(host))
+            if (alpnHttp11 && Build.VERSION.SDK_INT >= 29) applicationProtocols = arrayOf("http/1.1")
         }
         ssl.startHandshake()
         return ssl
+    }
+
+    /**
+     * 连节点并完成 TLS：节点带 ECH 时用打包的 Conscrypt 加密 ClientHello
+     * （内层 SNI 仍是节点 sni，外层只露 query-server-name 的公开名）；
+     * ECH 配置拉不到或握手被拒时回退明文 SNI 重连一次，不直接判死。
+     */
+    private fun connectTlsNode(node: Node): Socket {
+        val host = node.sni.ifBlank { node.server }
+        val alpn = node.network == "ws"
+        if (!node.echEnable) return wrapTls(connectNode(node), host, alpn)
+        try {
+            val config = echConfigList(node)
+            val ctx = SSLContext.getInstance("TLS", Conscrypt.newProvider())
+            ctx.init(null, null, null)
+            val raw = connectNode(node)
+            val ssl = ctx.socketFactory.createSocket(raw, host, raw.port, true) as SSLSocket
+            ssl.sslParameters = SSLParameters().apply {
+                serverNames = listOf(SNIHostName(host))
+                if (alpn && Build.VERSION.SDK_INT >= 29) applicationProtocols = arrayOf("http/1.1")
+            }
+            Conscrypt.setEchConfigList(ssl, config)
+            ssl.startHandshake()
+            return ssl
+        } catch (_: Exception) {
+            return wrapTls(connectNode(node), host, alpn)
+        }
+    }
+
+    private val echCache = ConcurrentHashMap<String, ByteArray>()
+    @Volatile private var echFailAt = 0L
+
+    private fun echConfigList(node: Node): ByteArray {
+        if (node.echConfig.isNotBlank()) {
+            val clean = node.echConfig.replace('-', '+').replace('_', '/')
+            val padded = clean + "=".repeat((4 - clean.length % 4) % 4)
+            return Base64.decode(padded, Base64.DEFAULT)
+        }
+        val queryName = node.echQueryName.ifBlank { node.sni.ifBlank { node.server } }
+        echCache[queryName]?.let { return it }
+        if (System.currentTimeMillis() - echFailAt < 60_000) throw IOException("ECH 配置暂不可用")
+        val query = dnsQuery(queryName, 65)
+        // 阿里 DoH 优先（订阅 customDNS 常用它），再腾讯、UDP 直查、Cloudflare/Google
+        val attempts: List<() -> ByteArray?> = listOf(
+            { dohQuery("https://dns.alidns.com/dns-query", query) },
+            { dohQuery("https://doh.pub/dns-query", query) },
+            { udpDnsQuery("223.5.5.5", query) },
+            { dohQuery("https://cloudflare-dns.com/dns-query", query) },
+            { dohQuery("https://dns.google/dns-query", query) },
+        )
+        for (attempt in attempts) {
+            val resp = runCatching { attempt() }.getOrNull() ?: continue
+            val config = runCatching { parseEchFromHttpsRecord(resp) }.getOrNull()
+            if (config != null && config.isNotEmpty()) {
+                echCache[queryName] = config
+                return config
+            }
+        }
+        echFailAt = System.currentTimeMillis()
+        throw IOException("没查到 $queryName 的 ECH 配置")
+    }
+
+    private fun dnsQuery(name: String, type: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(byteArrayOf(0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0))
+        for (label in name.trimEnd('.').split(".")) {
+            val b = label.toByteArray(Charsets.US_ASCII)
+            out.write(b.size); out.write(b)
+        }
+        out.write(0)
+        out.write(byteArrayOf((type shr 8).toByte(), type.toByte(), 0, 1))
+        return out.toByteArray()
+    }
+
+    private fun dohQuery(url: String, query: ByteArray): ByteArray? {
+        val conn = URL(url).openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 6000; conn.readTimeout = 6000
+        conn.requestMethod = "POST"
+        conn.setRequestProperty("Content-Type", "application/dns-message")
+        conn.setRequestProperty("Accept", "application/dns-message")
+        conn.doOutput = true
+        conn.outputStream.use { it.write(query) }
+        if (conn.responseCode != 200) return null
+        return conn.inputStream.readBytes()
+    }
+
+    private fun udpDnsQuery(server: String, query: ByteArray): ByteArray? {
+        DatagramSocket().use { sock ->
+            sock.soTimeout = 4000
+            sock.send(DatagramPacket(query, query.size, InetAddress.getByName(server), 53))
+            val buf = ByteArray(4096)
+            val packet = DatagramPacket(buf, buf.size)
+            sock.receive(packet)
+            return buf.copyOf(packet.length)
+        }
+    }
+
+    /** 从 DNS 响应里取 HTTPS(65) 记录 SvcParams 中 key=5 的 ECHConfigList。 */
+    private fun parseEchFromHttpsRecord(msg: ByteArray): ByteArray? {
+        if (msg.size < 12) return null
+        fun u16(off: Int) = ((msg[off].toInt() and 0xFF) shl 8) or (msg[off + 1].toInt() and 0xFF)
+        fun skipName(off: Int): Int {
+            var i = off
+            while (i < msg.size) {
+                val len = msg[i].toInt() and 0xFF
+                if (len == 0) return i + 1
+                if (len and 0xC0 == 0xC0) return i + 2
+                i += 1 + len
+            }
+            return i
+        }
+        var off = 12
+        repeat(u16(4)) { off = skipName(off) + 4 }
+        repeat(u16(6)) {
+            off = skipName(off)
+            if (off + 10 > msg.size) return null
+            val type = u16(off); val rdLen = u16(off + 8)
+            val rdata = off + 10
+            if (type == 65 && rdata + rdLen <= msg.size) {
+                var p = rdata + 2 // SvcPriority
+                p = skipName(p) // TargetName
+                val end = rdata + rdLen
+                while (p + 4 <= end) {
+                    val key = u16(p); val len = u16(p + 2); p += 4
+                    if (p + len > end) break
+                    if (key == 5) return msg.copyOfRange(p, p + len)
+                    p += len
+                }
+            }
+            off = rdata + rdLen
+        }
+        return null
     }
 
     fun dial(node: Node, host: String, port: Int): Socket = when (node.type) {
@@ -426,8 +621,7 @@ object EmbyProxy {
     }
 
     private fun dialTrojan(node: Node, host: String, port: Int): Socket {
-        var s = connectNode(node)
-        s = wrapTls(s, node.sni.ifBlank { node.server })
+        val s = connectTlsNode(node)
         val hash = sha224Hex(node.password)
         val (atyp, addr) = addrBytes(host)
         val out = s.getOutputStream()
@@ -444,8 +638,7 @@ object EmbyProxy {
     }
 
     private fun dialVless(node: Node, host: String, port: Int): Socket {
-        var s = connectNode(node)
-        if (node.tls) s = wrapTls(s, node.sni.ifBlank { node.server })
+        var s = if (node.tls) connectTlsNode(node) else connectNode(node)
         if (node.network == "ws") s = wsHandshake(s, node)
         val uuid = UUID.fromString(node.uuid)
         val uuidBytes = ByteArray(16)

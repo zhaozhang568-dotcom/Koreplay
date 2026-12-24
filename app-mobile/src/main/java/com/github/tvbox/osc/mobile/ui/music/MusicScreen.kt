@@ -1,6 +1,7 @@
 package com.github.tvbox.osc.mobile.ui.music
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Repeat
@@ -1276,6 +1276,10 @@ private fun ImmersivePlayer(context: Context) {
     }
     var lyricMode by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
+    // 手机返回键回音乐主页（先关队列抽屉），不再跳回软件主页
+    BackHandler {
+        if (showQueue) showQueue = false else MusicState.showPlayer = false
+    }
     val lines = remember(MusicState.lyric) { parseLrc(MusicState.lyric) }
     val curIdx = if (lines.isEmpty()) -1 else lines.indexOfLast { it.timeMs <= Player.positionMs }
     val coverScale by animateFloatAsState(
@@ -1288,11 +1292,8 @@ private fun ImmersivePlayer(context: Context) {
                 .padding(horizontal = 24.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 顶栏：下拉关闭 + 歌曲/歌词切换 + 音质
+            // 顶栏：歌曲/歌词切换 + 音质（返回走手机返回键，顶栏不放返回钮）
             Box(Modifier.fillMaxWidth().height(52.dp)) {
-                Icon(Icons.Rounded.KeyboardArrowDown, "关闭", tint = Color.White,
-                    modifier = Modifier.align(Alignment.CenterStart).size(34.dp)
-                        .clickable { MusicState.showPlayer = false }.padding(2.dp))
                 Row(Modifier.align(Alignment.Center).shadow(4.dp, RoundedCornerShape(50))
                     .clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.18f)).padding(4.dp)) {
                     for ((mode, label) in listOf(false to "歌曲", true to "歌词")) {
@@ -1305,7 +1306,7 @@ private fun ImmersivePlayer(context: Context) {
                                 .padding(horizontal = 26.dp, vertical = 9.dp))
                     }
                 }
-                Text(if (MusicState.losslessFirst) "无损" else MusicState.quality,
+                Text("自动音质",
                     color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.CenterEnd).clip(RoundedCornerShape(50))
                         .background(FieldBg).padding(horizontal = 10.dp, vertical = 4.dp))

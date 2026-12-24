@@ -136,13 +136,6 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    companion object {
-        /** 本进程是否已做过打开 App 的强制刷新；进程被杀重开会重置，
-         * 从后台切回、旋转屏幕、页面重组都不会重复刷。 */
-        @Volatile
-        private var coldStartForceRefreshDone = false
-    }
-
     /** force 为真时重新拉取接口配置。每次打开 App（冷启动）第一次 load
      * 无条件强制刷新一次：不用缓存重拉配置与 JAR 并清站源缓存。
      * 旧逻辑只靠登录标记 + 延迟 2 秒的任务，已登录直接打开不刷，
@@ -1641,5 +1634,9 @@ class HomeViewModel : ViewModel() {
         /** 冷启动计时只记进程里的第一次首页 */
         @Volatile var startupRecorded = false
         @Volatile var instantAtMs = -1L
+
+        /** 本进程是否已做过打开 App 的强制刷新；进程被杀重开会重置，
+         * 从后台切回、旋转屏幕、页面重组都不会重复刷。 */
+        @Volatile var coldStartForceRefreshDone = false
     }
 }

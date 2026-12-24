@@ -45,33 +45,58 @@ object AppUpdate {
 
     fun hasUpdate(release: Release): Boolean = release.build > BuildConfig.UPDATE_BUILD
 
-    suspend fun downloadAndInstall(context: Context, release: Release, onProgress: (Int) -> Unit) {
+    suspend fun downloadAndInstall(context: Context, release: Release, onProgress: (String) -> Unit) {
         val file = withContext(Dispatchers.IO) {
             val dir = File(context.cacheDir, "market-apks").apply { mkdirs() }
             val target = File(dir, "koreplay-update-${release.build}.apk")
-            val conn = (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15000
-                readTimeout = 30000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Koreplay")
-            }
-            val total = conn.contentLengthLong
-            conn.inputStream.use { input ->
-                target.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var done = 0L
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                        done += read
-                        if (total > 0) {
-                            val percent = (done * 100 / total).toInt()
-                            withContext(Dispatchers.Main) { onProgress(percent) }
+            // 直连 GitHub 慢/不通时依次走加速镜像；覆盖安装有签名校验，镜像改包也装不上
+            val urls = listOf(
+                release.apkUrl,
+                "https://ghfast.top/" + release.apkUrl,
+                "https://gh-proxy.com/" + release.apkUrl,
+            )
+            var lastError: Exception? = null
+            var downloaded = false
+            for (url in urls) {
+                try {
+                    val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 15000
+                        readTimeout = 30000
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "Koreplay")
+                    }
+                    if (conn.responseCode !in 200..299) error("HTTP " + conn.responseCode)
+                    val total = conn.contentLengthLong
+                    conn.inputStream.use { input ->
+                        target.outputStream().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            var done = 0L
+                            var lastReport = 0L
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                output.write(buffer, 0, read)
+                                done += read
+                                if (done - lastReport >= 512 * 1024) {
+                                    lastReport = done
+                                    val label = if (total > 0) {
+                                        "下载中 " + (done * 100 / total) + "%"
+                                    } else {
+                                        "下载中 " + (done / 1048576) + "MB"
+                                    }
+                                    withContext(Dispatchers.Main) { onProgress(label) }
+                                }
+                            }
                         }
                     }
+                    if (target.length() < 1024 * 1024) error("文件太小")
+                    downloaded = true
+                    break
+                } catch (e: Exception) {
+                    lastError = e
                 }
             }
+            if (!downloaded) throw lastError ?: IllegalStateException("下载失败")
             target
         }
         val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)

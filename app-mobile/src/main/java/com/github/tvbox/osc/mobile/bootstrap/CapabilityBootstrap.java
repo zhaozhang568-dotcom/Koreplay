@@ -172,6 +172,7 @@ public final class CapabilityBootstrap {
                 if (provided.contains(supported)) { abi = supported; break; }
             }
             if (abi == null) throw new SecurityException("Unsupported capability ABI");
+            extractBuiltinPlugins(context, apk, abi);
             Map<String, JSONObject> candidates = new LinkedHashMap<>();
             Map<String, byte[]> pluginKeys = new LinkedHashMap<>();
             Map<String, byte[]> pluginManifests = new LinkedHashMap<>();
@@ -1063,6 +1064,28 @@ public final class CapabilityBootstrap {
         return result.toByteArray();
     }
 
+    /** Self-contained release: builtin plugin packages embedded in the APK are installed on
+     *  first launch and refreshed whenever the embedded copy changes (host update). */
+    private static void extractBuiltinPlugins(Context context, ZipFile apk, String abi) throws Exception {
+        String prefix = "assets/koreplay/builtin/";
+        String suffix = "-" + abi + ".koreplugin";
+        File dir = new File(context.getNoBackupFilesDir(), "plugins");
+        Enumeration<? extends ZipEntry> entries = apk.entries();
+        while (entries.hasMoreElements()) {
+            ZipEntry entry = entries.nextElement();
+            String name = entry.getName();
+            if (entry.isDirectory() || !name.startsWith(prefix) || !name.endsWith(suffix)) continue;
+            String fileName = name.substring(prefix.length());
+            if (fileName.contains("/")) continue;
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create plugin storage");
+            File target = new File(dir, fileName);
+            byte[] embedded;
+            try (InputStream stream = apk.getInputStream(entry)) { embedded = readAll(stream); }
+            if (target.isFile() && target.length() == embedded.length
+                    && hash(target).equals(hex(sha(embedded)))) continue;
+            atomicWrite(target, new ByteArrayInputStream(embedded));
+        }
+    }
     private static void atomicWrite(File target, InputStream stream) throws IOException {        File temporary = File.createTempFile("install-", ".tmp", target.getParentFile());
         try {
             try (FileOutputStream output = new FileOutputStream(temporary)) {

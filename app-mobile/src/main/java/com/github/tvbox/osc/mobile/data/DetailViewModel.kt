@@ -726,6 +726,8 @@ class DetailViewModel : ViewModel() {
 
     /** 解析当前集；优先复用已命中的 L1/L2 预加载结果（或合并在途请求），未命中再走实时解析。 */
     fun play(episodeIndex: Int, autoplay: Boolean = true) {
+        // 手动播放重置自动换源计数（自动换源过程中触发的播放不重置）
+        if (!autoSwitching) autoSwitchTried.clear()
         val current = _state.value
         val preferredName = if (current.sourceIndex == current.playingSourceIndex) {
             current.qualities.getOrNull(current.qualityIndex)?.name
@@ -839,7 +841,7 @@ class DetailViewModel : ViewModel() {
      * 播放失败自动切换站源：其他可搜索源搜同名（精确名优先），
      * 换过去播同一集并恢复进度；新源再失败继续换下一个，最多试 5 个站源。
      */
-    fun autoSwitchSourceOnFailure(failed: PlayRequest, position: Long): Boolean {
+    fun autoSwitchSourceOnFailure(failed: PlayRequest, position: Long, failedEpisodeIndex: Int = -1): Boolean {
         if (!PlaybackPrefs.autoSwitchSource) return false
         if (failed.isLive || failed.audioOnly) return false
         val current = _state.value
@@ -851,7 +853,8 @@ class DetailViewModel : ViewModel() {
         autoSwitching = true
         autoSwitchEpisodeName = failed.title.substringAfter(" · ", "").trim()
         autoSwitchPosition = position
-        val episodeIndex = current.playingEpisodeIndex.takeIf { it >= 0 } ?: current.episodeIndex
+        val episodeIndex = failedEpisodeIndex.takeIf { it >= 0 }
+            ?: current.playingEpisodeIndex.takeIf { it >= 0 } ?: current.episodeIndex
         _state.update { it.copy(message = "播放失败，正在自动切换站源…") }
         viewModelScope.launch {
             val normalize = { text: String -> text.lowercase().filter { it.isLetterOrDigit() } }
@@ -880,7 +883,7 @@ class DetailViewModel : ViewModel() {
                     // 这个站源详情也挂了，记下并继续换下一个
                     autoSwitchTried.add(next.sourceKey)
                     autoSwitching = false
-                    autoSwitchSourceOnFailure(failed, position)
+                    autoSwitchSourceOnFailure(failed, position, episodeIndex)
                 },
                 resumeIndex = episodeIndex,
                 requestedAutoplay = true,
@@ -900,6 +903,8 @@ class DetailViewModel : ViewModel() {
         val episode = playSource.episodes.getOrNull(episodeIndex) ?: return
         android.widget.Toast.makeText(context, "正在解析下载地址…", android.widget.Toast.LENGTH_SHORT).show()
         viewModelScope.launch {
+            // 解析失败只提示，不闪退（此前 IOException 未捕获直接崩）
+            try {
             when (val outcome = resolveEpisodePayload(
                 sourceInfo = info,
                 sourceIndex = current.sourceIndex,
@@ -928,6 +933,15 @@ class DetailViewModel : ViewModel() {
                     android.widget.Toast.makeText(context, "该集需推送解析，暂不支持下载", android.widget.Toast.LENGTH_SHORT).show()
                 is ResolveOutcome.Failure ->
                     android.widget.Toast.makeText(context, outcome.message, android.widget.Toast.LENGTH_SHORT).show()
+            }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                android.widget.Toast.makeText(
+                    context,
+                    error.message?.takeIf(String::isNotBlank) ?: "解析下载地址失败",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
             }
         }
     }
@@ -974,14 +988,24 @@ class DetailViewModel : ViewModel() {
         if (playUrl.startsWith("push://")) {
             return ResolveOutcome.PushRedirect(playUrl)
         }
-        val resolved = com.github.tvbox.osc.mobile.data.push.MobilePlayResolver.resolve(
-            result,
-            sourceInfo.sourceKey,
-            playSource.flag,
-            playUrl,
-            parseHeaders(result),
-            allowInteractiveChallenge = allowInteractiveChallenge,
-        )
+        // 解析器全军覆没（聚合解析 superParse 等）抛 IOException 是正常失败，
+        // 转 Failure 交上层提示/自动换源，绝不能冒泡到协程里闪退
+        val resolved = try {
+            com.github.tvbox.osc.mobile.data.push.MobilePlayResolver.resolve(
+                result,
+                sourceInfo.sourceKey,
+                playSource.flag,
+                playUrl,
+                parseHeaders(result),
+                allowInteractiveChallenge = allowInteractiveChallenge,
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            return ResolveOutcome.Failure(
+                error.message?.takeIf(String::isNotBlank) ?: "解析播放地址失败",
+            )
+        }
         val pageUrl = playUrl
         playUrl = resolved.url
         val headers = resolved.headers
@@ -1161,7 +1185,19 @@ class DetailViewModel : ViewModel() {
                 )) {
                     is ResolveOutcome.Failure -> {
                         if (requestId != playRequestId) return@launch
-                        _state.update { it.copy(message = outcome.message) }
+                        _state.update { it.copy(message = outcome.message, resolving = false) }
+                        // 解析失败同样走自动换源（开关关/找不到同名时只留上面的提示）
+                        autoSwitching = false
+                        autoSwitchSourceOnFailure(
+                            PlayRequest(
+                                title = "${sourceInfo.name} · ${episode.name}",
+                                url = "",
+                                headers = emptyMap(),
+                                isLive = false,
+                            ),
+                            resumeAt,
+                            episodeIndex,
+                        )
                     }
                     is ResolveOutcome.PushRedirect -> {
                         if (requestId != playRequestId) return@launch

@@ -191,6 +191,7 @@ internal object Search {
                     albumId = item.optString("albumid"),
                     intervalSec = item.optString("duration").toIntOrNull()
                         ?: item.optInt("song_duration"),
+                    img = "https://artistpicserver.kuwo.cn/pic.web?corp=kuwo&type=rid_pic&pictype=500&size=500&rid=$id",
                 )
             )
         }

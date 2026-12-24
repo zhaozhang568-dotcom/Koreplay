@@ -1584,27 +1584,38 @@ private fun ImmersivePlayer(context: Context) {
                         val listState = rememberLazyListState()
                         LaunchedEffect(curIdx, MusicState.lyricScroll) {
                             if (MusicState.lyricScroll && curIdx >= 0) {
-                                listState.animateScrollToItem(curIdx, -420)
+                                listState.animateScrollToItem(
+                                    curIdx, -420,
+                                    androidx.compose.animation.core.tween(650),
+                                )
                             }
                         }
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(22.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 220.dp),
                         ) {
                             itemsIndexed(lines) { i, line ->
                                 val on = i == curIdx
                                 val alpha by animateFloatAsState(if (on) 1f else 0.45f, tween(300), label = "lrcAlpha")
-                                Text(line.text,
-                                    color = Color.White.copy(alpha = alpha),
-                                    fontSize = if (on) 22.sp else 17.sp,
-                                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                                    lineHeight = if (on) 30.sp else 24.sp,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth().clickable { Player.seekTo(line.timeMs) }
-                                        .padding(horizontal = 8.dp))
+                                val fs by animateFloatAsState(if (on) 21f else 17f, tween(350), label = "lrcSize")
+                                // 固定行高容器：字号渐变不改变布局高度，滚动不再抖动
+                                Box(
+                                    Modifier.fillMaxWidth().height(56.dp)
+                                        .clickable { Player.seekTo(line.timeMs) }
+                                        .padding(horizontal = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(line.text,
+                                        color = Color.White.copy(alpha = alpha),
+                                        fontSize = fs.sp,
+                                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                                        lineHeight = 28.sp,
+                                        maxLines = 2,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                }
                             }
                         }
                     }

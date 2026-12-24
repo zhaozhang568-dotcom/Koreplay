@@ -123,6 +123,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -161,6 +162,21 @@ internal object MusicState {
     var favorites by mutableStateOf<List<Song>>(emptyList())
     var repeatOne by mutableStateOf(false)
     var viewMode by mutableStateOf("home") // home/playlists/chart/singers
+    var pendingTab by mutableStateOf<Int?>(null)
+    var sleepMinutes by mutableStateOf(0)
+    private var sleepJob: Job? = null
+    fun setSleepTimer(minutes: Int) {
+        sleepJob?.cancel(); sleepJob = null; sleepMinutes = minutes
+        if (minutes > 0) {
+            status = "定时关闭：${minutes}分钟后停止播放"
+            sleepJob = scope.launch { delay(minutes * 60_000L); Player.stop(); sleepMinutes = 0; status = "定时关闭已停止播放" }
+        } else status = "定时关闭已取消"
+    }
+    fun replayCurrent(context: Context) {
+        val song = Player.current ?: return
+        urlCache.remove(cacheKey(song))
+        playAt(context, Player.queue, Player.queueIndex)
+    }
     fun isFav(song: Song) = favorites.any { it.source==song.source && it.songmid==song.songmid }
     fun toggleFav(context: Context, song: Song) { favorites = if (isFav(song)) favorites.filterNot{it.source==song.source&&it.songmid==song.songmid} else listOf(song)+favorites; Store.saveFavorites(context, favorites) }
 
@@ -364,8 +380,10 @@ internal object MusicState {
                 // 音源没声明这个平台（如杰翔不支持汽水 qs）直接跳过，不报未知音源
                 if (rt.platformQualitys.isNotEmpty() && song.source !in rt.platformQualitys) continue
                 val declared = rt.platformQualitys[song.source]
-                val qualities = if (declared.isNullOrEmpty()) listOf("flac", "320k", "128k")
-                    else ladder.filter { it in declared }.ifEmpty { listOf("320k", "128k") }
+                val capIdx = when (quality) { "flac" -> 1; "320k" -> 2; "128k" -> 3; else -> 0 }
+                val qualities = (if (declared.isNullOrEmpty()) listOf("flac", "320k", "128k")
+                    else ladder.filter { it in declared }.ifEmpty { listOf("320k", "128k") })
+                    .filter { ladder.indexOf(it) >= capIdx }.ifEmpty { listOf(ladder[capIdx]) }
                 val timeoutMs = if (index == 0) 20000L else 12000L
                 val jobs = qualities.map { q ->
                     q to scope.async {
@@ -555,6 +573,7 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { MusicState.ensureLoaded(context); MusicState.loadChart(); MusicState.loadPlaylists() }
     var tab by remember { mutableStateOf(0) } // 0主页 1设置 2收藏 3本地 4搜索
+    LaunchedEffect(MusicState.pendingTab) { MusicState.pendingTab?.let { tab = it; MusicState.pendingTab = null } }
     // 收藏/本地/搜索/设置页按手机返回先回音乐主页，不跳软件主页；播放页返回由播放页自己处理
     BackHandler(enabled = !MusicState.showPlayer && tab != 0) { tab = 0 }
     val titles = listOf("主页", "设置", "收藏", "本地", "搜索")
@@ -1270,7 +1289,7 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
         if (section == "play") {
         SectionTitle("播放音质")
         Segmented(
-            listOf("128k" to "128k", "320k" to "320k", "flac" to "无损"),
+            listOf("auto" to "自动", "128k" to "128k", "320k" to "320k", "flac" to "无损"),
             MusicState.quality,
         ) { MusicState.setQuality(context, it) }
         Spacer(Modifier.height(6.dp))
@@ -1411,6 +1430,8 @@ private fun ImmersivePlayer(context: Context) {
     }
     var lyricMode by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
+    var showQuality by remember { mutableStateOf(false) }
+    var showTimer by remember { mutableStateOf(false) }
     // 手机返回键回音乐主页（先关队列抽屉），不再跳回软件主页
     BackHandler {
         if (showQueue) showQueue = false else MusicState.showPlayer = false
@@ -1644,16 +1665,14 @@ private fun ImmersivePlayer(context: Context) {
                 PlayerAction(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "收藏",
                     if (fav) Accent else Color.White) { MusicState.toggleFav(context, current) }
                 PlayerAction(Icons.Rounded.Person, "歌手", Color.White) {
-                    MusicState.keyword = current.singer
+                    MusicState.keyword = current.singer.substringBefore('/').trim()
+                    MusicState.platform = current.source
+                    MusicState.pendingTab = 4
                     MusicState.search(context)
                     MusicState.showPlayer = false
                 }
-                PlayerAction(Icons.Rounded.HighQuality, "音质", Color.White) {
-                    MusicState.status = "自动音质：优先最高档，失败自动降级换源"
-                }
-                PlayerAction(Icons.Rounded.Timer, "定时", Color.White) {
-                    MusicState.status = "定时关闭在音乐设置里"
-                }
+                PlayerAction(Icons.Rounded.HighQuality, "音质", Color.White) { showQuality = true }
+                PlayerAction(Icons.Rounded.Timer, if (MusicState.sleepMinutes > 0) "定时${MusicState.sleepMinutes}分" else "定时", Color.White) { showTimer = true }
                 PlayerAction(Icons.Rounded.SwapHoriz, "切源", Color.White) {
                     val list = MusicState.sources
                     if (list.size > 1) {
@@ -1664,6 +1683,41 @@ private fun ImmersivePlayer(context: Context) {
                 }
             }
             Spacer(Modifier.height(14.dp))
+        }
+        if (showQuality || showTimer) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
+                .clickable { showQuality = false; showTimer = false }) {
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(CardBg)
+                    .clickable(enabled = false) {}
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(if (showQuality) "选择音质（选完按新音质重播当前歌）" else "定时关闭",
+                        color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    if (showQuality) {
+                        for ((q, label) in listOf("auto" to "自动（最高优先）", "flac" to "无损 FLAC", "320k" to "320k", "128k" to "128k")) {
+                            val on = MusicState.quality == q
+                            Text((if (on) "● " else "○ ") + label, color = if (on) Accent else Color.White,
+                                fontSize = 16.sp,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                    .background(if (on) Accent.copy(alpha = 0.18f) else Color.Transparent)
+                                    .clickable { MusicState.setQuality(context, q); showQuality = false; MusicState.replayCurrent(context) }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp))
+                        }
+                    } else {
+                        for (m in listOf(15, 30, 45, 60, 90, 0)) {
+                            val on = MusicState.sleepMinutes == m
+                            Text((if (on) "● " else "○ ") + if (m == 0) "关闭定时" else "${m}分钟后停止",
+                                color = if (on) Accent else Color.White, fontSize = 16.sp,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                    .background(if (on) Accent.copy(alpha = 0.18f) else Color.Transparent)
+                                    .clickable { MusicState.setSleepTimer(m); showTimer = false }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
         }
         // 播放队列底部抽屉
         if (showQueue) {

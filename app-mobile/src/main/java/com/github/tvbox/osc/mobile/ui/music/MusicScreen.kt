@@ -1053,6 +1053,42 @@ private fun PlaylistSection(context: Context, title: String, playlists: List<Pla
 }
 
 @Composable
+@Composable
+private fun EqualizerBars(playing: Boolean) {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "eq")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * Math.PI).toFloat(),
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(1100, easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart,
+        ),
+        label = "eqPhase",
+    )
+    val energy by animateFloatAsState(if (playing) 1f else 0.08f, tween(450), label = "eqEnergy")
+    Canvas(Modifier.fillMaxWidth().height(38.dp)) {
+        val bars = 40
+        val gap = size.width / bars
+        val barW = gap * 0.52f
+        for (i in 0 until bars) {
+            val seed = kotlin.math.sin(i * 12.9898f) * 43758.5453f
+            val rnd = seed - kotlin.math.floor(seed)
+            val wave = 0.5f + 0.5f * kotlin.math.sin(phase * (1.6f + rnd * 1.8f) + i * 0.85f)
+            val wave2 = 0.5f + 0.5f * kotlin.math.sin(phase * 3.1f - i * 0.45f)
+            val centerBoost = 1f - kotlin.math.abs(i - bars / 2f) / (bars / 2f) * 0.35f
+            val h = (0.10f + 0.90f * wave * wave2 * centerBoost) * energy
+            val barH = (size.height * h).coerceAtLeast(3f)
+            val x = i * gap + (gap - barW) / 2f
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.35f + 0.65f * h),
+                topLeft = androidx.compose.ui.geometry.Offset(x, (size.height - barH) / 2f),
+                size = androidx.compose.ui.geometry.Size(barW, barH),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW / 2f, barW / 2f),
+            )
+        }
+    }
+}
+
 private fun SongRow(song: Song, playing: Boolean, rank: Int = 0, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onClick() }
@@ -1618,7 +1654,10 @@ private fun ImmersivePlayer(context: Context) {
                     modifier = Modifier.weight(1f))
                 Text(fmtTime(Player.durationMs), color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp)
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(6.dp))
+            // 柱状频谱：播放时跟着节奏跳动，暂停时落平
+            EqualizerBars(playing = Player.playing)
+            Spacer(Modifier.height(6.dp))
             // 控制行：顺序/单曲、上一首、红色大圆、下一首、队列数
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {

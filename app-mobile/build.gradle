@@ -117,8 +117,8 @@ android {
             dimension "mode"
             minSdk 26
             ndk {
-                // The host APK and its runtime plugins cover both supported ARM ABIs.
-                abiFilters 'armeabi-v7a', 'arm64-v8a'
+                // 影视车只出 arm64 包：砍 32 位 native 库减体积，64 位手机功能无损。
+                abiFilters 'arm64-v8a'
             }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), rootProject.file('app-mobile/proguard-rules.pro'), rootProject.file('core/proguard-python.pro')
         }
@@ -244,7 +244,11 @@ android {
             def extensionRoot = file('src/main/java/com/github/tvbox/osc/mobile/ext')
             def debugExtensions = (extensionRoot.listFiles()?.findAll { it.isDirectory() && new File(it, 'PluginEntry.kt').isFile() }*.name ?: []).sort().join(',')
             buildConfigField 'String', 'DEBUG_EXTENSIONS', '"' + debugExtensions + '"'
-            minifyEnabled false
+            // 精简：开 R8 裁剪 dex（规则同正式版，-dontobfuscate 不改名）。
+            // 不切 release buildType：真 Release 会触发官方证书/能力包完整性校验，自编包起不来；
+            // 保持 debug 变体可保包名、固定签名覆盖安装与未签插件直装。
+            minifyEnabled true
+            shrinkResources false
             // debug 独立包名，和正式包共存，上机验证不用卸载正式版
             applicationIdSuffix '.debug'
             versionNameSuffix '.debug'
@@ -379,8 +383,7 @@ def stageMpvNativeLibs = tasks.register('stageMpvNativeLibs', Copy) {
     def mpvAar = configurations.detachedConfiguration(
         dependencies.create('io.github.midasvo:libmpv:1.5.1@aar')).files.find { it.name.startsWith('libmpv') }
     from(zipTree(mpvAar)) {
-        include 'jni/arm64-v8a/libav*.so', 'jni/arm64-v8a/libsw*.so', 'jni/arm64-v8a/libc++_shared.so',
-                'jni/armeabi-v7a/libav*.so', 'jni/armeabi-v7a/libsw*.so', 'jni/armeabi-v7a/libc++_shared.so'
+        include 'jni/arm64-v8a/libav*.so', 'jni/arm64-v8a/libsw*.so', 'jni/arm64-v8a/libc++_shared.so'
         eachFile { f -> f.path = f.path.replace('jni/', '') }
         includeEmptyDirs = false
     }

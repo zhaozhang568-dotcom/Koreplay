@@ -32,8 +32,8 @@ android {
             dimension "mode"
             minSdk 24
             ndk {
-                // Build Python and native runtime plugins for both ARM ABIs.
-                abiFilters 'armeabi-v7a', 'arm64-v8a'
+                // 影视车只出 arm64 包。
+                abiFilters 'arm64-v8a'
             }
         }
     }

@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("影视车精简", "2026-12-24", "安装包精简：只出 arm64 包（砍 32 位 native 库）并开 R8 裁剪 dex，功能与流畅度不变；包名与固定签名不变，可直接覆盖安装"),
         Entry("影视车日志3", "2026-12-24", "更新日志只保留影视车二开记录，删除上游历史条目；syncChangelog 改为不自动追加，防止上游记录被加回来"),
         Entry("影视车日志2", "2026-12-24", "更新日志改追加式：每次更新顶部加带日期新条目、旧条目全部保留，构建永不自动覆盖；syncChangelog 摘除 preBuild 且手动运行也只追加缺失"),
         Entry("影视车编译修复", "2026-12-24", "编译失败修复：HomeViewModel 重复 companion object 合并，冷启动强制刷新正常出包"),

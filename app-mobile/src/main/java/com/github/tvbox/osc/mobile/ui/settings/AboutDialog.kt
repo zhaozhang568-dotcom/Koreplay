@@ -73,9 +73,9 @@ internal fun AboutDialog(
     val checkUpdate: () -> Unit = {
         val release = pendingUpdate
         if (release != null) {
-            updateState = "下载中 0%"
+            updateState = "下载中..."
             scope.launch {
-                runCatching { AppUpdate.downloadAndInstall(context, release) { updateState = "下载中 $it%" } }
+                runCatching { AppUpdate.downloadAndInstall(context, release) { updateState = it } }
                     .onFailure { updateState = "下载失败，点按重试" }
             }
         } else {

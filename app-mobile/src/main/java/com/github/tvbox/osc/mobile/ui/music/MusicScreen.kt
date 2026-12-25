@@ -465,7 +465,7 @@ internal object MusicState {
         lyric = ""
         scope.launch {
             try {
-                val urls = resolveFast(context, song, token)
+                val urls = if (song.source == "local") listOf(song.songmid) else resolveFast(context, song, token)
                 if (token != playToken) return@launch
                 status = null
                 consecutiveFailures = 0
@@ -685,15 +685,70 @@ private fun FavPane(context: Context, modifier: Modifier) {
 
 @Composable
 private fun LocalPane(context: Context, modifier: Modifier, goTab: (Int) -> Unit) {
+    var localSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var localMsg by remember { mutableStateOf("") }
+    fun scanLocal() {
+        val list = mutableListOf<Song>()
+        runCatching {
+            val uri = android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            val proj = arrayOf(android.provider.MediaStore.Audio.Media._ID,
+                android.provider.MediaStore.Audio.Media.TITLE,
+                android.provider.MediaStore.Audio.Media.ARTIST,
+                android.provider.MediaStore.Audio.Media.DURATION)
+            context.contentResolver.query(uri, proj,
+                android.provider.MediaStore.Audio.Media.IS_MUSIC + "!=0", null,
+                android.provider.MediaStore.Audio.Media.TITLE + " ASC")?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    list.add(Song(source = "local",
+                        songmid = android.content.ContentUris.withAppendedId(uri, id).toString(),
+                        name = c.getString(1) ?: "未知歌曲",
+                        singer = c.getString(2) ?: "未知歌手",
+                        intervalSec = ((c.getLong(3)) / 1000).toInt()))
+                }
+            }
+        }
+        localSongs = list
+        localMsg = if (list.isEmpty()) "没扫到本地音乐" else "本地音乐 ${list.size} 首"
+    }
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scanLocal() else localMsg = "没给音乐权限，读不了本地音乐"
+    }
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("本地", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Column(Modifier.clip(RoundedCornerShape(20.dp)).background(CardBg).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("已导入音源 ${MusicState.sources.size} 个", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text(MusicState.sources.firstOrNull { it.id == MusicState.currentSourceId }?.let { "当前 · ${it.name}" } ?: "还没导入音源",
-                color = TextGray, fontSize = 13.sp)
-            Text("去设置导入/切换音源", color = Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable { goTab(1) }.padding(vertical = 4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(CardBg).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("音源", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("已导入 ${MusicState.sources.size} 个", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(MusicState.sources.firstOrNull { it.id == MusicState.currentSourceId }?.let { "当前 · ${it.name}" } ?: "还没导入音源",
+                    color = TextGray, fontSize = 13.sp, maxLines = 2)
+                Text("去设置导入/切换", color = Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { goTab(1) }.padding(vertical = 4.dp))
+            }
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(CardBg).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("本地音乐", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(if (localMsg.isBlank()) "读取手机里的音乐" else localMsg,
+                    color = TextGray, fontSize = 13.sp, maxLines = 2)
+                Text("读取本地音乐", color = Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable {
+                        val perm = if (android.os.Build.VERSION.SDK_INT >= 33)
+                            android.Manifest.permission.READ_MEDIA_AUDIO
+                        else android.Manifest.permission.READ_EXTERNAL_STORAGE
+                        if (androidx.core.content.ContextCompat.checkSelfPermission(context, perm) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED) scanLocal()
+                        else permLauncher.launch(perm)
+                    }.padding(vertical = 4.dp))
+            }
+        }
+        if (localSongs.isNotEmpty()) {
+            Text("本地音乐", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Column(Modifier.clip(RoundedCornerShape(20.dp)).background(CardBg)) {
+                localSongs.forEachIndexed { index, song ->
+                    SongRow(song, playing = Player.current == song) { MusicState.playAt(context, localSongs, index) }
+                }
+            }
         }
         Text("播放队列", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         if (Player.queue.isEmpty()) Text("暂无队列，先去推荐里点一首", color = TextGray, fontSize = 14.sp)

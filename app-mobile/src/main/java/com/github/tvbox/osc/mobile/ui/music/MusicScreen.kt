@@ -147,10 +147,9 @@ internal object MusicState {
     var chartPlatform by mutableStateOf<String?>(null)
     var chartKind by mutableStateOf("hot")
     var chartLoading by mutableStateOf(false)
-    var recPlaylists by mutableStateOf<List<Playlist>>(emptyList())
-    var hqPlaylists by mutableStateOf<List<Playlist>>(emptyList())
-    var kuwoPlaylists by mutableStateOf<List<Playlist>>(emptyList())
-    var playlistsLoaded by mutableStateOf(false)
+    // 各平台首页甄选歌单（只音拉法），按平台缓存，互不冒充
+    var homePlaylists by mutableStateOf<Map<String, List<Playlist>>>(emptyMap())
+    private val playlistsLoading = mutableSetOf<String>()
     var status by mutableStateOf<String?>(null)
     var lyric by mutableStateOf("")
     var showLyric by mutableStateOf(false)
@@ -294,15 +293,16 @@ internal object MusicState {
     }
 
     fun loadPlaylists() {
-        if (playlistsLoaded) return
-        playlistsLoaded = true
+        val plat = platform
+        if (homePlaylists.containsKey(plat) || !playlistsLoading.add(plat)) return
         scope.launch {
             try {
-                recPlaylists = withContext(Dispatchers.IO) { Search.playlists("rec") }
-                hqPlaylists = withContext(Dispatchers.IO) { Search.playlists("hq") }
-                kuwoPlaylists = withContext(Dispatchers.IO) { Search.kuwoPlaylists() }
+                val list = withContext(Dispatchers.IO) { Search.homePlaylists(plat) }
+                homePlaylists = homePlaylists + (plat to list)
             } catch (e: Exception) {
-                // 推荐区拉不到就隐藏，不打扰
+                homePlaylists = homePlaylists + (plat to emptyList())
+            } finally {
+                playlistsLoading.remove(plat)
             }
         }
     }
@@ -313,13 +313,10 @@ internal object MusicState {
         status = "加载歌单：${playlist.name}"
         scope.launch {
             try {
-                val isKuwo = playlist.id.startsWith("kw:")
-                val result = withContext(Dispatchers.IO) {
-                    if (isKuwo) Search.kuwoPlaylistTracks(playlist.id.removePrefix("kw:"))
-                    else Search.playlistTracks(playlist.id)
-                }
+                val result = withContext(Dispatchers.IO) { Search.playlistTracksById(playlist.id) }
                 songs = result
-                platform = if (isKuwo) "kw" else "wy"
+                platform = playlist.id.substringBefore(":", "wy")
+                    .takeIf { it in Search.platforms.map { p -> p.first } } ?: "wy"
                 status = if (result.isEmpty()) "歌单没拉到歌曲" else "歌单 · ${playlist.name}"
             } catch (e: Exception) {
                 status = "歌单加载失败：${e.message}"
@@ -742,7 +739,7 @@ private fun PlatformRow(context: Context) {
             val on = MusicState.platform == code
             Row(Modifier.clip(RoundedCornerShape(50)).background(if (on) Accent else Color.Transparent)
                 .clickable {
-                    MusicState.platform = code; MusicState.viewMode = "home"; MusicState.loadChart()
+                    MusicState.platform = code; MusicState.viewMode = "home"; MusicState.loadChart(); MusicState.loadPlaylists()
                 }.padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(colors[code] ?: Accent),
@@ -836,7 +833,7 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("频道", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 val covers = (MusicState.chartSongs.map { it.img } +
-                    MusicState.recPlaylists.map { it.img }).filter { it.isNotBlank() }
+                    (MusicState.homePlaylists[MusicState.platform] ?: emptyList()).map { it.img }).filter { it.isNotBlank() }
                 fun coverAt(i: Int) = covers.getOrNull(i) ?: ""
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     ChannelCard("热歌榜", coverAt(0), Modifier.weight(1f)) {
@@ -878,13 +875,19 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
                 item { SongListCard(context, MusicState.chartSongs.take(30)) }
             }
             "playlists" -> {
-                if (MusicState.recPlaylists.isNotEmpty()) item { PlaylistSection(context, "$platName · 甄选歌单", MusicState.recPlaylists) }
-                if (MusicState.hqPlaylists.isNotEmpty()) item { PlaylistGrid(context, "更多宝藏歌单", MusicState.hqPlaylists) }
+                val pls = MusicState.homePlaylists[MusicState.platform] ?: emptyList()
+                if (pls.isNotEmpty()) {
+                    item { PlaylistSection(context, "$platName · 甄选歌单", pls.take(12)) }
+                    if (pls.size > 12) item { PlaylistGrid(context, "更多$platName歌单", pls.drop(12)) }
+                } else item {
+                    Text("$platName暂无歌单推荐，先听榜单吧", color = TextGray, fontSize = 15.sp)
+                }
             }
             else -> {
-                if (MusicState.platform == "kw" && MusicState.kuwoPlaylists.isNotEmpty()) {
-                    item { PlaylistSection(context, "酷我 · 歌单推荐", MusicState.kuwoPlaylists.take(12)) }
-                    item { PlaylistGrid(context, "更多酷我歌单", MusicState.kuwoPlaylists.drop(12)) }
+                val homePls = MusicState.homePlaylists[MusicState.platform] ?: emptyList()
+                if (homePls.isNotEmpty()) {
+                    item { PlaylistSection(context, "$platName · 甄选歌单", homePls.take(12)) }
+                    if (homePls.size > 12) item { PlaylistGrid(context, "更多$platName歌单", homePls.drop(12)) }
                 }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -899,11 +902,7 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
                         SongListCard(context, MusicState.chartSongs.take(10))
                     }
                 }
-                if (MusicState.recPlaylists.isNotEmpty())
-                    item { PlaylistSection(context, "$platName · 甄选歌单", MusicState.recPlaylists) }
                 item { SingerSection(context) }
-                if (MusicState.hqPlaylists.isNotEmpty())
-                    item { PlaylistGrid(context, "更多宝藏歌单", MusicState.hqPlaylists) }
             }
         }
         item { Spacer(Modifier.height(8.dp)) }

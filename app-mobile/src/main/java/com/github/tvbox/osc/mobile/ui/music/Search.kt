@@ -162,7 +162,7 @@ internal object Search {
             val id = item.optLong("id")
             val name = cleanText(item.optString("name"))
             if (id <= 0 || name.isBlank()) continue
-            out.add(Playlist(id.toString(), name,
+            out.add(Playlist("wy:$id", name,
                 item.optString("picUrl").ifBlank { item.optString("coverImgUrl") },
                 item.optLong("playCount")))
         }
@@ -208,6 +208,117 @@ internal object Search {
                 img = item.optString("albumpic").ifBlank {
                     "https://artistpicserver.kuwo.cn/pic.web?corp=kuwo&type=rid_pic&pictype=500&size=500&rid=$id"
                 }))
+        }
+        return songs
+    }
+
+    /** 首页甄选歌单（只音4.6.0同款拉法，2026-12-25实测）：
+     * kw getRcmPlayList / tx fcg_get_diss_by_tag / wy personalized / kg search/special。
+     * mg、qs 只音走登录态接口（汽水 luna discover免登录404），无免登录歌单接口，返回空保留榜单首页。 */
+    fun homePlaylists(platform: String): List<Playlist> = when (platform) {
+        "kw" -> kuwoPlaylists()
+        "tx" -> qqPlaylists()
+        "wy" -> playlists("rec") + playlists("hq")
+        "kg" -> kugouPlaylists()
+        else -> emptyList()
+    }
+
+    /** 按歌单id前缀分发拉歌曲，不跨平台冒充。 */
+    fun playlistTracksById(fullId: String): List<Song> = when {
+        fullId.startsWith("kw:") -> kuwoPlaylistTracks(fullId.removePrefix("kw:"))
+        fullId.startsWith("tx:") -> qqPlaylistTracks(fullId.removePrefix("tx:"))
+        fullId.startsWith("kg:") -> kugouPlaylistTracks(fullId.removePrefix("kg:"))
+        else -> playlistTracks(fullId.removePrefix("wy:"))
+    }
+
+    private fun qqPlaylists(): List<Playlist> {
+        val url = "https://c.y.qq.com/splcloud/fcgi-bin/fcg_get_diss_by_tag.fcg?picmid=1&rnd=0.5" +
+            "&g_tk=5381&loginUin=0&hostUin=0&format=json&inCharset=utf8&outCharset=utf-8" +
+            "&notice=0&platform=yqq.json&needNewCode=0&categoryId=10000000&sortId=5&sin=0&ein=23"
+        val root = JSONObject(Http.get(url, mapOf("Referer" to "https://y.qq.com/")).text)
+        val list = root.optJSONObject("data")?.optJSONArray("list") ?: return emptyList()
+        val out = mutableListOf<Playlist>()
+        for (i in 0 until list.length()) {
+            val item = list.optJSONObject(i) ?: continue
+            val id = item.optString("dissid")
+            val name = cleanText(item.optString("dissname"))
+            if (id.isBlank() || name.isBlank()) continue
+            out.add(Playlist("tx:$id", name, item.optString("imgurl"), item.optLong("listennum")))
+        }
+        return out
+    }
+
+    private fun qqPlaylistTracks(dissId: String): List<Song> {
+        val url = "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg" +
+            "?type=1&json=1&utf8=1&onlysong=0&new_format=1&disstid=$dissId"
+        var text = Http.get(url, mapOf("Referer" to "https://y.qq.com/")).text.trim()
+        if (text.startsWith("jsonCallback(")) text = text.removePrefix("jsonCallback(").removeSuffix(")")
+        val list = JSONObject(text).optJSONArray("cdlist")?.optJSONObject(0)
+            ?.optJSONArray("songlist") ?: return emptyList()
+        val songs = mutableListOf<Song>()
+        for (i in 0 until minOf(list.length(), 100)) {
+            val item = list.optJSONObject(i) ?: continue
+            val mid = item.optString("mid")
+            val name = cleanText(item.optString("name"))
+            if (mid.isBlank() || name.isBlank()) continue
+            val singers = item.optJSONArray("singer")
+            val singer = buildString {
+                if (singers != null) for (j in 0 until singers.length()) {
+                    val n = singers.optJSONObject(j)?.optString("name") ?: continue
+                    if (isNotEmpty()) append(" / ")
+                    append(n)
+                }
+            }
+            val album = item.optJSONObject("album")
+            val albumMid = album?.optString("mid") ?: ""
+            songs.add(Song(source = "tx", songmid = mid, name = name,
+                singer = cleanText(singer),
+                albumName = cleanText(album?.optString("name") ?: ""),
+                albumId = albumMid, intervalSec = item.optInt("interval"),
+                img = if (albumMid.isNotBlank())
+                    "https://y.gtimg.cn/music/photo_new/T002R300x300M000$albumMid.jpg" else ""))
+        }
+        return songs
+    }
+
+    private fun kugouPlaylists(): List<Playlist> {
+        val url = "http://mobilecdn.kugou.com/api/v3/search/special?version=9108&highlight=0" +
+            "&keyword=${Http.enc("热门歌单")}&page=1&pagesize=24"
+        val root = JSONObject(Http.get(url).text)
+        val list = root.optJSONObject("data")?.optJSONArray("info") ?: return emptyList()
+        val out = mutableListOf<Playlist>()
+        for (i in 0 until list.length()) {
+            val item = list.optJSONObject(i) ?: continue
+            val id = item.optLong("specialid").toString()
+            val name = cleanText(item.optString("specialname").replace(Regex("</?\\d+>"), ""))
+            if (id == "0" || name.isBlank()) continue
+            val img = (item.optString("imgurl").ifBlank { item.optString("img") })
+                .replace("{size}", "240")
+            out.add(Playlist("kg:$id", name, img, item.optLong("playcount")))
+        }
+        return out
+    }
+
+    private fun kugouPlaylistTracks(specialId: String): List<Song> {
+        val url = "http://mobilecdnbj.kugou.com/api/v3/special/song?version=9108&plat=0" +
+            "&pagesize=100&area_code=1&page=1&specialid=$specialId"
+        val root = JSONObject(Http.get(url).text)
+        val list = root.optJSONObject("data")?.optJSONArray("info") ?: return emptyList()
+        val songs = mutableListOf<Song>()
+        for (i in 0 until list.length()) {
+            val item = list.optJSONObject(i) ?: continue
+            val hash = item.optString("hash")
+            val filename = cleanText(item.optString("filename"))
+            val name = cleanText(item.optString("songname"))
+                .ifBlank { filename.substringAfter(" - ", filename) }
+            val singer = cleanText(item.optString("singername"))
+                .ifBlank { filename.substringBefore(" - ", "") }
+            if (hash.isBlank() || name.isBlank()) continue
+            songs.add(Song(source = "kg", songmid = hash, name = name, singer = singer,
+                albumId = item.optString("album_id"), intervalSec = item.optInt("duration"),
+                img = (item.optJSONObject("trans_param")?.optString("union_cover") ?: "")
+                    .replace("{size}", "240"),
+                hash = hash))
         }
         return songs
     }
@@ -600,9 +711,10 @@ internal object Search {
                     }
                 }
                 "kw" -> {
-                    // 酷我自家歌词接口，按歌曲 rid 精确取，不再跨平台猜配
-                    val url = "https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=${Http.enc(song.songmid)}"
-                    val list = JSONObject(Http.get(url, mapOf("Referer" to "https://m.kuwo.cn/")).text)
+                    // 只音同款酷我歌词接口 openapi getlyric，按 rid 精确取；
+                    // 新歌 songinfoandlrc 返回data:null，openapi能取到（2026-12-25实测）
+                    val url = "https://www.kuwo.cn/openapi/v1/www/lyric/getlyric?musicId=${Http.enc(song.songmid)}"
+                    val list = JSONObject(Http.get(url, mapOf("Referer" to "https://www.kuwo.cn/")).text)
                         .optJSONObject("data")?.optJSONArray("lrclist")
                     if (list == null) "" else buildString {
                         for (i in 0 until list.length()) {

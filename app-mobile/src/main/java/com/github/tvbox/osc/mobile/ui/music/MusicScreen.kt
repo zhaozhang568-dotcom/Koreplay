@@ -109,6 +109,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -1576,9 +1577,16 @@ private fun ImmersivePlayer(context: Context) {
         animationSpec = spring(dampingRatio = 0.7f, stiffness = 220f), label = "coverScale",
     )
     Box(Modifier.fillMaxSize().background(Color(0xFF2A2A2E))) {
-        BigCover(current.img, Modifier.fillMaxSize(), 0.dp)
+        // 封面只铺上半截，下半截同图雾化，避免小图拉满全屏发糊
+        BigCover(current.img, Modifier.fillMaxWidth().fillMaxHeight(0.58f).align(Alignment.TopCenter), 0.dp)
+        Box(Modifier.fillMaxWidth().fillMaxHeight(0.52f).align(Alignment.BottomCenter)) {
+            BigCover(current.img, Modifier.fillMaxSize().blur(48.dp), 0.dp)
+        }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            listOf(Color.Black.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.38f), Color.Black.copy(alpha = 0.72f)))))
+            0f to Color.Black.copy(alpha = 0.30f),
+            0.42f to Color.Transparent,
+            0.58f to Color.Black.copy(alpha = 0.45f),
+            1f to Color.Black.copy(alpha = 0.72f))))
         Column(
             Modifier.fillMaxSize().statusBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 10.dp),

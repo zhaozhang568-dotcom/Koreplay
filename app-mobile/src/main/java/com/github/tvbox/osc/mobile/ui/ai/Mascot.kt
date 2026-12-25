@@ -67,7 +67,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** AI 吉祥物：圆头小机器人，纯 Canvas 画，浮动+眨眼+偶尔挥手。 */
+/** AI 吉祥物：生成图抠图，浮动+挥手摆动。 */
 @Composable
 fun AiMascot(modifier: Modifier = Modifier, waving: Boolean = false) {
     val transition = rememberInfiniteTransition(label = "mascot")
@@ -75,71 +75,18 @@ fun AiMascot(modifier: Modifier = Modifier, waving: Boolean = false) {
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "bob",
     )
-    val blinkPhase by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(3200), RepeatMode.Restart), label = "blink",
+    val sway by transition.animateFloat(
+        initialValue = -1f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(if (waving) 420 else 1800), RepeatMode.Reverse), label = "sway",
     )
-    val wavePhase by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "wave",
+    androidx.compose.foundation.Image(
+        bitmap = MascotImage.bitmap,
+        contentDescription = "AI吉祥物",
+        modifier = modifier
+            .offset { IntOffset(0, ((bob - 0.5f) * 8).roundToInt()) }
+            .androidx.compose.ui.draw.rotate(sway * if (waving) 7f else 2.5f),
+        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
     )
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val cx = w / 2f
-        val lift = (bob - 0.5f) * h * 0.06f
-        val headR = w * 0.34f
-        val headCy = h * 0.46f + lift
-        // 天线
-        drawLine(Color(0xFF9AA0A6), Offset(cx, headCy - headR), Offset(cx, headCy - headR - h * 0.14f), strokeWidth = w * 0.045f, cap = StrokeCap.Round)
-        drawCircle(Color(0xFFE53935), radius = w * 0.07f, center = Offset(cx, headCy - headR - h * 0.16f))
-        // 耳朵
-        drawCircle(Color(0xFFCFD8DC), radius = w * 0.09f, center = Offset(cx - headR, headCy))
-        drawCircle(Color(0xFFCFD8DC), radius = w * 0.09f, center = Offset(cx + headR, headCy))
-        // 头
-        drawCircle(Color.White, radius = headR, center = Offset(cx, headCy))
-        drawCircle(Color(0xFFE0E0E0), radius = headR, center = Offset(cx, headCy), style = Stroke(width = w * 0.02f))
-        // 眼睛（眨眼时压扁）
-        val blinking = blinkPhase > 0.94f
-        val eyeRy = if (blinking) headR * 0.05f else headR * 0.20f
-        val eyeY = headCy - headR * 0.08f
-        listOf(cx - headR * 0.38f, cx + headR * 0.38f).forEach { ex ->
-            drawOval(Color(0xFF212121), topLeft = Offset(ex - headR * 0.13f, eyeY - eyeRy), size = Size(headR * 0.26f, eyeRy * 2f))
-            if (!blinking) drawCircle(Color.White, radius = headR * 0.05f, center = Offset(ex + headR * 0.05f, eyeY - eyeRy * 0.4f))
-        }
-        // 腮红 + 嘴
-        drawCircle(Color(0xFFFFCDD2), radius = headR * 0.16f, center = Offset(cx - headR * 0.62f, headCy + headR * 0.32f))
-        drawCircle(Color(0xFFFFCDD2), radius = headR * 0.16f, center = Offset(cx + headR * 0.62f, headCy + headR * 0.32f))
-        drawArc(
-            color = Color(0xFF424242), startAngle = 20f, sweepAngle = 140f, useCenter = false,
-            topLeft = Offset(cx - headR * 0.28f, headCy + headR * 0.05f),
-            size = Size(headR * 0.56f, headR * 0.56f),
-            style = Stroke(width = w * 0.035f, cap = StrokeCap.Round),
-        )
-        // 红围巾
-        drawArc(
-            color = Color(0xFFE53935), startAngle = 15f, sweepAngle = 150f, useCenter = false,
-            topLeft = Offset(cx - headR * 0.95f, headCy + headR * 0.35f),
-            size = Size(headR * 1.9f, headR * 1.1f),
-            style = Stroke(width = h * 0.09f, cap = StrokeCap.Round),
-        )
-        drawLine(
-            Color(0xFFC62828), Offset(cx + headR * 0.55f, headCy + headR * 0.95f),
-            Offset(cx + headR * 0.75f, headCy + headR * 1.45f), strokeWidth = h * 0.08f, cap = StrokeCap.Round,
-        )
-        // 手：挥手时右手抬起摆动，平时垂下
-        val waveSwing = if (waving) sin(wavePhase * Math.PI.toFloat()) * headR * 0.5f else 0f
-        val rightHand = if (waving) {
-            Offset(cx + headR * 1.25f + waveSwing * 0.4f, headCy - headR * 0.55f - waveSwing * 0.3f)
-        } else {
-            Offset(cx + headR * 1.15f, headCy + headR * 0.85f)
-        }
-        drawLine(Color(0xFFB0BEC5), Offset(cx + headR * 0.85f, headCy + headR * 0.45f), rightHand, strokeWidth = w * 0.07f, cap = StrokeCap.Round)
-        drawCircle(Color.White, radius = w * 0.075f, center = rightHand)
-        val leftHand = Offset(cx - headR * 1.15f, headCy + headR * 0.85f)
-        drawLine(Color(0xFFB0BEC5), Offset(cx - headR * 0.85f, headCy + headR * 0.45f), leftHand, strokeWidth = w * 0.07f, cap = StrokeCap.Round)
-        drawCircle(Color.White, radius = w * 0.075f, center = leftHand)
-    }
 }
 
 private const val KEY_COMPANION = "ai_companion_on"

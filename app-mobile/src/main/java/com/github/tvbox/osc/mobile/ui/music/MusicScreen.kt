@@ -594,7 +594,7 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
         ) {
             // 视频式顶栏：左大标题 + 右平台胶囊
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(titles[tab], color = TextMain, fontSize = 34.sp, fontWeight = FontWeight.Bold,
+                Text(titles[tab], color = TextMain, fontSize = 34.sp, fontWeight = FontWeight.Black,
                     modifier = Modifier.weight(1f))
                 // 音源导入显眼入口：顶栏红色胶囊，不用先猜设置在哪
                 Row(Modifier.shadow(6.dp, RoundedCornerShape(50)).clip(RoundedCornerShape(50))
@@ -822,7 +822,7 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
         // 为你推荐 · 榜单：大封面横滑卡
         item {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("为你推荐 · $kindLabel", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text("为你推荐 · $kindLabel", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Black)
                 if (MusicState.chartSongs.isEmpty()) {
                     Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
                         Text(if (MusicState.chartLoading) "加载中…" else "暂无歌曲，点右上角换个平台试试",
@@ -850,7 +850,7 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
         // 频道：彩色大卡
         item {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("频道", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text("频道", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                 val covers = (MusicState.chartSongs.map { it.img } +
                     (MusicState.homePlaylists[MusicState.platform] ?: emptyList()).map { it.img }).filter { it.isNotBlank() }
                 fun coverAt(i: Int) = covers.getOrNull(i) ?: ""
@@ -1566,7 +1566,7 @@ private fun ImmersivePlayer(context: Context) {
                 if (!mode) {
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.Start) {
                         Spacer(Modifier.weight(1f))
-                        Text(current.name, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold,
+                        Text(current.name, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically,

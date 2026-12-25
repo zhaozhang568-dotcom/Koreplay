@@ -93,6 +93,8 @@ private const val KEY_COMPANION = "ai_companion_on"
 
 fun companionEnabled(): Boolean = Hawk.get<Boolean>(KEY_COMPANION, false) ?: false
 
+fun setCompanionEnabled(on: Boolean) { Hawk.put(KEY_COMPANION, on) }
+
 /**
  * AI 陪看浮层：开关入口在右下；开启先大个儿打招呼约1.5秒，缩成可拖小球；
  * 点小球弹底部半屏聊天（浮层，关掉详情原样）。上下文只给片名/集/已播分钟。

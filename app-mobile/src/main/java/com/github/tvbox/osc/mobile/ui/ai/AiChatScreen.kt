@@ -186,13 +186,27 @@ fun AiChatScreen(
                 color = scheme.onSurface,
                 modifier = Modifier.padding(start = 4.dp).weight(1f),
             )
-            AiMascot(Modifier.size(56.dp))
+            AiMascot(Modifier.size(44.dp))
             IconButton(onClick = { showKeySettings = !showKeySettings }) {
                 Icon(Icons.Rounded.Settings, contentDescription = "AI 设置")
             }
         }
         if (showKeySettings) {
             AiKeySettingsSection(onSaved = { showKeySettings = false })
+        }
+        var companionOn by remember { mutableStateOf(companionEnabled()) }
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("AI 陪看", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
+                Text("播放页小机器人陪看，不剧透未播内容", fontSize = 12.sp, color = scheme.onSurfaceVariant)
+            }
+            androidx.compose.material3.Switch(
+                checked = companionOn,
+                onCheckedChange = { companionOn = it; setCompanionEnabled(it) },
+            )
         }
         LazyColumn(
             state = listState,

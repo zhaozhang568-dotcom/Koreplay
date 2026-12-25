@@ -183,7 +183,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 4.dp).weight(1f),
             )
             com.github.tvbox.osc.mobile.ui.ai.AiMascot(
-                Modifier.size(56.dp).clickable { onAi() },
+                Modifier.size(40.dp).clickable { onAi() },
             )
         }
 

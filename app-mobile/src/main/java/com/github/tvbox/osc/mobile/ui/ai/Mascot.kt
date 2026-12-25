@@ -263,7 +263,7 @@ private fun CompanionPanel(
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
             .offset { IntOffset(0, panelDragY.roundToInt()) }
-            .heightIn(min = 420.dp, max = 560.dp),
+            .heightIn(max = 460.dp),
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Box(
@@ -310,7 +310,7 @@ private fun CompanionPanel(
                 state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 120.dp, max = 340.dp),
+                    .heightIn(min = 80.dp, max = 220.dp),
             ) {
                 items(messages) { msg ->
                     val isUser = msg.role == "user"

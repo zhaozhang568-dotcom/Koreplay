@@ -276,7 +276,7 @@ private fun CompanionPanel(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(width = 44.dp, height = 5.dp).clip(RoundedCornerShape(3.dp)).background(scheme.onSurfaceVariant.copy(alpha = 0.4f)))
+                Box(Modifier.size(width = 44.dp, height = 5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFFCCCCCC)))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AiMascot(Modifier.size(36.dp), waving = busy)
@@ -340,7 +340,7 @@ private fun CompanionPanel(
                             Modifier.padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF1A73E8))
                             Spacer(Modifier.width(8.dp))
                             Text("想想你看到哪了…", fontSize = 13.sp, color = Color(0xFF666666))
                         }

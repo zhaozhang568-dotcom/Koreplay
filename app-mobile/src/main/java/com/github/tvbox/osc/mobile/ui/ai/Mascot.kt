@@ -276,7 +276,7 @@ private fun CompanionPanel(
             .graphicsLayer { scaleX = panelScale; scaleY = panelScale }
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ ->
-                    if (zoom != 1f) panelScale = (panelScale * zoom).coerceIn(0.55f, 1.6f)
+                    if (zoom != 1f) panelScale = (panelScale * zoom).coerceIn(0.55f, 1f)
                     if (panelScale != 1f) { panelPanX += pan.x; panelPanY += pan.y }
                 }
             }
@@ -383,10 +383,10 @@ private fun CompanionPanel(
             Spacer(Modifier.height(8.dp))
         }
         // 四边拖拽伸缩：上下改高、左右改宽
-        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(14.dp).pointerInput(Unit){ detectDragGestures{ c,d-> c.consume(); panelHeightDp=(panelHeightDp-d.y/density.density).coerceIn(260f,720f) } })
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(14.dp).pointerInput(Unit){ detectDragGestures{ c,d-> c.consume(); panelHeightDp=(panelHeightDp+d.y/density.density).coerceIn(260f,720f) } })
-        Box(Modifier.align(Alignment.CenterStart).width(14.dp).height(120.dp).pointerInput(Unit){ detectDragGestures{ c,d-> c.consume(); val cur=if(panelWidthDp>0f)panelWidthDp else 360f; panelWidthDp=(cur-d.x/density.density).coerceIn(240f,720f) } })
-        Box(Modifier.align(Alignment.CenterEnd).width(14.dp).height(120.dp).pointerInput(Unit){ detectDragGestures{ c,d-> c.consume(); val cur=if(panelWidthDp>0f)panelWidthDp else 360f; panelWidthDp=(cur+d.x/density.density).coerceIn(240f,720f) } })
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(14.dp).pointerInput(Unit){ detectDragGestures{ c,d-> c.consume(); panelHeightDp=(panelHeightDp-d.y/density.density).coerceIn(260f,460f) } })
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(14.dp).pointerInput(Unit){ detectDragGestures{ c,d-> c.consume(); panelHeightDp=(panelHeightDp+d.y/density.density).coerceIn(260f,460f) } })
+        Box(Modifier.align(Alignment.CenterStart).width(14.dp).height(120.dp).pointerInput(Unit){ detectDragGestures{ c,d-> c.consume(); val cur=if(panelWidthDp>0f)panelWidthDp else 360f; panelWidthDp=(cur-d.x/density.density).coerceIn(240f,400f) } })
+        Box(Modifier.align(Alignment.CenterEnd).width(14.dp).height(120.dp).pointerInput(Unit){ detectDragGestures{ c,d-> c.consume(); val cur=if(panelWidthDp>0f)panelWidthDp else 360f; panelWidthDp=(cur+d.x/density.density).coerceIn(240f,400f) } })
         }
     }
 }

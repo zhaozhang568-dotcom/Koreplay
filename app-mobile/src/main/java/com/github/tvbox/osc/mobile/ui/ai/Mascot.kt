@@ -107,15 +107,17 @@ fun AiCompanionOverlay(
     modifier: Modifier = Modifier,
 ) {
     var enabled by remember { mutableStateOf(companionEnabled()) }
-    var greeting by remember { mutableStateOf(companionEnabled()) }
+    var greeting by remember { mutableStateOf(false) }
+    var openAfterGreeting by remember { mutableStateOf(false) }
     var panelOpen by remember { mutableStateOf(false) }
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(greeting) {
         if (greeting) {
-            delay(1500)
+            delay(1400)
             greeting = false
+            if (openAfterGreeting) { panelOpen = true; openAfterGreeting = false }
         }
     }
 
@@ -127,10 +129,10 @@ fun AiCompanionOverlay(
                 Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                AiMascot(Modifier.size(150.dp), waving = true)
+                AiMascot(Modifier.size(190.dp), waving = true)
                 Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp) {
                     Text(
-                        "我来陪你看《$title》啦，不剧透哦",
+                        "陪你看",
                         Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                         fontSize = 14.sp,
                     )
@@ -153,7 +155,7 @@ fun AiCompanionOverlay(
                             dragY += drag.y
                         }
                     }
-                    .clickable { panelOpen = true },
+                    .clickable { openAfterGreeting = true; greeting = true },
                 contentAlignment = Alignment.Center,
             ) {
                 AiMascot(Modifier.size(48.dp))

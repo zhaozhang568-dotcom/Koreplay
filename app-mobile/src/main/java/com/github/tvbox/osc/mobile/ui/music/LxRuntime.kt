@@ -160,6 +160,31 @@ internal class LxRuntime(context: Context, private val script: String) {
         }
     }
 
+    /** 按只音逻辑取歌词：用歌曲所在平台 ID 调音源 lyric 接口，不跨平台猜配。 */
+    suspend fun lyric(song: Song, timeoutMs: Long = 15000): String {
+        awaitInited()
+        val id = "call_${seq.incrementAndGet()}"
+        val infoJson = song.toMusicInfo().toString()
+        return suspendCancellableCoroutine { cont ->
+            pending[id] = { r ->
+                if (cont.isActive) r.fold({ cont.resume(it) }, { cont.resumeWithException(it) })
+            }
+            main.postDelayed({
+                pending.remove(id)?.invoke(Result.failure(IllegalStateException("音源歌词超时")))
+            }, timeoutMs)
+            main.post {
+                val js = "window.__lxCallLyric(${JSONObject.quote(id)},${JSONObject.quote(song.source)}," +
+                    "${JSONObject.quote(infoJson)})"
+                val wv = webView
+                if (wv == null) {
+                    pending.remove(id)?.invoke(Result.failure(IllegalStateException("音源未启动")))
+                } else {
+                    wv.evaluateJavascript(js) { }
+                }
+            }
+        }
+    }
+
     inner class Bridge {
         @JavascriptInterface
         fun onInited(json: String) {
@@ -485,6 +510,24 @@ internal class LxRuntime(context: Context, private val script: String) {
       Promise.resolve(result).then(function(url){
         if (url && typeof url==='object') url = url.url || '';
         __lxBridge.onResult(id, url ? String(url) : '', url ? '' : '音源返回空链接');
+      }).catch(function(e){
+        __lxBridge.onResult(id, '', e && e.message ? String(e.message) : String(e));
+      });
+    } catch(e) {
+      __lxBridge.onResult(id, '', e && e.message ? String(e.message) : String(e));
+    }
+  };
+  window.__lxCallLyric = function(id, source, musicInfoJson){
+    var fn = handlers['request'];
+    if (!fn){ __lxBridge.onResult(id, '', '音源没有注册 request 处理器'); return; }
+    try {
+      var result = fn({ source: source, action: 'lyric',
+        info: { musicInfo: JSON.parse(musicInfoJson) } });
+      Promise.resolve(result).then(function(r){
+        var text = '';
+        if (typeof r === 'string') text = r;
+        else if (r && typeof r === 'object') text = r.lyric || r.lrc || '';
+        __lxBridge.onResult(id, text ? String(text) : '', text ? '' : '音源没返回歌词');
       }).catch(function(e){
         __lxBridge.onResult(id, '', e && e.message ? String(e.message) : String(e));
       });

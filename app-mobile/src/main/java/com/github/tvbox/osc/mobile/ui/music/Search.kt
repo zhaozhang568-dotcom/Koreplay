@@ -469,37 +469,9 @@ internal object Search {
             .digest(s.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
 
-    /** 歌词：QQ / 网易云 / 酷狗 / 咪咕公开接口；酷我汽水无接口或取空时跨平台搜同名歌补歌词。 */
-    fun lyric(song: Song): String {
-        val own = lyricOwn(song)
-        if (own.isNotBlank()) return own
-        // 酷我新歌自家歌词接口查不到（data为空），改走酷狗歌词库按歌名+歌手+时长精确匹配
-        val kg = runCatching { kugouLyricByKeyword(song) }.getOrNull().orEmpty()
-        if (kg.isNotBlank()) return kg
-        for (plat in listOf("wy", "tx", "kg")) {
-            if (plat == song.source) continue
-            val found = runCatching { search(plat, "${song.name} ${song.singer}") }.getOrNull().orEmpty()
-            // 跨平台补歌词必须歌名严格一致且歌手对得上，宁可没歌词也不乱配别人的
-            val match = found.filter {
-                    lyricTitleKey(it.name) == lyricTitleKey(song.name) &&
-                        (song.intervalSec <= 0 || it.intervalSec <= 0 ||
-                            kotlin.math.abs(it.intervalSec - song.intervalSec) <= 5)
-                }
-                .maxByOrNull { lyricSingerScore(song.singer, it.singer) }
-                ?.takeIf { lyricSingerScore(song.singer, it.singer) > 0 }
-                ?: continue
-            val text = lyricOwn(match)
-            if (text.isNotBlank()) {
-                // 版本时长不同会越往后差越多，按时长比例缩放时间轴
-                return if (song.intervalSec > 0 && match.intervalSec > 0)
-                    scaleLrc(text, song.intervalSec.toDouble() / match.intervalSec)
-                else text
-            }
-        }
-        return ""
-    }
+    /** 歌词：只取歌曲所在平台自家歌词（只音逻辑），不跨平台猜配，宁可暂无歌词。 */
+    fun lyric(song: Song): String = lyricOwn(song)
 
-    /** 酷狗歌词库关键词搜索：候选须歌名歌手对得上且时长差5秒内，取时长最接近的。 */
     private fun kugouLyricByKeyword(song: Song): String {
         val baseName = song.name.substringBefore('(').substringBefore('（').trim()
         val keyword = "$baseName ${song.singer.substringBefore('/').trim()}"

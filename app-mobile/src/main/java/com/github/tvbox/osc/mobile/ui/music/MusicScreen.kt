@@ -472,7 +472,11 @@ internal object MusicState {
                 Player.play(song, urls.first())
                 prefetchNext(context)
                 launch {
-                    val text = withContext(Dispatchers.IO) { Search.lyric(song) }
+                    // 只音逻辑：先用当前音源按平台 ID 取自家歌词，取不到再走平台公开接口，不跨平台猜配
+                    val fromSource = runCatching { runtimeFor(context).lyric(song) }.getOrNull().orEmpty()
+                    val text = fromSource.ifBlank {
+                        withContext(Dispatchers.IO) { Search.lyric(song) }
+                    }
                     if (token == playToken) lyric = text
                 }
             } catch (e: Exception) {

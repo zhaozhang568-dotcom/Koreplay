@@ -90,6 +90,21 @@ fun AiMascot(modifier: Modifier = Modifier, waving: Boolean = false) {
     )
 }
 
+@Composable
+fun MascotSignImage(modifier: Modifier = Modifier) {
+    val bitmap = remember {
+        val bytes = android.util.Base64.decode(MASCOT_SIGN_B64, android.util.Base64.DEFAULT)
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            .asImageBitmap()
+    }
+    androidx.compose.foundation.Image(
+        bitmap = bitmap,
+        contentDescription = "陪你看",
+        modifier = modifier.clip(RoundedCornerShape(20.dp)),
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+    )
+}
+
 private const val KEY_COMPANION = "ai_companion_on"
 
 fun companionEnabled(): Boolean = Hawk.get<Boolean>(KEY_COMPANION, false) ?: false
@@ -130,14 +145,7 @@ fun AiCompanionOverlay(
                 Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                AiMascot(Modifier.size(190.dp), waving = true)
-                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp) {
-                    Text(
-                        "陪你看",
-                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        fontSize = 14.sp,
-                    )
-                }
+                MascotSignImage(Modifier.size(220.dp))
             }
         } else if (!panelOpen) {
             Box(

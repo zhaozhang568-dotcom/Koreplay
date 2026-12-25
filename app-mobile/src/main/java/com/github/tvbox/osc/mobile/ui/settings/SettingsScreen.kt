@@ -113,6 +113,8 @@ fun SettingsScreen(
     var showDoh by remember { mutableStateOf(false) }
     var dohVersion by remember { mutableStateOf(0) }
     var aiKeyVersion by remember { mutableStateOf(0) }
+    var showMascotSign by remember { mutableStateOf(false) }
+    LaunchedEffect(showMascotSign) { if (showMascotSign) { kotlinx.coroutines.delay(1400); showMascotSign = false; onAi() } }
     val tmdbConfigured = remember { com.github.tvbox.osc.mobile.tmdb.TmdbApi.isConfigured }
     var installedPluginCount by remember { mutableStateOf<Int?>(null) }
 
@@ -150,6 +152,11 @@ fun SettingsScreen(
         }
     }
 
+    if (showMascotSign) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showMascotSign = false }) {
+            com.github.tvbox.osc.mobile.ui.ai.MascotSignImage(Modifier.size(260.dp))
+        }
+    }
     val layout = com.github.tvbox.osc.mobile.ui.adaptive.windowLayout()
     // 宽屏（横屏/平板/折叠屏展开）分组排成左右两栏，竖屏保持单列
     val twoColumns = layout.widthDp >= 720
@@ -183,7 +190,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 4.dp).weight(1f),
             )
             com.github.tvbox.osc.mobile.ui.ai.AiMascot(
-                Modifier.size(40.dp).clickable { onAi() },
+                Modifier.size(40.dp).clickable { showMascotSign = true },
             )
         }
 

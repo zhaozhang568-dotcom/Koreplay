@@ -353,12 +353,13 @@ private fun CompanionPanel(
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("问剧情，不剧透") },
+                    placeholder = { Text("问剧情，不剧透", color = Color(0xFF999999)) },
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(focusedTextColor = Color(0xFF222222), unfocusedTextColor = Color(0xFF222222), cursorColor = Color(0xFF222222)),
                     singleLine = true,
                     shape = RoundedCornerShape(24.dp),
                 )
                 IconButton(onClick = { ask(input) }, enabled = !busy && input.isNotBlank()) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "发送")
+                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "发送", tint = Color(0xFF1A73E8))
                 }
             }
             Spacer(Modifier.height(8.dp))

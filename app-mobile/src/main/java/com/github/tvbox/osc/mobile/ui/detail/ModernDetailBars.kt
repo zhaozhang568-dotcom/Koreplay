@@ -64,7 +64,7 @@ internal fun ModernDetailTabRow(
     onDanmakuSearch: () -> Unit,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
-    likeInfo: DetailInfo? = null,
+    onDownload: (() -> Unit)? = null,
 ) {
     val palette = modernPalette()
     val accent = if (immersive) LocalAccentTones.current.dark else palette.accent
@@ -136,7 +136,9 @@ internal fun ModernDetailTabRow(
                     tint = if (danmakuOn) accent else tint,
                     filled = false,
                 )
-                DetailLikeButton(likeInfo, tint, compact = true)
+                if (onDownload != null) Box(Modifier.size(30.dp).androidx.compose.foundation.clickable { onDownload() }, contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Download, "下载当前集", tint = tint, modifier = Modifier.size(17.dp))
+                }
                 FavoriteHeart(isFavorite, tint, onToggleFavorite)
             }
         }

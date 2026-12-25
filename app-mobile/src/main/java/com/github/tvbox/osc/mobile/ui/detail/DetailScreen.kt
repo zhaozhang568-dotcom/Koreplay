@@ -78,6 +78,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -648,7 +649,7 @@ fun DetailScreen(
                         onDanmakuSearch = { playerSheet = PlayerSheet.DanmakuSearch },
                         isFavorite = isFavorite,
                         onToggleFavorite = onToggleFavorite,
-                        likeInfo = state.effectiveInfo ?: state.info,
+                        onDownload = if (state.currentEpisode != null) ({ onDownloadEpisode(state.episodeIndex) }) else null,
                     )
                 } else DetailTabRow(
                     tabs = tabs,
@@ -660,17 +661,8 @@ fun DetailScreen(
                     onDanmakuSearch = { playerSheet = PlayerSheet.DanmakuSearch },
                     isFavorite = isFavorite,
                     onToggleFavorite = onToggleFavorite,
-                    likeInfo = state.effectiveInfo ?: state.info,
+                    onDownload = if (state.currentEpisode != null) ({ onDownloadEpisode(state.episodeIndex) }) else null,
                 )
-
-            if (state.currentEpisode != null) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { onDownloadEpisode(state.episodeIndex) }) {
-                        Text("下载当前集")
-                    }
-                }
-            }
 
             androidx.compose.material3.MaterialTheme(
                 colorScheme = if (immersive) ImmersiveColorScheme else scheme,
@@ -1627,7 +1619,7 @@ private fun DetailTabRow(
     onDanmakuSearch: () -> Unit,
     isFavorite: Boolean = false,
     onToggleFavorite: () -> Unit = {},
-    likeInfo: DetailInfo? = null,
+    onDownload: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
@@ -1698,10 +1690,11 @@ private fun DetailTabRow(
                         DmOffIcon(iconSize = 22.dp, tint = if (immersive) Color.White.copy(alpha = 0.8f) else scheme.onSurfaceVariant, label = "开启弹幕")
                     }
                 }
-                DetailLikeButton(
-                    likeInfo,
-                    if (immersive) Color.White.copy(alpha = 0.8f) else scheme.onSurfaceVariant,
-                )
+                if (onDownload != null) IconButton(onClick = onDownload, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.Download, contentDescription = "下载当前集",
+                        tint = if (immersive) Color.White.copy(alpha = 0.8f) else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp))
+                }
                 // 弹幕开关右侧是收藏星标，已收藏时用 error 色
                 IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
                     Icon(

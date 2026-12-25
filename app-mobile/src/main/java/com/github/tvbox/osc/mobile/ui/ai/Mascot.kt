@@ -13,6 +13,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -274,6 +276,8 @@ private fun CompanionPanel(
     var panelWidthDp by remember { mutableFloatStateOf(0f) }
     var panelHeightDp by remember { mutableFloatStateOf(460f) }
     val density = LocalDensity.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     if (minimized) {
         Box(modifier.then(if (fullscreen) Modifier.width(10.dp).height(160.dp) else Modifier.fillMaxWidth().height(10.dp).padding(horizontal = 8.dp))
             .clip(RoundedCornerShape(5.dp)).background(Color(0xFF1A73E8)).clickable { onMinimize() })
@@ -286,6 +290,7 @@ private fun CompanionPanel(
         modifier = modifier
             .then(when { fullscreen -> Modifier.fillMaxWidth(0.34f).fillMaxHeight(); panelWidthDp > 0f -> Modifier.width(panelWidthDp.dp); else -> Modifier.fillMaxWidth() })
             .padding(horizontal = if (fullscreen) 0.dp else 8.dp)
+            .clickable { keyboard?.hide(); focusManager.clearFocus() }
             .offset { IntOffset(panelPanX.roundToInt(), (panelDragY + panelPanY).roundToInt()) }
             .then(if (fullscreen) Modifier else Modifier.graphicsLayer { scaleX = panelScale; scaleY = panelScale }
                 .pointerInput(Unit) {

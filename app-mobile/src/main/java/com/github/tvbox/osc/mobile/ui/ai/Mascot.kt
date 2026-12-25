@@ -107,7 +107,7 @@ fun AiCompanionOverlay(
     modifier: Modifier = Modifier,
 ) {
     var enabled by remember { mutableStateOf(companionEnabled()) }
-    var greeting by remember { mutableStateOf(false) }
+    var greeting by remember { mutableStateOf(companionEnabled()) }
     var panelOpen by remember { mutableStateOf(false) }
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
@@ -121,28 +121,7 @@ fun AiCompanionOverlay(
 
     Box(modifier.fillMaxSize()) {
         if (!enabled) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                shadowElevation = 6.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 96.dp)
-                    .clickable {
-                        enabled = true
-                        Hawk.put(KEY_COMPANION, true)
-                        greeting = true
-                    },
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AiMascot(Modifier.size(28.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("AI 陪看", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                }
-            }
+            // 默认关：播放页不放入口，开关在设置页
         } else if (greeting) {
             Column(
                 Modifier.align(Alignment.Center),

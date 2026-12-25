@@ -913,7 +913,7 @@ fun DetailScreen(
 
 
     // 下载进度条：播放页直接显示，不用回设置页看
-    run {
+    Box(Modifier.fillMaxSize()) {
         val dlTasks by com.github.tvbox.osc.mobile.data.download.DownloadManager.tasks.collectAsStateWithLifecycle()
         val dl = dlTasks.firstOrNull { it.state == com.github.tvbox.osc.mobile.data.download.DownloadState.DOWNLOADING || it.state == com.github.tvbox.osc.mobile.data.download.DownloadState.QUEUED }
         if (dl != null) {

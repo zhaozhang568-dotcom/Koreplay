@@ -292,7 +292,6 @@ private fun CompanionPanel(
         modifier = modifier
             .then(when { fullscreen -> Modifier.fillMaxWidth(0.34f).fillMaxHeight(); panelWidthDp > 0f -> Modifier.width(panelWidthDp.dp); else -> Modifier.fillMaxWidth() })
             .padding(horizontal = if (fullscreen) 0.dp else 8.dp)
-            .clickable { keyboard?.hide(); focusManager.clearFocus() }
             .offset { IntOffset(panelPanX.roundToInt(), (panelDragY + panelPanY).roundToInt()) }
             .then(if (fullscreen) Modifier else Modifier.graphicsLayer { scaleX = panelScale; scaleY = panelScale }
                 .pointerInput(Unit) {

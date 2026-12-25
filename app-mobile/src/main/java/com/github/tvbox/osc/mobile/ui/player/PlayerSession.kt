@@ -957,6 +957,8 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
 
     fun skip(ms: Long) = seekTo(videoView.currentPosition + ms)
 
+    fun currentPositionMs(): Long = runCatching { videoView.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+
     fun updateSpeed(value: Float) {
         speed = value
         Hawk.put(HawkConfig.PLAY_SPEED, value)

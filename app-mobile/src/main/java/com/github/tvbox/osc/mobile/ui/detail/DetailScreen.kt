@@ -916,7 +916,7 @@ fun DetailScreen(
         com.github.tvbox.osc.mobile.ui.ai.AiCompanionOverlay(
             title = state.effectiveInfo?.name?.ifBlank { state.info?.name.orEmpty() } ?: state.info?.name.orEmpty(),
             episodeName = state.currentEpisode?.name.orEmpty(),
-            positionMinutes = { (companionPositionMs / 60000L).toInt() },
+            positionMinutes = { (maxOf(companionPositionMs, session.currentPositionMs()) / 60000L).toInt() },
         )
     }
 

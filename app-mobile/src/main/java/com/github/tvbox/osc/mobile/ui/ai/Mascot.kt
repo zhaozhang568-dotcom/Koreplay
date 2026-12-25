@@ -331,6 +331,7 @@ private fun CompanionPanel(
 
 
             }
+            TextButton(onClick = onTurnOff, modifier = Modifier.align(Alignment.End)) { Text("关闭陪看", fontSize = 13.sp) }
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(Modifier.padding(vertical = 6.dp)) {
                 listOf("这集讲了啥", "前面剧情回顾", "这人是谁").forEach { q ->

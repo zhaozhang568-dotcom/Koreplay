@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -326,12 +328,11 @@ private fun CompanionPanel(
                         fontSize = 12.sp, color = Color(0xFF666666),
                     )
                 }
-                if (!fullscreen) TextButton(onClick = onTurnOff) { Text("关闭陪看", fontSize = 13.sp) }
-                if (!fullscreen) IconButton(onClick = onClose) {
-                    Icon(Icons.Rounded.Close, contentDescription = "收起", tint = Color(0xFF666666))
-                }
+
+
             }
-            Row(Modifier.padding(vertical = 6.dp)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(Modifier.padding(vertical = 6.dp)) {
                 listOf("这集讲了啥", "前面剧情回顾", "这人是谁").forEach { q ->
                     Surface(
                         shape = RoundedCornerShape(16.dp),

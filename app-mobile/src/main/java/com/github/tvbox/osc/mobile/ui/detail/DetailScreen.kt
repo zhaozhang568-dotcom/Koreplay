@@ -911,12 +911,13 @@ fun DetailScreen(
         )
     }
 
-    // AI 陪看浮层：非全屏时浮在详情区右下，面板为底部半屏浮层，视频照常播
-    if (!fullscreen && !pip) {
+    // AI 陪看浮层：全屏也出小球，面板为底部半屏浮层，视频照常播
+    if (!pip) {
         com.github.tvbox.osc.mobile.ui.ai.AiCompanionOverlay(
             title = state.effectiveInfo?.name?.ifBlank { state.info?.name.orEmpty() } ?: state.info?.name.orEmpty(),
             episodeName = state.currentEpisode?.name.orEmpty(),
             positionMinutes = { (maxOf(companionPositionMs, session.currentPositionMs()) / 60000L).toInt() },
+            modifier = Modifier.zIndex(3f),
         )
     }
 

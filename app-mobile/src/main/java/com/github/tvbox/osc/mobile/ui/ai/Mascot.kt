@@ -306,12 +306,7 @@ private fun CompanionPanel(
         Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
             Box(
                 Modifier.fillMaxWidth().height(28.dp)
-                    .pointerInput(Unit) {
-                        detectDragGestures(onDragStart={keyboard?.hide();focusManager.clearFocus()}) { change, drag ->
-                            change.consume()
-                            panelDragY = (panelDragY + drag.y).coerceIn(-900f, 600f)
-                        }
-                    },
+                    .clickable{keyboard?.hide();focusManager.clearFocus()},
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(width = 44.dp, height = 5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFFCCCCCC)))

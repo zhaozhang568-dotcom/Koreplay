@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -84,7 +85,7 @@ fun AiMascot(modifier: Modifier = Modifier, waving: Boolean = false) {
         contentDescription = "AI吉祥物",
         modifier = modifier
             .offset { IntOffset(0, ((bob - 0.5f) * 8).roundToInt()) }
-            .androidx.compose.ui.draw.rotate(sway * if (waving) 7f else 2.5f),
+            .rotate(sway * if (waving) 7f else 2.5f),
         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
     )
 }

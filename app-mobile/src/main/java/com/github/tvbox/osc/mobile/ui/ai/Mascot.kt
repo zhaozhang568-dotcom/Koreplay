@@ -174,7 +174,7 @@ fun AiCompanionOverlay(
                     enabled = false
                     Hawk.put(KEY_COMPANION, false)
                 },
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp),
             )
         }
     }
@@ -230,15 +230,30 @@ private fun CompanionPanel(
         }
     }
 
+    var panelDragY by remember { mutableFloatStateOf(0f) }
     Surface(
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = RoundedCornerShape(20.dp),
         color = scheme.surface,
         shadowElevation = 12.dp,
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .offset { IntOffset(0, panelDragY.roundToInt()) }
             .heightIn(max = 460.dp),
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Box(
+                Modifier.fillMaxWidth().height(18.dp)
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            panelDragY = (panelDragY + drag.y).coerceIn(-520f, 120f)
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(width = 44.dp, height = 5.dp).clip(RoundedCornerShape(3.dp)).background(scheme.onSurfaceVariant.copy(alpha = 0.4f)))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AiMascot(Modifier.size(36.dp), waving = busy)
                 Spacer(Modifier.width(8.dp))

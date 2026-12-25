@@ -94,17 +94,27 @@ fun AiMascot(modifier: Modifier = Modifier, waving: Boolean = false) {
 
 @Composable
 fun MascotSignImage(modifier: Modifier = Modifier) {
-    val bitmap: androidx.compose.ui.graphics.ImageBitmap = remember {
-        val bytes = android.util.Base64.decode(MASCOT_SIGN_B64, android.util.Base64.DEFAULT)
-        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            .asImageBitmap()
+    // 代码画气泡举牌：机器人用干净抠图，气泡和字用代码，不带背景、不失真
+    Box(modifier) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = Color.White,
+            shadowElevation = 10.dp,
+            modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 6.dp),
+        ) {
+            Text(
+                "陪你看",
+                color = Color(0xFF333333),
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        AiMascot(
+            Modifier.align(Alignment.BottomEnd).fillMaxSize(0.82f),
+            waving = true,
+        )
     }
-    androidx.compose.foundation.Image(
-        bitmap = bitmap,
-        contentDescription = "陪你看",
-        modifier = modifier.clip(RoundedCornerShape(20.dp)),
-        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-    )
 }
 
 private const val KEY_COMPANION = "ai_companion_on"
@@ -247,7 +257,7 @@ private fun CompanionPanel(
     var panelDragY by remember { mutableFloatStateOf(0f) }
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = scheme.surface,
+        color = Color(0xFF2B2B30),
         shadowElevation = 12.dp,
         modifier = modifier
             .fillMaxWidth()

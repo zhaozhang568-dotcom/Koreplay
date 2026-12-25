@@ -309,7 +309,7 @@ private fun CompanionPanel(
                     .pointerInput(Unit) {
                         detectDragGestures { change, drag ->
                             change.consume()
-                            panelDragY = (panelDragY + drag.y).coerceIn(-520f, 120f)
+                            panelDragY = (panelDragY + drag.y).coerceIn(-900f, 600f)
                         }
                     },
                 contentAlignment = Alignment.Center,

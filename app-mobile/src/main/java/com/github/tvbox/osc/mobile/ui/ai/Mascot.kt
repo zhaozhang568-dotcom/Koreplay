@@ -281,7 +281,7 @@ private fun CompanionPanel(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     if (minimized) {
-        Box(modifier.then(if (fullscreen) Modifier.width(10.dp).height(160.dp) else Modifier.fillMaxWidth().height(10.dp).padding(horizontal = 8.dp))
+        Box(modifier.then(if (fullscreen) Modifier.width(10.dp).height(160.dp) else Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 8.dp))
             .clip(RoundedCornerShape(5.dp)).background(Color(0xFF1A73E8)).clickable { onMinimize() })
         return
     }
@@ -306,7 +306,7 @@ private fun CompanionPanel(
         Box {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
             Box(
-                Modifier.fillMaxWidth().height(10.dp)
+                Modifier.fillMaxWidth().height(28.dp)
                     .pointerInput(Unit) {
                         detectDragGestures { change, drag ->
                             change.consume()

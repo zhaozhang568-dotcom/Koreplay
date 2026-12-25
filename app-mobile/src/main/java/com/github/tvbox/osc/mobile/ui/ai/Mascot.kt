@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -255,6 +257,9 @@ private fun CompanionPanel(
     }
 
     var panelDragY by remember { mutableFloatStateOf(0f) }
+    var panelScale by remember { mutableFloatStateOf(1f) }
+    var panelPanX by remember { mutableFloatStateOf(0f) }
+    var panelPanY by remember { mutableFloatStateOf(0f) }
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = Color.White,
@@ -262,7 +267,14 @@ private fun CompanionPanel(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
-            .offset { IntOffset(0, panelDragY.roundToInt()) }
+            .offset { IntOffset(panelPanX.roundToInt(), (panelDragY + panelPanY).roundToInt()) }
+            .graphicsLayer { scaleX = panelScale; scaleY = panelScale }
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    if (zoom != 1f) panelScale = (panelScale * zoom).coerceIn(0.55f, 1.6f)
+                    if (panelScale != 1f) { panelPanX += pan.x; panelPanY += pan.y }
+                }
+            }
             .heightIn(max = 460.dp),
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {

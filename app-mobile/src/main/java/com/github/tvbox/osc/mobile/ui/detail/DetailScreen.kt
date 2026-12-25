@@ -911,6 +911,25 @@ fun DetailScreen(
         )
     }
 
+
+    // 下载进度条：播放页直接显示，不用回设置页看
+    run {
+        val dlTasks by com.github.tvbox.osc.mobile.data.download.DownloadManager.tasks.collectAsState()
+        val dl = dlTasks.firstOrNull { it.state == com.github.tvbox.osc.mobile.data.download.DownloadState.DOWNLOADING || it.state == com.github.tvbox.osc.mobile.data.download.DownloadState.QUEUED }
+        if (dl != null) {
+            Column(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = if (fullscreen) 48.dp else 96.dp, start = 16.dp, end = 16.dp)
+                    .fillMaxWidth().zIndex(4f)
+                    .clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.65f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text("下载 ${dl.title} ${dl.episodeName} ${(dl.progress*100).toInt()}%", color = Color.White, fontSize = 13.sp)
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(progress = { dl.progress }, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+
     // AI 陪看浮层：全屏也出小球，面板为底部半屏浮层，视频照常播
     if (!pip) {
         com.github.tvbox.osc.mobile.ui.ai.AiCompanionOverlay(

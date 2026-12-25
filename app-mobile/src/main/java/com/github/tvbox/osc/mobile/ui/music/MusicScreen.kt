@@ -182,6 +182,8 @@ internal object MusicState {
     fun toggleFav(context: Context, song: Song) { favorites = if (isFav(song)) favorites.filterNot{it.source==song.source&&it.songmid==song.songmid} else listOf(song)+favorites; Store.saveFavorites(context, favorites) }
 
     private var consecutiveFailures = 0
+    private var lastResolvedSourceId: String? = null
+    private val triedSourceIds = mutableSetOf<String>()
     private var playToken = 0
     private var runtime: LxRuntime? = null
     private var runtimeSourceId: String? = null
@@ -200,6 +202,19 @@ internal object MusicState {
             if (nextUrl != null && song != null) {
                 status = "这档播不了，换一档重试：${song.name}"
                 Player.play(song, nextUrl)
+            } else if (song != null) {
+                // 播放失败先换下一个音源重新解析这首，全部音源试完才跳歌
+                status = "这源播不了，换源重试：${song.name}"
+                scope.launch {
+                    try {
+                        val urls = resolveFast(appCtx, song, playToken, exclude = triedSourceIds.toSet())
+                        pendingCandidates.clear(); pendingCandidates.addAll(urls.drop(1))
+                        Player.play(song, urls.first())
+                    } catch (e: Exception) {
+                        status = msg
+                        if (autoNext) skipAfterFailure(appCtx)
+                    }
+                }
             } else {
                 status = msg
                 if (autoNext) skipAfterFailure(appCtx)
@@ -368,10 +383,10 @@ internal object MusicState {
      * 宽限内高档回来用高档，否则立刻播已拿到的最高档。
      * 当前音源全失败才换下一个音源（同样并行）。
      */
-    private suspend fun resolveFast(context: Context, song: Song, token: Int, allowCross: Boolean = true): List<String> {
-        urlCache[cacheKey(song)]?.let { return listOf(it) }
+    private suspend fun resolveFast(context: Context, song: Song, token: Int, allowCross: Boolean = true, exclude: Set<String> = emptySet()): List<String> {
+        if (exclude.isEmpty()) urlCache[cacheKey(song)]?.let { return listOf(it) }
         val ladder = listOf("flac24bit", "flac", "320k", "128k")
-        val ordered = sources.sortedByDescending { it.id == currentSourceId }
+        val ordered = sources.filter { it.id !in exclude }.sortedByDescending { it.id == currentSourceId }
         if (ordered.isEmpty()) throw IllegalStateException("还没导入音源，先到「设置」页导入音源")
         var lastError: Exception? = null
         for ((index, source) in ordered.withIndex()) {
@@ -419,6 +434,7 @@ internal object MusicState {
                 val url = best?.second
                 if (!url.isNullOrBlank()) {
                     val urls = got.values.distinct()
+                    lastResolvedSourceId = source.id; triedSourceIds.add(source.id)
                     if (source.id != currentSourceId) selectSource(context, source.id)
                     urlCache[cacheKey(song)] = url
                     return urls
@@ -442,6 +458,7 @@ internal object MusicState {
     private fun playSong(context: Context, song: Song) {
         val token = ++playToken
         resolving = true
+        triedSourceIds.clear()
         status = "解析中：${song.name}"
         lyric = ""
         scope.launch {

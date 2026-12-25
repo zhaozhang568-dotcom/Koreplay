@@ -1577,16 +1577,14 @@ private fun ImmersivePlayer(context: Context) {
         animationSpec = spring(dampingRatio = 0.7f, stiffness = 220f), label = "coverScale",
     )
     Box(Modifier.fillMaxSize().background(Color(0xFF2A2A2E))) {
-        // 封面只铺上半截，下半截同图雾化，避免小图拉满全屏发糊
-        BigCover(current.img, Modifier.fillMaxWidth().fillMaxHeight(0.58f).align(Alignment.TopCenter), 0.dp)
-        Box(Modifier.fillMaxWidth().fillMaxHeight(0.72f).align(Alignment.BottomCenter)) {
-            BigCover(current.img, Modifier.fillMaxSize().blur(48.dp), 0.dp)
-        }
+        // 全屏同图雾化打底保同色，上半截清晰封面渐隐融入
+        BigCover(current.img, Modifier.fillMaxSize().blur(64.dp), 0.dp)
+        BigCover(current.img, Modifier.fillMaxWidth().fillMaxHeight(0.62f).align(Alignment.TopCenter), 0.dp)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             0f to Color.Black.copy(alpha = 0.30f),
-            0.30f to Color.Transparent,
-            0.45f to Color.Black.copy(alpha = 0.18f),
-            0.60f to Color.Black.copy(alpha = 0.48f),
+            0.38f to Color.Transparent,
+            0.55f to Color.Black.copy(alpha = 0.22f),
+            0.72f to Color.Black.copy(alpha = 0.50f),
             1f to Color.Black.copy(alpha = 0.72f))))
         Column(
             Modifier.fillMaxSize().statusBarsPadding()

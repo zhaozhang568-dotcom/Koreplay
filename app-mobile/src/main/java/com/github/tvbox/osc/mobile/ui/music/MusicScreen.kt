@@ -371,8 +371,6 @@ internal object MusicState {
         val ordered = sources.sortedByDescending { it.id == currentSourceId }
         if (ordered.isEmpty()) throw IllegalStateException("还没导入音源，先到「设置」页导入音源")
         var lastError: Exception? = null
-        // 酷我 trackmedia 签名转换链常播版权提示音，先存备选，优先其它音源的真直链
-        var suspect: List<String>? = null
         for ((index, source) in ordered.withIndex()) {
             if (token != 0 && token != playToken) throw IllegalStateException("已切歌")
             try {
@@ -418,10 +416,6 @@ internal object MusicState {
                 val url = best?.second
                 if (!url.isNullOrBlank()) {
                     val urls = got.values.distinct()
-                    if (url.contains("trackmedia") && url.contains("convert_url_with_sign")) {
-                        if (suspect == null) suspect = urls
-                        continue
-                    }
                     if (source.id != currentSourceId) selectSource(context, source.id)
                     urlCache[cacheKey(song)] = url
                     return urls
@@ -430,21 +424,7 @@ internal object MusicState {
                 lastError = e
             }
         }
-        suspect?.let { urlCache[cacheKey(song)] = it.first(); return it }
-        // 平台没音源支持或全失败：跨平台搜同名歌，用支持的平台解析
-        if (allowCross) {
-            for (plat in listOf("kw", "tx", "wy", "kg", "mg")) {
-                if (plat == song.source) continue
-                val found = runCatching {
-                    withContext(Dispatchers.IO) { Search.search(plat, "${song.name} ${song.singer}") }
-                }.getOrNull().orEmpty()
-                val match = found.firstOrNull { it.name.contains(song.name) || song.name.contains(it.name) }
-                    ?: found.firstOrNull()
-                if (match != null) {
-                    runCatching { return resolveFast(context, match, token, allowCross = false) }
-                }
-            }
-        }
+        // 只音逻辑：只按歌曲所在平台 ID 解析，失败就报错跳歌，不跨平台搜同名歌凑其他版本
         throw lastError ?: IllegalStateException("全部音源都没返回链接")
     }
 

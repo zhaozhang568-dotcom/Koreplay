@@ -220,7 +220,7 @@ private class Tab private constructor(
         val Channel = Tab("channel", "频道", Icons.Outlined.LiveTv, Icons.Rounded.LiveTv, 30)
         val ShortDrama = Tab("shortDrama", "短剧", Icons.Outlined.Movie, Icons.Rounded.Movie, 40)
         val Settings = Tab("settings", "设置", Icons.Outlined.Settings, Icons.Rounded.Settings, 100)
-        private val builtins = listOf(Home, Ai, Emby, Music, Channel, ShortDrama, Settings)
+        private val builtins = listOf(Home, Emby, Music, Channel, ShortDrama, Settings) // AI 不进底栏，从设置/AI助手进
 
         fun of(tab: com.github.tvbox.osc.mobile.extension.NavTab) =
             Tab("ext:" + tab.id, tab.label, tab.icon, tab.activeIcon, tab.order, tab)

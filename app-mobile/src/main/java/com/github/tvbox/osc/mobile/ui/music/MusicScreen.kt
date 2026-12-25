@@ -45,6 +45,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -717,8 +719,8 @@ private fun LocalPane(context: Context, modifier: Modifier, goTab: (Int) -> Unit
         if (granted) scanLocal() else localMsg = "没给音乐权限，读不了本地音乐"
     }
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(CardBg).padding(16.dp),
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(CardBg).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("音源", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text("已导入 ${MusicState.sources.size} 个", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -727,7 +729,7 @@ private fun LocalPane(context: Context, modifier: Modifier, goTab: (Int) -> Unit
                 Text("去设置导入/切换", color = Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clickable { goTab(1) }.padding(vertical = 4.dp))
             }
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(CardBg).padding(16.dp),
+            Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(CardBg).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("本地音乐", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text(if (localMsg.isBlank()) "读取手机里的音乐" else localMsg,

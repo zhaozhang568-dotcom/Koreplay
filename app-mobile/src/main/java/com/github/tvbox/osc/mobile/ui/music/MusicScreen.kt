@@ -149,6 +149,7 @@ internal object MusicState {
     var chartLoading by mutableStateOf(false)
     var recPlaylists by mutableStateOf<List<Playlist>>(emptyList())
     var hqPlaylists by mutableStateOf<List<Playlist>>(emptyList())
+    var kuwoPlaylists by mutableStateOf<List<Playlist>>(emptyList())
     var playlistsLoaded by mutableStateOf(false)
     var status by mutableStateOf<String?>(null)
     var lyric by mutableStateOf("")
@@ -299,6 +300,7 @@ internal object MusicState {
             try {
                 recPlaylists = withContext(Dispatchers.IO) { Search.playlists("rec") }
                 hqPlaylists = withContext(Dispatchers.IO) { Search.playlists("hq") }
+                kuwoPlaylists = withContext(Dispatchers.IO) { Search.kuwoPlaylists() }
             } catch (e: Exception) {
                 // 推荐区拉不到就隐藏，不打扰
             }
@@ -311,9 +313,13 @@ internal object MusicState {
         status = "加载歌单：${playlist.name}"
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { Search.playlistTracks(playlist.id) }
+                val isKuwo = playlist.id.startsWith("kw:")
+                val result = withContext(Dispatchers.IO) {
+                    if (isKuwo) Search.kuwoPlaylistTracks(playlist.id.removePrefix("kw:"))
+                    else Search.playlistTracks(playlist.id)
+                }
                 songs = result
-                platform = "wy"
+                platform = if (isKuwo) "kw" else "wy"
                 status = if (result.isEmpty()) "歌单没拉到歌曲" else "歌单 · ${playlist.name}"
             } catch (e: Exception) {
                 status = "歌单加载失败：${e.message}"
@@ -876,6 +882,10 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
                 if (MusicState.hqPlaylists.isNotEmpty()) item { PlaylistGrid(context, "更多宝藏歌单", MusicState.hqPlaylists) }
             }
             else -> {
+                if (MusicState.platform == "kw" && MusicState.kuwoPlaylists.isNotEmpty()) {
+                    item { PlaylistSection(context, "酷我 · 歌单推荐", MusicState.kuwoPlaylists.take(12)) }
+                    item { PlaylistGrid(context, "更多酷我歌单", MusicState.kuwoPlaylists.drop(12)) }
+                }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

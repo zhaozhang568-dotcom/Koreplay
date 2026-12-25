@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("影视车酷我首页歌单推荐", "2026-12-25", "酷我首页改歌单推荐，点歌单拉酷我歌曲连播"),
         Entry("影视车音乐播放改只音匹配", "2026-12-25", "只按歌曲所在平台ID解析，失败跳歌，不跨平台凑其他版本，酷我签名链直接用"),
         Entry("影视车音乐歌词改只音逻辑", "2026-12-25", "歌词先用当前音源按平台ID取自家歌词，取不到走平台公开接口，不再跨平台猜配"),
         Entry("影视车音乐歌词页滚动重做", "2026-12-25", "歌词页改普通滚动列按行高算位置平滑居中，修不往下滑动和抖动"),

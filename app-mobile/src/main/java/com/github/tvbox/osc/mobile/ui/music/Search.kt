@@ -171,6 +171,47 @@ internal object Search {
 
     fun playlistTracks(id: String): List<Song> = chartNetease(id)
 
+    /** 酷我歌单推荐（只音同款接口），id 带 kw: 前缀区分网易云歌单。 */
+    fun kuwoPlaylists(): List<Playlist> {
+        val url = "https://wapi.kuwo.cn/api/pc/classify/playlist/getRcmPlayList" +
+            "?loginUid=0&loginSid=0&appUid=76039576&pn=1&rn=24&order=hot&httpsStatus=1"
+        val root = JSONObject(Http.get(url, mapOf("Referer" to "https://www.kuwo.cn/")).text)
+        val list = root.optJSONObject("data")?.optJSONArray("data") ?: return emptyList()
+        val out = mutableListOf<Playlist>()
+        for (i in 0 until list.length()) {
+            val item = list.optJSONObject(i) ?: continue
+            val id = item.optString("id")
+            val name = cleanText(item.optString("name"))
+            if (id.isBlank() || name.isBlank()) continue
+            out.add(Playlist("kw:$id", name, item.optString("img"),
+                item.optString("listencnt").toLongOrNull() ?: 0L))
+        }
+        return out
+    }
+
+    fun kuwoPlaylistTracks(pid: String): List<Song> {
+        val url = "https://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid=$pid&pn=0&rn=100" +
+            "&encode=utf8&keyset=pl2012&identity=kuwo&pcmp4=1&vipver=MUSIC_9.1.1.2_W1&newver=1"
+        val root = JSONObject(Http.get(url).text)
+        val list = root.optJSONArray("musiclist") ?: return emptyList()
+        val songs = mutableListOf<Song>()
+        for (i in 0 until list.length()) {
+            val item = list.optJSONObject(i) ?: continue
+            val id = item.optString("id").ifBlank { item.optString("musicrid").removePrefix("MUSIC_") }
+            val name = cleanText(item.optString("name"))
+            if (id.isBlank() || name.isBlank()) continue
+            songs.add(Song(source = "kw", songmid = id, name = name,
+                singer = cleanText(item.optString("artist")),
+                albumName = cleanText(item.optString("album")),
+                albumId = item.optString("albumid"),
+                intervalSec = item.optString("duration").toIntOrNull() ?: 0,
+                img = item.optString("albumpic").ifBlank {
+                    "https://artistpicserver.kuwo.cn/pic.web?corp=kuwo&type=rid_pic&pictype=500&size=500&rid=$id"
+                }))
+        }
+        return songs
+    }
+
     private fun chartKuwo(bangId: Int): List<Song> {
         // 多取一倍，过滤 DJ/改编/翻唱版后仍凑满 50 首原唱
         val url = "http://kbangserver.kuwo.cn/ksong.s?from=pc&fmt=json&pn=0&rn=120" +

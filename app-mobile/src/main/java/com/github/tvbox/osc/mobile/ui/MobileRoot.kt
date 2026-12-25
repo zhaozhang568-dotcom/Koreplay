@@ -400,8 +400,8 @@ fun MobileRoot() {
         }
     }
     LaunchedEffect(navigationItems.map { it.key to it.available }, navigationConfig.hidden, navigationConfig.enabled, tab.key) {
-        if (navigationItems.none { it.key == tab.key && it.available } ||
-            navigationConfig.enabled && tab.key in navigationConfig.hidden) tab = Tab.Home
+        if (tab != Tab.Ai && (navigationItems.none { it.key == tab.key && it.available } ||
+            navigationConfig.enabled && tab.key in navigationConfig.hidden)) tab = Tab.Home
     }
 
     LaunchedEffect(Unit) {

@@ -878,16 +878,16 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
                 val pls = MusicState.homePlaylists[MusicState.platform] ?: emptyList()
                 if (pls.isNotEmpty()) {
                     item { PlaylistSection(context, "$platName · 甄选歌单", pls.take(12)) }
-                    if (pls.size > 12) item { PlaylistGrid(context, "更多$platName歌单", pls.drop(12)) }
+                    if (pls.size > 12) item { PlaylistGrid(context, "更多${platName}歌单", pls.drop(12)) }
                 } else item {
-                    Text("$platName暂无歌单推荐，先听榜单吧", color = TextGray, fontSize = 15.sp)
+                    Text("${platName}暂无歌单推荐，先听榜单吧", color = TextGray, fontSize = 15.sp)
                 }
             }
             else -> {
                 val homePls = MusicState.homePlaylists[MusicState.platform] ?: emptyList()
                 if (homePls.isNotEmpty()) {
                     item { PlaylistSection(context, "$platName · 甄选歌单", homePls.take(12)) }
-                    if (homePls.size > 12) item { PlaylistGrid(context, "更多$platName歌单", homePls.drop(12)) }
+                    if (homePls.size > 12) item { PlaylistGrid(context, "更多${platName}歌单", homePls.drop(12)) }
                 }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

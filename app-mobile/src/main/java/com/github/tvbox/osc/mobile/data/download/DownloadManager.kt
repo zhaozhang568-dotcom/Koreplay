@@ -135,11 +135,22 @@ object DownloadManager {
         conn.connect()
         if (conn.responseCode == 416) return file.absolutePath
         check(conn.responseCode in 200..299) { "HTTP ${conn.responseCode}" }
+        val ctype = conn.contentType.orEmpty().lowercase()
+        if (ctype.contains("mpegurl") || ctype.contains("m3u8")) {
+            conn.disconnect(); return downloadHls(task, dir)
+        }
         val resumed = conn.responseCode == 206
         if (!resumed) downloaded = 0
         val total = conn.contentLengthLong.let { if (it > 0) it + downloaded else 0L }
         update(task.id) { it.copy(totalBytes = total, downloadedBytes = downloaded) }
-        conn.inputStream.use { input ->
+        val sniff = java.io.BufferedInputStream(conn.inputStream, 8192)
+        sniff.mark(8192)
+        val head = ByteArray(7); val hn = sniff.read(head)
+        if (hn >= 7 && String(head, Charsets.UTF_8) == "#EXTM3U") {
+            conn.disconnect(); return downloadHls(task, dir)
+        }
+        sniff.reset()
+        sniff.use { input ->
             java.io.FileOutputStream(file, resumed).use { out ->
                 val buf = ByteArray(64 * 1024); var last = 0L
                 while (true) {

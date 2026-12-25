@@ -1082,7 +1082,7 @@ private fun PlaylistSection(context: Context, title: String, playlists: List<Pla
 }
 
 @Composable
-private fun EqualizerBars(playing: Boolean) {
+private fun EqualizerBars(playing: Boolean, bars: Int = 40, heightDp: Int = 38) {
     val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "eq")
     val phase by transition.animateFloat(
         initialValue = 0f,
@@ -1094,8 +1094,7 @@ private fun EqualizerBars(playing: Boolean) {
         label = "eqPhase",
     )
     val energy by animateFloatAsState(if (playing) 1f else 0.08f, tween(450), label = "eqEnergy")
-    Canvas(Modifier.fillMaxWidth().height(38.dp)) {
-        val bars = 40
+    Canvas(Modifier.fillMaxWidth().height(heightDp.dp)) {
         val gap = size.width / bars
         val barW = gap * 0.52f
         for (i in 0 until bars) {
@@ -1434,6 +1433,8 @@ private fun PlayerBar(context: Context) {
             Text(current.singer, color = Accent, fontSize = 14.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Box(Modifier.width(54.dp)) { EqualizerBars(playing = Player.playing, bars = 12, heightDp = 26) }
+        Spacer(Modifier.width(10.dp))
         if (Player.preparing || MusicState.resolving) {
             CircularProgressIndicator(Modifier.size(26.dp), color = Accent, strokeWidth = 2.dp)
         } else {

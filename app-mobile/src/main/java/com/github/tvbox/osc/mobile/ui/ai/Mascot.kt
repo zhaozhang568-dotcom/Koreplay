@@ -304,9 +304,9 @@ private fun CompanionPanel(
                 .heightIn(max = panelHeightDp.dp)),
     ) {
         Box {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
             Box(
-                Modifier.fillMaxWidth().height(18.dp)
+                Modifier.fillMaxWidth().height(10.dp)
                     .pointerInput(Unit) {
                         detectDragGestures { change, drag ->
                             change.consume()
@@ -328,12 +328,10 @@ private fun CompanionPanel(
                         fontSize = 12.sp, color = Color(0xFF666666),
                     )
                 }
-
-
+                TextButton(onClick = onTurnOff) { Text("关闭陪看", fontSize = 12.sp) }
             }
-            TextButton(onClick = onTurnOff, modifier = Modifier.align(Alignment.End)) { Text("关闭陪看", fontSize = 13.sp) }
             @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(Modifier.padding(vertical = 6.dp)) {
+            FlowRow(Modifier.padding(vertical = 2.dp)) {
                 listOf("这集讲了啥", "前面剧情回顾", "这人是谁").forEach { q ->
                     Surface(
                         shape = RoundedCornerShape(16.dp),

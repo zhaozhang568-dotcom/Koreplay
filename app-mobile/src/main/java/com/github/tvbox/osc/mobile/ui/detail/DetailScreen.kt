@@ -917,6 +917,7 @@ fun DetailScreen(
             title = state.effectiveInfo?.name?.ifBlank { state.info?.name.orEmpty() } ?: state.info?.name.orEmpty(),
             episodeName = state.currentEpisode?.name.orEmpty(),
             positionMinutes = { (maxOf(companionPositionMs, session.currentPositionMs()) / 60000L).toInt() },
+            fullscreen = fullscreen,
             modifier = Modifier.zIndex(3f),
         )
     }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -136,6 +137,7 @@ fun AiCompanionOverlay(
     title: String,
     episodeName: String,
     positionMinutes: () -> Int,
+    fullscreen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var enabled by remember { mutableStateOf(companionEnabled()) }
@@ -144,6 +146,7 @@ fun AiCompanionOverlay(
     var panelOpen by remember { mutableStateOf(false) }
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
+    var minimized by remember { mutableStateOf(false) }
 
     LaunchedEffect(greeting) {
         if (greeting) {
@@ -180,7 +183,7 @@ fun AiCompanionOverlay(
                             dragY += drag.y
                         }
                     }
-                    .clickable { openAfterGreeting = true; greeting = true },
+                    .clickable { panelOpen = true },
                 contentAlignment = Alignment.Center,
             ) {
                 AiMascot(Modifier.size(48.dp))
@@ -198,7 +201,10 @@ fun AiCompanionOverlay(
                     enabled = false
                     Hawk.put(KEY_COMPANION, false)
                 },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp),
+                fullscreen = fullscreen,
+                minimized = minimized,
+                onMinimize = { minimized = !minimized },
+                modifier = if (fullscreen) Modifier.align(Alignment.CenterEnd) else Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp),
             )
         }
     }
@@ -213,6 +219,9 @@ private fun CompanionPanel(
     positionMinutes: () -> Int,
     onClose: () -> Unit,
     onTurnOff: () -> Unit,
+    fullscreen: Boolean = false,
+    minimized: Boolean = false,
+    onMinimize: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -265,22 +274,27 @@ private fun CompanionPanel(
     var panelWidthDp by remember { mutableFloatStateOf(0f) }
     var panelHeightDp by remember { mutableFloatStateOf(460f) }
     val density = LocalDensity.current
+    if (minimized) {
+        Box(modifier.then(if (fullscreen) Modifier.width(10.dp).height(160.dp) else Modifier.fillMaxWidth().height(10.dp).padding(horizontal = 8.dp))
+            .clip(RoundedCornerShape(5.dp)).background(Color(0xFF1A73E8)).clickable { onMinimize() })
+        return
+    }
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = Color.White,
         shadowElevation = 12.dp,
         modifier = modifier
-            .then(if (panelWidthDp > 0f) Modifier.width(panelWidthDp.dp) else Modifier.fillMaxWidth())
-            .padding(horizontal = 8.dp)
+            .then(when { fullscreen -> Modifier.fillMaxWidth(0.34f).fillMaxHeight(); panelWidthDp > 0f -> Modifier.width(panelWidthDp.dp); else -> Modifier.fillMaxWidth() })
+            .padding(horizontal = if (fullscreen) 0.dp else 8.dp)
             .offset { IntOffset(panelPanX.roundToInt(), (panelDragY + panelPanY).roundToInt()) }
-            .graphicsLayer { scaleX = panelScale; scaleY = panelScale }
-            .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    if (zoom != 1f) panelScale = (panelScale * zoom).coerceIn(0.55f, 1f)
-                    if (panelScale != 1f) { panelPanX += pan.x; panelPanY += pan.y }
+            .then(if (fullscreen) Modifier else Modifier.graphicsLayer { scaleX = panelScale; scaleY = panelScale }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        if (zoom != 1f) panelScale = (panelScale * zoom).coerceIn(0.55f, 1f)
+                        if (panelScale != 1f) { panelPanX += pan.x; panelPanY += pan.y }
+                    }
                 }
-            }
-            .heightIn(max = panelHeightDp.dp),
+                .heightIn(max = panelHeightDp.dp)),
     ) {
         Box {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -297,6 +311,7 @@ private fun CompanionPanel(
                 Box(Modifier.size(width = 44.dp, height = 5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFFCCCCCC)))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onMinimize) { Text("—", fontSize = 18.sp, color = Color(0xFF222222)) }
                 AiMascot(Modifier.size(36.dp), waving = busy)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
@@ -306,8 +321,8 @@ private fun CompanionPanel(
                         fontSize = 12.sp, color = Color(0xFF666666),
                     )
                 }
-                TextButton(onClick = onTurnOff) { Text("关闭陪看", fontSize = 13.sp) }
-                IconButton(onClick = onClose) {
+                if (!fullscreen) TextButton(onClick = onTurnOff) { Text("关闭陪看", fontSize = 13.sp) }
+                if (!fullscreen) IconButton(onClick = onClose) {
                     Icon(Icons.Rounded.Close, contentDescription = "收起", tint = Color(0xFF666666))
                 }
             }

@@ -257,7 +257,7 @@ private fun CompanionPanel(
     var panelDragY by remember { mutableFloatStateOf(0f) }
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = Color(0xFF2B2B30),
+        color = Color.White,
         shadowElevation = 12.dp,
         modifier = modifier
             .fillMaxWidth()
@@ -282,10 +282,10 @@ private fun CompanionPanel(
                 AiMascot(Modifier.size(36.dp), waving = busy)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("AI 陪看", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("AI 陪看", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF222222))
                     Text(
                         "$title ${episodeName} · 已看约 $liveMinutes 分钟",
-                        fontSize = 12.sp, color = scheme.onSurfaceVariant,
+                        fontSize = 12.sp, color = Color(0xFF666666),
                     )
                 }
                 TextButton(onClick = onTurnOff) { Text("关闭陪看", fontSize = 13.sp) }
@@ -297,12 +297,12 @@ private fun CompanionPanel(
                 listOf("这集讲了啥", "前面剧情回顾", "这人是谁").forEach { q ->
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = scheme.surfaceVariant,
+                        color = Color(0xFFF0F0F3),
                         modifier = Modifier
                             .padding(end = 8.dp)
                             .clickable { ask(q) },
                     ) {
-                        Text(q, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 13.sp)
+                        Text(q, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 13.sp, color = Color(0xFF333333))
                     }
                 }
             }
@@ -323,12 +323,12 @@ private fun CompanionPanel(
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (isUser) scheme.primary else scheme.surfaceVariant)
+                                .background(if (isUser) scheme.primary else Color(0xFFF0F0F3))
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                         ) {
                             Text(
                                 msg.text,
-                                color = if (isUser) scheme.onPrimary else scheme.onSurfaceVariant,
+                                color = if (isUser) scheme.onPrimary else Color(0xFF333333),
                                 fontSize = 14.sp,
                             )
                         }
@@ -342,7 +342,7 @@ private fun CompanionPanel(
                         ) {
                             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
-                            Text("想想你看到哪了…", fontSize = 13.sp, color = scheme.onSurfaceVariant)
+                            Text("想想你看到哪了…", fontSize = 13.sp, color = Color(0xFF666666))
                         }
                     }
                 }

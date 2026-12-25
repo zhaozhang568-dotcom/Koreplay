@@ -263,7 +263,7 @@ private fun CompanionPanel(
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
             .offset { IntOffset(0, panelDragY.roundToInt()) }
-            .heightIn(max = 460.dp),
+            .heightIn(min = 420.dp, max = 560.dp),
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Box(
@@ -310,7 +310,7 @@ private fun CompanionPanel(
                 state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 120.dp, max = 280.dp),
+                    .heightIn(min = 120.dp, max = 340.dp),
             ) {
                 items(messages) { msg ->
                     val isUser = msg.role == "user"
@@ -352,7 +352,7 @@ private fun CompanionPanel(
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                     placeholder = { Text("问剧情，不剧透", color = Color(0xFF999999)) },
                     colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(focusedTextColor = Color(0xFF222222), unfocusedTextColor = Color(0xFF222222), cursorColor = Color(0xFF222222)),
                     singleLine = true,

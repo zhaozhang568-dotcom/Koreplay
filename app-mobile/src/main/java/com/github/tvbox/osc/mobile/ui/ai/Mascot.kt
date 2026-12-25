@@ -349,7 +349,7 @@ private fun CompanionPanel(
                 state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 80.dp, max = 220.dp),
+                    .then(if (fullscreen) Modifier.weight(1f) else Modifier.heightIn(min = 80.dp, max = 220.dp)),
             ) {
                 items(messages) { msg ->
                     val isUser = msg.role == "user"

@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -260,12 +262,15 @@ private fun CompanionPanel(
     var panelScale by remember { mutableFloatStateOf(1f) }
     var panelPanX by remember { mutableFloatStateOf(0f) }
     var panelPanY by remember { mutableFloatStateOf(0f) }
+    var panelWidthDp by remember { mutableFloatStateOf(0f) }
+    var panelHeightDp by remember { mutableFloatStateOf(460f) }
+    val density = LocalDensity.current
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = Color.White,
         shadowElevation = 12.dp,
         modifier = modifier
-            .fillMaxWidth()
+            .then(if (panelWidthDp > 0f) Modifier.width(panelWidthDp.dp) else Modifier.fillMaxWidth())
             .padding(horizontal = 8.dp)
             .offset { IntOffset(panelPanX.roundToInt(), (panelDragY + panelPanY).roundToInt()) }
             .graphicsLayer { scaleX = panelScale; scaleY = panelScale }
@@ -275,8 +280,9 @@ private fun CompanionPanel(
                     if (panelScale != 1f) { panelPanX += pan.x; panelPanY += pan.y }
                 }
             }
-            .heightIn(max = 460.dp),
+            .heightIn(max = panelHeightDp.dp),
     ) {
+        Box {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Box(
                 Modifier.fillMaxWidth().height(18.dp)
@@ -375,6 +381,12 @@ private fun CompanionPanel(
                 }
             }
             Spacer(Modifier.height(8.dp))
+        }
+        // 四边拖拽伸缩：上下改高、左右改宽
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(14.dp).pointerInput(Unit){ detectDragGestures{ c,d-> c.consume(); panelHeightDp=(panelHeightDp-d.y/density.density).coerceIn(260f,720f) } })
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(14.dp).pointerInput(Unit){ detectDragGestures{ c,d-> c.consume(); panelHeightDp=(panelHeightDp+d.y/density.density).coerceIn(260f,720f) } })
+        Box(Modifier.align(Alignment.CenterStart).width(14.dp).height(120.dp).pointerInput(Unit){ detectDragGestures{ c,d-> c.consume(); val cur=if(panelWidthDp>0f)panelWidthDp else 360f; panelWidthDp=(cur-d.x/density.density).coerceIn(240f,720f) } })
+        Box(Modifier.align(Alignment.CenterEnd).width(14.dp).height(120.dp).pointerInput(Unit){ detectDragGestures{ c,d-> c.consume(); val cur=if(panelWidthDp>0f)panelWidthDp else 360f; panelWidthDp=(cur+d.x/density.density).coerceIn(240f,720f) } })
         }
     }
 }

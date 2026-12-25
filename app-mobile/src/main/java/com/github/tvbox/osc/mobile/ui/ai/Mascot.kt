@@ -307,7 +307,7 @@ private fun CompanionPanel(
             Box(
                 Modifier.fillMaxWidth().height(28.dp)
                     .pointerInput(Unit) {
-                        detectDragGestures { change, drag ->
+                        detectDragGestures(onDragStart={keyboard?.hide();focusManager.clearFocus()}) { change, drag ->
                             change.consume()
                             panelDragY = (panelDragY + drag.y).coerceIn(-900f, 600f)
                         }

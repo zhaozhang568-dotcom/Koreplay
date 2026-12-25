@@ -6,6 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -1416,7 +1418,15 @@ private fun PlayerBar(context: Context) {
             .padding(start = 10.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(52.dp).clip(CircleShape)) { Cover(current.img, 52.dp) }
+        val coverAngle = remember { Animatable(0f) }
+        LaunchedEffect(Player.playing) {
+            if (Player.playing) {
+                while (true) {
+                    coverAngle.animateTo(coverAngle.value + 360f, tween(12000, easing = LinearEasing))
+                }
+            }
+        }
+        Box(Modifier.size(52.dp).clip(CircleShape).graphicsLayer { rotationZ = coverAngle.value % 360f }) { Cover(current.img, 52.dp) }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(current.name, color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold,

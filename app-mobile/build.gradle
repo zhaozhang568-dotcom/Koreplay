@@ -386,7 +386,7 @@ def stageMpvNativeLibs = tasks.register('stageMpvNativeLibs', Copy) {
     def mpvAar = configurations.detachedConfiguration(
         dependencies.create('io.github.midasvo:libmpv:1.5.1@aar')).files.find { it.name.startsWith('libmpv') }
     from(zipTree(mpvAar)) {
-        include 'jni/arm64-v8a/libav*.so', 'jni/arm64-v8a/libsw*.so', 'jni/arm64-v8a/libc++_shared.so'
+        include 'jni/arm64-v8a/libav*.so', 'jni/arm64-v8a/libsw*.so', 'jni/arm64-v8a/libc++_shared.so', 'jni/arm64-v8a/libmpv.so'
         eachFile { f -> f.path = f.path.replace('jni/', '') }
         includeEmptyDirs = false
     }

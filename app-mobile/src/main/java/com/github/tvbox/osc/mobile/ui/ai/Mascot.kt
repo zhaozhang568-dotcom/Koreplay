@@ -92,7 +92,7 @@ fun AiMascot(modifier: Modifier = Modifier, waving: Boolean = false) {
 
 @Composable
 fun MascotSignImage(modifier: Modifier = Modifier) {
-    val bitmap = remember {
+    val bitmap: androidx.compose.ui.graphics.ImageBitmap = remember {
         val bytes = android.util.Base64.decode(MASCOT_SIGN_B64, android.util.Base64.DEFAULT)
         android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             .asImageBitmap()

@@ -74,7 +74,12 @@ internal object Player {
                     Media3Player.STATE_READY -> {
                         preparing = false
                         durationMs = player.duration.coerceAtLeast(0).toInt()
-                        onStateChanged?.invoke()
+                        // 版权公告音检测：实际时长远短于歌曲时长（如酷我“只能在App听”提示音）
+                        val expectMs = (current?.intervalSec ?: 0) * 1000
+                        if (expectMs > 120_000 && durationMs in 1..60_000) {
+                            runCatching { player.stop() }
+                            onPlaybackFailed?.invoke("版权提示音，自动换源")
+                        } else onStateChanged?.invoke()
                     }
                     Media3Player.STATE_ENDED -> {
                         playing = false

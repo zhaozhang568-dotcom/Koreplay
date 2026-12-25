@@ -726,6 +726,7 @@ private fun LocalPane(context: Context, modifier: Modifier, goTab: (Int) -> Unit
                 Text("已导入 ${MusicState.sources.size} 个", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(MusicState.sources.firstOrNull { it.id == MusicState.currentSourceId }?.let { "当前 · ${it.name}" } ?: "还没导入音源",
                     color = TextGray, fontSize = 13.sp, maxLines = 2)
+                Spacer(Modifier.weight(1f))
                 Text("去设置导入/切换", color = Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clickable { goTab(1) }.padding(vertical = 4.dp))
             }
@@ -734,6 +735,7 @@ private fun LocalPane(context: Context, modifier: Modifier, goTab: (Int) -> Unit
                 Text("本地音乐", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text(if (localMsg.isBlank()) "读取手机里的音乐" else localMsg,
                     color = TextGray, fontSize = 13.sp, maxLines = 2)
+                Spacer(Modifier.weight(1f))
                 Text("读取本地音乐", color = Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clickable {
                         val perm = if (android.os.Build.VERSION.SDK_INT >= 33)

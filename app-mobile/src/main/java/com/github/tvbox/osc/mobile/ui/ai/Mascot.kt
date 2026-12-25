@@ -290,7 +290,7 @@ private fun CompanionPanel(
                 }
                 TextButton(onClick = onTurnOff) { Text("关闭陪看", fontSize = 13.sp) }
                 IconButton(onClick = onClose) {
-                    Icon(Icons.Rounded.Close, contentDescription = "收起")
+                    Icon(Icons.Rounded.Close, contentDescription = "收起", tint = Color(0xFF666666))
                 }
             }
             Row(Modifier.padding(vertical = 6.dp)) {

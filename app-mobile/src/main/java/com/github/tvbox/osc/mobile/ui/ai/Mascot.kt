@@ -281,7 +281,7 @@ private fun CompanionPanel(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     if (minimized) {
-        Box(modifier.then(if (fullscreen) Modifier.width(10.dp).height(160.dp) else Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 8.dp))
+        Box(modifier.then(if (fullscreen) Modifier.width(10.dp).height(160.dp) else Modifier.fillMaxWidth().height(6.dp).padding(horizontal = 8.dp))
             .clip(RoundedCornerShape(5.dp)).background(Color(0xFF1A73E8)).clickable { onMinimize() })
         return
     }

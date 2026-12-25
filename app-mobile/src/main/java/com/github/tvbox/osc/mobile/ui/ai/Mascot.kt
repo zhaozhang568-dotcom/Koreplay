@@ -208,6 +208,10 @@ private fun CompanionPanel(
     }
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var liveMinutes by remember { mutableIntStateOf(positionMinutes()) }
+    LaunchedEffect(Unit) {
+        while (true) { liveMinutes = positionMinutes(); delay(1000) }
+    }
     val listState = rememberLazyListState()
 
     LaunchedEffect(messages.size) {
@@ -268,7 +272,7 @@ private fun CompanionPanel(
                 Column(Modifier.weight(1f)) {
                     Text("AI 陪看", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "$title ${episodeName} · 已看约 ${positionMinutes()} 分钟",
+                        "$title ${episodeName} · 已看约 $liveMinutes 分钟",
                         fontSize = 12.sp, color = scheme.onSurfaceVariant,
                     )
                 }

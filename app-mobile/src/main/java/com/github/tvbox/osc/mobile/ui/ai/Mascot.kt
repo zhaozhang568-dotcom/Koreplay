@@ -300,10 +300,10 @@ private fun CompanionPanel(
                         if (panelScale != 1f) { panelPanX += pan.x; panelPanY += pan.y }
                     }
                 }
-                .heightIn(max = panelHeightDp.dp)),
+                .heightIn(min=360.dp, max=420.dp)),
     ) {
         Box {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).clickable(indication=null, interactionSource=remember{androidx.compose.foundation.interaction.MutableInteractionSource()}){keyboard?.hide();focusManager.clearFocus()}) {
             Box(
                 Modifier.fillMaxWidth().height(28.dp)
                     .clickable{keyboard?.hide();focusManager.clearFocus()},

@@ -1155,6 +1155,7 @@ fun MobileRoot() {
                             )
 
                             Tab.Settings -> SettingsScreen(
+                                onAi = { tab = Tab.Ai },
                                 onBackupSync = { navForward = true; page = Page.BackupSync },
                                 onPluginManager = { (activity as? com.github.tvbox.osc.mobile.MainActivity)?.openPluginManager() },
                                 onCacheCleared = {

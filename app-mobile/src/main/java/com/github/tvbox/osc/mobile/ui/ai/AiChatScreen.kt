@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -83,7 +85,7 @@ fun AiChatScreen(
             AiMessage(
                 "assistant",
                 if (AiAssistant.hasKey()) "你好，我是影视车 AI。想看什么直接说，比如「找一下流浪地球」或「推荐几部悬疑剧」。"
-                else "还没填 API Key。去设置页「AI 助手」填智谱 Key（GLM-4-Flash 免费），填好就能聊天搜片。",
+                else "还没填 API Key。点右上角齿轮填智谱 Key（GLM-4-Flash 免费），填好就能聊天搜片。",
             )
         )
     }
@@ -172,17 +174,25 @@ fun AiChatScreen(
             .statusBarsPadding()
             .padding(horizontal = 16.dp),
     ) {
-        Text(
-            "AI 助手",
-            fontSize = 30.sp,
-            fontWeight = FontWeight.Bold,
-            color = scheme.onSurface,
-            modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp),
-        )
-        if (!AiAssistant.hasKey()) {
-            Button(onClick = onGoSettings, modifier = Modifier.padding(bottom = 8.dp)) {
-                Text("去设置填 API Key")
+        var showKeySettings by remember { mutableStateOf(!AiAssistant.hasKey()) }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "AI 助手",
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                color = scheme.onSurface,
+                modifier = Modifier.padding(start = 4.dp).weight(1f),
+            )
+            AiMascot(Modifier.size(56.dp))
+            IconButton(onClick = { showKeySettings = !showKeySettings }) {
+                Icon(Icons.Rounded.Settings, contentDescription = "AI 设置")
             }
+        }
+        if (showKeySettings) {
+            AiKeySettingsSection(onSaved = { showKeySettings = false })
         }
         LazyColumn(
             state = listState,
@@ -364,6 +374,58 @@ private fun VodResultCard(item: VodItem, onClick: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+/** AI 设置区：自定义 Key / 模型名，与聊天合并在同一入口。Key 密码框不回显明文。 */
+@Composable
+private fun AiKeySettingsSection(onSaved: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    var key by remember { mutableStateOf(AiAssistant.userKey()) }
+    var model by remember { mutableStateOf(AiAssistant.model()) }
+    var saved by remember { mutableStateOf(false) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(scheme.surfaceVariant)
+            .padding(14.dp),
+    ) {
+        Text(
+            "智谱 GLM 免费模型。在 open.bigmodel.cn 注册后建 API Key 填这里，加密存储；留空用内置 Key。",
+            fontSize = 13.sp, color = scheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = key,
+            onValueChange = { key = it; saved = false },
+            label = { Text("API Key") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = model,
+            onValueChange = { model = it; saved = false },
+            label = { Text("模型") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = {
+                AiAssistant.saveKey(key)
+                AiAssistant.saveModel(model)
+                saved = true
+                onSaved()
+            }) { Text("保存") }
+            if (saved) {
+                Spacer(Modifier.width(10.dp))
+                Text("已保存", fontSize = 13.sp, color = scheme.primary)
+            }
         }
     }
 }

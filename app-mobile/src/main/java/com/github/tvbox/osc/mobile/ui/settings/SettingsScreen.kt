@@ -56,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -91,6 +92,7 @@ fun SettingsScreen(
     onLogSettings: () -> Unit = {},
     onPluginManager: () -> Unit = {},
     onBackupSync: () -> Unit = {},
+    onAi: () -> Unit = {},
 ) {
     // 首页DIY 的主题文件读取与解析提前在后台做掉，第一次点进去不用现场解析十几套主题
     val rfwPrewarmContext = androidx.compose.ui.platform.LocalContext.current
@@ -108,7 +110,6 @@ fun SettingsScreen(
         .collectAsStateWithLifecycle()
     var cacheSize by remember { mutableStateOf<String?>(null) }
     var showDisclaimer by remember { mutableStateOf(false) }
-    var showAiKey by remember { mutableStateOf(false) }
     var showDoh by remember { mutableStateOf(false) }
     var dohVersion by remember { mutableStateOf(0) }
     var aiKeyVersion by remember { mutableStateOf(0) }
@@ -170,13 +171,21 @@ fun SettingsScreen(
             )
             .then(if (twoColumns) Modifier else Modifier.readableWidth()),
     ) {
-        Text(
-            "设置",
-            fontSize = 30.sp,
-            fontWeight = FontWeight.Bold,
-            color = scheme.onSurface,
-            modifier = Modifier.padding(start = 4.dp, top = 12.dp),
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "设置",
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                color = scheme.onSurface,
+                modifier = Modifier.padding(start = 4.dp).weight(1f),
+            )
+            com.github.tvbox.osc.mobile.ui.ai.AiMascot(
+                Modifier.size(56.dp).clickable { onAi() },
+            )
+        }
 
         val contentGroups: @Composable () -> Unit = {
             SettingsGroup("内容源") {
@@ -232,7 +241,7 @@ fun SettingsScreen(
                         else if (com.github.tvbox.osc.mobile.data.AiAssistant.hasBuiltinKey()) "内置 Key · " + com.github.tvbox.osc.mobile.data.AiAssistant.model()
                         else "未填 Key"
                     },
-                    onClick = { showAiKey = true })
+                    onClick = onAi)
                 SettingsRow(icon = Icons.Rounded.Dns, iconColor = SettingsTint.Cyan, title = "DoH 切换",
                     value = remember(dohVersion) {
                         com.github.tvbox.osc.util.OkGoHelper.DOH_PROVIDER_NAMES[
@@ -319,9 +328,6 @@ fun SettingsScreen(
     if (showDisclaimer) {
         DisclaimerDialog(onDismiss = { showDisclaimer = false })
     }
-    if (showAiKey) {
-        AiKeyDialog(onDismiss = { showAiKey = false; aiKeyVersion++ })
-    }
     if (showDoh) {
         DohDialog(onDismiss = { showDoh = false; dohVersion++ })
     }
@@ -336,49 +342,6 @@ private fun wallpaperSubtitle(
 private fun versionName(context: Context): String = runCatching {
     context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
 }.getOrDefault("")
-
-
-@Composable
-private fun AiKeyDialog(onDismiss: () -> Unit) {
-    var key by remember { mutableStateOf(com.github.tvbox.osc.mobile.data.AiAssistant.userKey()) }
-    var model by remember { mutableStateOf(com.github.tvbox.osc.mobile.data.AiAssistant.model()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("AI 助手") },
-        text = {
-            Column {
-                Text("智谱 GLM-4.7-Flash 免费模型。在 open.bigmodel.cn 注册后建 API Key 填这里，加密存储。")
-                Spacer(Modifier.height(12.dp))
-                androidx.compose.material3.OutlinedTextField(
-                    value = key,
-                    onValueChange = { key = it },
-                    label = { Text("API Key") },
-                    singleLine = true,
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                androidx.compose.material3.OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it },
-                    label = { Text("模型") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                com.github.tvbox.osc.mobile.data.AiAssistant.saveKey(key)
-                com.github.tvbox.osc.mobile.data.AiAssistant.saveModel(model)
-                onDismiss()
-            }) { Text("保存") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
-}
 
 
 /** DoH 切换：关/阿里/腾讯/Cloudflare/Google，选完立即重建网络客户端生效 */

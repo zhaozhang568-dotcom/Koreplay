@@ -161,6 +161,65 @@ object AiAssistant {
         Reply(text.ifBlank { "好的。" }, kw)
     }
 
+
+    /**
+     * AI 陪看：只给片名/当前集/已播分钟，提示词写死不剧透未播内容、不知道不编造。
+     * 非流式，一次返回全文，简单可靠。
+     */
+    suspend fun companionChat(
+        title: String,
+        episodeName: String,
+        watchedMinutes: Int,
+        history: List<Pair<String, String>>,
+    ): String = withContext(Dispatchers.IO) {
+        val key = apiKey()
+        if (key.isBlank()) throw IllegalStateException("AI 未配置 Key，去「AI 助手」页填写")
+        val system = "你是影视车AI陪看伙伴，陪用户看《$title》" +
+            (if (episodeName.isNotBlank()) "，当前看到 $episodeName" else "") +
+            "，本集已播放约 $watchedMinutes 分钟。" +
+            "铁律：1.只讲用户已经看到的剧情（当前集已播部分和之前的集数），严禁剧透未播放的内容，包括后面的集数和本集没播到的部分；" +
+            "2.用户问到未播内容时，只说「还没看到那儿，我不剧透」，不给任何暗示；" +
+            "3.不知道或记不清的剧情、人物就直说不知道，绝不编造；" +
+            "4.用中文简短口语回答，像朋友陪看聊天，不要长篇大论。"
+        val messages = JSONArray()
+        messages.put(JSONObject().put("role", "system").put("content", system))
+        history.takeLast(8).forEach { (role, content) ->
+            messages.put(JSONObject().put("role", role).put("content", content))
+        }
+        val mdl = model()
+        val body = JSONObject()
+            .put("model", mdl)
+            .put("messages", messages)
+            .put("temperature", 0.5)
+            .put("max_tokens", 500)
+            .put("stream", false)
+        if (mdl.contains("4.7") || mdl.contains("5")) {
+            body.put("thinking", JSONObject().put("type", "disabled"))
+        }
+        val conn = URL(ENDPOINT).openConnection() as HttpURLConnection
+        conn.connectTimeout = 10000
+        conn.readTimeout = 60000
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.setRequestProperty("Authorization", "Bearer $key")
+        OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+        val code = conn.responseCode
+        if (code !in 200..299) {
+            val text = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty() }.getOrDefault("")
+            val msg = runCatching {
+                JSONObject(text).optJSONObject("error")?.optString("message").orEmpty()
+            }.getOrDefault("")
+            throw IllegalStateException("AI 请求失败（$code）${if (msg.isNotEmpty()) "：$msg" else ""}")
+        }
+        val text = conn.inputStream.bufferedReader().use { it.readText() }
+        val content = runCatching {
+            JSONObject(text).optJSONArray("choices")?.optJSONObject(0)
+                ?.optJSONObject("message")?.optString("content").orEmpty()
+        }.getOrDefault("")
+        content.trim().ifBlank { "我没想好，再问我一次？" }
+    }
+
     private fun parseKeywordLine(line: String): String? {
         val t = line.trim()
         if (!t.startsWith("SEARCH:", ignoreCase = true) && !t.startsWith("SEARCH：", ignoreCase = true)) return null

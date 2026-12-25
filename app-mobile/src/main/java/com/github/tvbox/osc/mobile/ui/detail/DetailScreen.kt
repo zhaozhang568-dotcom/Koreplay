@@ -111,6 +111,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -370,7 +371,9 @@ fun DetailScreen(
         }
     }
     // 播放进度交给扩展插件（例如追更进度同步，周历里能接着看）
+    var companionPositionMs by remember { mutableLongStateOf(0L) }
     session.onHistoryProgress = progress@{ media, position, duration ->
+        if (position > 0) companionPositionMs = position
         val latest = latestPlaybackState()
         val info = latest.info ?: return@progress
         val entry = media.historyEntry ?: return@progress
@@ -905,6 +908,15 @@ fun DetailScreen(
                     .align(Alignment.TopCenter)
                     .offset(y = statusTop)
             },
+        )
+    }
+
+    // AI 陪看浮层：非全屏时浮在详情区右下，面板为底部半屏浮层，视频照常播
+    if (!fullscreen && !pip) {
+        com.github.tvbox.osc.mobile.ui.ai.AiCompanionOverlay(
+            title = state.effectiveInfo?.name?.ifBlank { state.info?.name.orEmpty() } ?: state.info?.name.orEmpty(),
+            episodeName = state.currentEpisode?.name.orEmpty(),
+            positionMinutes = { (companionPositionMs / 60000L).toInt() },
         )
     }
 

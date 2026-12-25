@@ -187,21 +187,6 @@ fun SettingsScreen(
             )
         }
 
-        var companionOn by remember { mutableStateOf(com.github.tvbox.osc.mobile.ui.ai.companionEnabled()) }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("AI 陪看", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
-                Text("播放页小机器人陪看，不剧透未播内容", fontSize = 12.sp, color = scheme.onSurfaceVariant)
-            }
-            androidx.compose.material3.Switch(
-                checked = companionOn,
-                onCheckedChange = { companionOn = it; com.github.tvbox.osc.mobile.ui.ai.setCompanionEnabled(it) },
-            )
-        }
-
         val contentGroups: @Composable () -> Unit = {
             SettingsGroup("内容源") {
                 ExtensionRows("内容源", before = true)
@@ -224,6 +209,20 @@ fun SettingsScreen(
                     onClick = onDanmakuStyleSetting,
                     divider = hasTrailing("播放"),
                 )
+                var companionOn by remember { mutableStateOf(com.github.tvbox.osc.mobile.ui.ai.companionEnabled()) }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("AI 陪看", fontSize = 16.sp, color = scheme.onSurface)
+                        Text("播放页小机器人陪看，不剧透未播内容", fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = companionOn,
+                        onCheckedChange = { companionOn = it; com.github.tvbox.osc.mobile.ui.ai.setCompanionEnabled(it) },
+                    )
+                }
                 ExtensionRows("播放", before = false)
             }
         }

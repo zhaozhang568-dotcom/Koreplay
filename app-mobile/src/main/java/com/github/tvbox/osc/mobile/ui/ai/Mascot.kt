@@ -208,7 +208,7 @@ fun AiCompanionOverlay(
                 fullscreen = fullscreen,
                 minimized = minimized,
                 onMinimize = { minimized = !minimized },
-                modifier = if (fullscreen) Modifier.align(Alignment.CenterEnd) else Modifier.align(Alignment.BottomCenter).padding(bottom = 320.dp),
+                modifier = if (fullscreen) Modifier.align(Alignment.CenterEnd) else Modifier.align(Alignment.BottomCenter).padding(bottom = 300.dp),
             )
         }
     }

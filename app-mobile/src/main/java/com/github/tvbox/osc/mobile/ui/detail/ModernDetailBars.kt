@@ -22,6 +22,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -136,8 +139,8 @@ internal fun ModernDetailTabRow(
                     tint = if (danmakuOn) accent else tint,
                     filled = false,
                 )
-                if (onDownload != null) Box(Modifier.size(30.dp).androidx.compose.foundation.clickable { onDownload() }, contentAlignment = Alignment.Center) {
-                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Download, "下载当前集", tint = tint, modifier = Modifier.size(17.dp))
+                if (onDownload != null) Box(Modifier.size(30.dp).clickable { onDownload() }, contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.Icon(Icons.Rounded.Download, "下载当前集", tint = tint, modifier = Modifier.size(17.dp))
                 }
                 FavoriteHeart(isFavorite, tint, onToggleFavorite)
             }

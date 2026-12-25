@@ -929,6 +929,7 @@ fun MobileRoot() {
                 }
             }
             homeState.canGoBack -> homeVm.closeFolder()
+            tab == Tab.Ai -> tab = Tab.Settings
             else -> tab = Tab.Home
         }
     }

@@ -251,7 +251,7 @@ private class Tab private constructor(
     }
 }
 
-private enum class Page { Tabs, Detail, ApiList, LiveConfig, TmdbConfig, TmdbSourceMatch, Extension, ShortDramaSources, ThemeSetting, RfwTheme, NavigationSetting, DanmakuStyleSetting, PlaybackSetting, AiSubtitle, EpisodeRuleSetting, WallpaperSetting, Changelog, Contributors, CacheManage, Downloads, LogSettings, BackupSync, WallpaperLibrary, NodeWebview, Search, Favorite, History, SourceFolder }
+private enum class Page { Tabs, Detail, ApiList, LiveConfig, TmdbConfig, TmdbSourceMatch, Extension, ShortDramaSources, ThemeSetting, RfwTheme, NavigationSetting, DanmakuStyleSetting, PlaybackSetting, AiSubtitle, EpisodeRuleSetting, WallpaperSetting, Changelog, Contributors, Sponsors, CacheManage, Downloads, LogSettings, BackupSync, WallpaperLibrary, NodeWebview, Search, Favorite, History, SourceFolder }
 
 /** TMDB 页面栈：Detail 可叠加 Person/Season/新 Detail */
 internal sealed interface TmdbRoute {
@@ -1127,7 +1127,7 @@ fun MobileRoot() {
                 page == Page.LiveConfig ||
                 page == Page.Extension ||
                 page == Page.WallpaperSetting || page == Page.ShortDramaSources || page == Page.ThemeSetting || page == Page.RfwTheme || page == Page.DanmakuStyleSetting || page == Page.PlaybackSetting || page == Page.AiSubtitle ||
-                page == Page.Changelog || page == Page.Contributors || page == Page.CacheManage || page == Page.Downloads || page == Page.LogSettings || page == Page.BackupSync ||
+                page == Page.Changelog || page == Page.Contributors || page == Page.Sponsors || page == Page.CacheManage || page == Page.Downloads || page == Page.LogSettings || page == Page.BackupSync ||
                 page == Page.Search || page == Page.Favorite || page == Page.History -> {
                 navForward = false
                 page = Page.Tabs
@@ -1435,6 +1435,10 @@ fun MobileRoot() {
                                 onContributors = {
                                     navForward = true
                                     page = Page.Contributors
+                                },
+                                onSponsors = {
+                                    navForward = true
+                                    page = Page.Sponsors
                                 },
                                 onCacheManage = {
                                     navForward = true
@@ -1899,6 +1903,13 @@ fun MobileRoot() {
 
             Page.Contributors -> WallpaperBackground(Modifier.fillMaxSize()) {
                 com.github.tvbox.osc.mobile.ui.settings.ContributorsScreen(onBack = {
+                    navForward = false
+                    page = Page.Tabs
+                })
+            }
+
+            Page.Sponsors -> WallpaperBackground(Modifier.fillMaxSize()) {
+                com.github.tvbox.osc.mobile.ui.settings.SponsorsScreen(onBack = {
                     navForward = false
                     page = Page.Tabs
                 })

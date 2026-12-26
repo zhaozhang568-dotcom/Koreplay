@@ -90,6 +90,7 @@ fun SettingsScreen(
     onAiSubtitleSetting: () -> Unit = {},
     onChangelog: () -> Unit = {},
     onContributors: () -> Unit = {},
+    onSponsors: () -> Unit = {},
     onCacheCleared: () -> Unit = {},
     onCacheManage: () -> Unit = {},
     onDownloads: () -> Unit = {},
@@ -114,7 +115,6 @@ fun SettingsScreen(
         .collectAsStateWithLifecycle()
     var cacheSize by remember { mutableStateOf<String?>(null) }
     var showDisclaimer by remember { mutableStateOf(false) }
-    var showSponsors by remember { mutableStateOf(false) }
     var showKeepAlive by remember { mutableStateOf(false) }
     var keepAliveVersion by remember { mutableStateOf(0) }
     var showDoh by remember { mutableStateOf(false) }
@@ -321,7 +321,7 @@ fun SettingsScreen(
                 )
                 SettingsRow(icon = Icons.Rounded.Favorite, iconColor = SettingsTint.Red, title = "赞助榜",
                     value = "感谢支持影视车的朋友",
-                    onClick = { showSponsors = true },
+                    onClick = onSponsors,
                 )
                 SettingsRow(icon = Icons.Rounded.Gavel, iconColor = SettingsTint.Brown, title = "免责声明", onClick = { showDisclaimer = true })
                 SettingsRow(icon = Icons.Rounded.Logout, iconColor = SettingsTint.Red, title = "退出登录",
@@ -398,9 +398,6 @@ fun SettingsScreen(
             },
         )
     }
-    if (showSponsors) {
-        SponsorsDialog(onDismiss = { showSponsors = false })
-    }
     if (showDisclaimer) {
         DisclaimerDialog(onDismiss = { showDisclaimer = false })
     }
@@ -466,55 +463,3 @@ private fun DohDialog(onDismiss: () -> Unit) {
 }
 
 
-/** 赞助榜：名单在官网静态文件 sponsors.json，改名单大家刷新即可看到，无需更新软件 */
-@Composable
-private fun SponsorsDialog(onDismiss: () -> Unit) {
-    var text by remember { mutableStateOf("正在同步赞助名单…") }
-    LaunchedEffect(Unit) {
-        text = withContext(Dispatchers.IO) {
-            runCatching {
-                val conn = (java.net.URL("https://yingshiche.pages.dev/sponsors.json")
-                    .openConnection() as java.net.HttpURLConnection).apply {
-                    connectTimeout = 8000; readTimeout = 8000
-                    setRequestProperty("Cache-Control", "no-cache")
-                }
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val root = org.json.JSONObject(body)
-                val entries = root.optJSONArray("entries")
-                val sb = StringBuilder()
-                root.optString("description").takeIf { it.isNotBlank() }?.let { sb.append(it).append("\n\n") }
-                val count = entries?.length() ?: 0
-                if (count == 0) {
-                    sb.append(root.optString("note").ifBlank { "虚位以待，等你来上榜。" }).append("\n\n")
-                } else {
-                    for (i in 0 until count) {
-                        val e = entries!!.optJSONObject(i) ?: continue
-                        val name = e.optString("name").ifBlank { "热心朋友" }
-                        val amount = e.optString("amount")
-                        val msg = e.optString("message")
-                        sb.append("${i + 1}. ").append(name)
-                        if (amount.isNotBlank()) sb.append(" · ").append(amount)
-                        if (msg.isNotBlank()) sb.append("\n    ").append(msg)
-                        sb.append("\n")
-                    }
-                }
-                // 前三名没满时虚位以待占位（与官网一致）
-                for (i in count until 3) {
-                    sb.append("${i + 1}. 虚位以待 · 等你来上榜\n")
-                }
-                root.optString("updatedAt").takeIf { it.isNotBlank() }?.let { sb.append("\n名单更新于 ").append(it) }
-                sb.toString().trim()
-            }.getOrElse { "赞助名单同步失败，检查网络后重试。\n名单在官网 yingshiche.pages.dev，同步好了打开这里就能看到。" }
-        }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("赞助榜") },
-        text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                Text(text)
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("知道了") } },
-    )
-}

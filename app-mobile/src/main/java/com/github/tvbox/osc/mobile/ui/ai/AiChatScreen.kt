@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -246,7 +245,13 @@ fun AiChatScreen(
                 onCheckedChange = { aiSubtitleOn = it; AiSubtitlePrefs.enabled = it },
             )
         }
-        AiFixPySection()
+        var fixPyExpanded by remember { mutableStateOf(false) }
+        AiFixPySection(
+            expanded = fixPyExpanded,
+            onExpandedChange = { fixPyExpanded = it },
+            modifier = if (fixPyExpanded) Modifier.weight(1f) else Modifier,
+        )
+        if (!fixPyExpanded) {
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -338,6 +343,7 @@ fun AiChatScreen(
             IconButton(onClick = { send() }, enabled = !busy && input.isNotBlank()) {
                 Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "发送")
             }
+        }
         }
     }
 }
@@ -432,14 +438,17 @@ private fun VodResultCard(item: VodItem, onClick: () -> Unit) {
 }
 
 
-/** AI修py（机器人页）：上传.py文件+报错日志（不粘贴源码），展开区限高可滑动不与底栏重合；单独填服务器/Key/模型（不共用陪看API），修好保存到Yingshiche目录或另存。 */
+/** AI修py（机器人页）：上传.py文件+报错日志（不粘贴源码）；展开时占满剩余高度整区可滑动、底部留底栏净空，按钮不被底栏挡；单独填服务器/Key/模型（不共用陪看API），修好保存到Yingshiche目录或另存。 */
 @Composable
-private fun AiFixPySection() {
+private fun AiFixPySection(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    var expanded by remember { mutableStateOf(false) }
     var server by remember { mutableStateOf(AiAssistant.fixPyServer()) }
     var key by remember { mutableStateOf(AiAssistant.fixPyKey()) }
     var model by remember { mutableStateOf(AiAssistant.fixPyModel()) }
@@ -482,10 +491,10 @@ private fun AiFixPySection() {
         }
     }
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                .clickable { expanded = !expanded }.padding(vertical = 2.dp),
+                .clickable { onExpandedChange(!expanded) }.padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -497,9 +506,8 @@ private fun AiFixPySection() {
         }
         if (expanded) {
           Column(
-            Modifier.fillMaxWidth().heightIn(max = 430.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 12.dp),
+            Modifier.fillMaxWidth().weight(1f)
+                .verticalScroll(rememberScrollState()),
           ) {
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(server, { server = it }, label = { Text("服务器（OpenAI兼容，留空智谱）") },
@@ -590,6 +598,13 @@ private fun AiFixPySection() {
                     }) { Text("复制") }
                 }
             }
+            Spacer(
+                Modifier.height(
+                    bottomNavClearance(
+                        96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                    ),
+                ),
+            )
           }
         }
     }

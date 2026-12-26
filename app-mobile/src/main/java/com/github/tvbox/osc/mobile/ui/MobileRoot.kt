@@ -296,6 +296,13 @@ fun MobileRoot() {
     val hazeState = rememberHazeState()
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
+    // 保活首次播放弹通知权限请求需要当前 Activity（调用方只有 applicationContext）
+    DisposableEffect(activity) {
+        com.github.tvbox.osc.mobile.data.keepalive.KeepAlive.bindActivity(activity)
+        onDispose {
+            com.github.tvbox.osc.mobile.data.keepalive.KeepAlive.unbindActivity(activity)
+        }
+    }
     val globalPlayer = remember { GlobalPlayerSession(context) }
     val tmdbInline = remember { GlobalTmdbInline(context) }
     // null = still at the default bottom-right rest position; once the user

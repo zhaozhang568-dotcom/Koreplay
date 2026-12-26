@@ -1,5 +1,6 @@
 package com.github.tvbox.osc.mobile.data.keepalive
 
+import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -39,6 +40,42 @@ object KeepAlive {
     }
 
     private val active = mutableSetOf<Reason>()
+
+    // 当前前台 Activity（MobileRoot 绑定）：首次播放时用它弹系统通知权限请求。
+    // 保活的调用方拿的都是 applicationContext，弹不了权限框，故单独绑定。
+    @Volatile
+    private var activityRef: java.lang.ref.WeakReference<Activity>? = null
+
+    fun bindActivity(activity: Activity?) {
+        activityRef = activity?.let { java.lang.ref.WeakReference(it) }
+    }
+
+    fun unbindActivity(activity: Activity?) {
+        if (activityRef?.get() === activity) activityRef = null
+    }
+
+    /**
+     * 首次播放（视频/音乐/有音频输出）时请求通知权限：Android 13+ 没这个权限
+     * 前台保活通知挂不住、更容易被杀。只弹一次（拒绝后不再反复弹，
+     * 可去设置-防杀进程里手动开）；Activity 还没绑定时不记已问，等下次播放。
+     */
+    private fun maybeRequestNotificationPermission(context: Context) {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (areNotificationsEnabled(context)) return
+        val prefs = context.getSharedPreferences("keepalive", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("notification_permission_asked", false)) return
+        val activity = activityRef?.get() ?: return
+        if (activity.isFinishing || activity.isDestroyed) return
+        prefs.edit().putBoolean("notification_permission_asked", true).apply()
+        runCatching {
+            activity.requestPermissions(
+                arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                NOTIFICATION_PERMISSION_REQUEST,
+            )
+        }
+    }
+
+    private const val NOTIFICATION_PERMISSION_REQUEST = 19073
 
     // ---- 音频输出监听：有声保活、无声释放 ----
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -110,6 +147,8 @@ object KeepAlive {
     @Synchronized
     fun acquire(context: Context, reason: Reason) {
         active.add(reason)
+        // 首次播放请求通知权限（下载不弹，避免没播放先被打扰）
+        if (reason != Reason.DOWNLOAD) maybeRequestNotificationPermission(context)
         val ctx = context.applicationContext
         // 兜底：任何一次保活都顺带确保音频监听已注册（启动时已注册则直接返回）
         if (reason != Reason.AUDIO) startAudioWatch(ctx)

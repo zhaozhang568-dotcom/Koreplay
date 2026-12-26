@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
@@ -25,8 +26,9 @@ import com.github.tvbox.osc.mobile.MainActivity
 /**
  * 防杀进程保活：播放 / 音乐 / 下载进行时拉起前台服务（低优先级通知 + 部分唤醒锁），
  * 全部结束自动停。另监听本应用的音频输出（AudioManager 播放配置）：只要有声音在出
- * 就保活，停声后延迟释放（切歌/切集/缓冲间隙不误放）。OPPO 等国产 ROM 仍可能强杀，
- * 需配合设置页的忽略电池优化与后台设置引导（允许完全后台行为 / 自启动 / 最近任务锁定）。
+ * 就保活，停声后延迟释放（切歌/切集/缓冲间隙不误放）。各品牌 ROM 的后台管理仍可能强杀，
+ * 需配合设置页的通用引导：开通知权限（前台通知挂得住）、忽略电池优化、
+ * 并在手机自带的后台/自启动管理里放行影视车、锁定最近任务。
  */
 object KeepAlive {
     enum class Reason(val label: String) {
@@ -152,34 +154,101 @@ object KeepAlive {
         openAppDetails(context)
     }
 
+    /** 通知权限是否已开：前台保活靠通知挂住，没开通知更容易被系统杀。 */
+    fun areNotificationsEnabled(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return false
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        return nm?.areNotificationsEnabled() ?: true
+    }
+
+    /** 跳系统「应用通知」设置页开通知权限，打不开退到应用详情。 */
+    fun openNotificationSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(intent) }.isSuccess) return
+        openAppDetails(context)
+    }
+
+    /** 当前手机品牌（给通用引导文案用，不写死某一品牌）。 */
+    fun brandLabel(): String {
+        val raw = (Build.MANUFACTURER + " " + Build.BRAND).lowercase()
+        return when {
+            "xiaomi" in raw || "redmi" in raw || "poco" in raw -> "小米/红米"
+            "huawei" in raw -> "华为"
+            "honor" in raw -> "荣耀"
+            "oppo" in raw || "oneplus" in raw || "realme" in raw || "oplus" in raw -> "OPPO/一加/真我"
+            "vivo" in raw || "iqoo" in raw -> "vivo/iQOO"
+            "samsung" in raw -> "三星"
+            "meizu" in raw -> "魅族"
+            else -> "你的手机"
+        }
+    }
+
+    /** 按品牌给后台放行步骤（各家叫法不同，意思都是自启动+后台运行+不限制耗电）。 */
+    fun backgroundGuideText(): String {
+        val raw = (Build.MANUFACTURER + " " + Build.BRAND).lowercase()
+        return when {
+            "xiaomi" in raw || "redmi" in raw || "poco" in raw ->
+                "小米/红米：设置-应用设置-授权管理-自启动管理里打开影视车；应用详情-省电策略选「无限制」；最近任务里下拉锁定影视车。"
+            "huawei" in raw || "honor" in raw ->
+                "华为/荣耀：设置-应用-应用启动管理里找到影视车，关掉「自动管理」，手动打开自启动、关联启动、后台活动；最近任务里锁定影视车。"
+            "oppo" in raw || "oneplus" in raw || "realme" in raw || "oplus" in raw ->
+                "OPPO/一加/真我：应用详情-耗电管理里开「允许完全后台行为」，自启动管理里打开影视车；最近任务里锁定影视车。"
+            "vivo" in raw || "iqoo" in raw ->
+                "vivo/iQOO：i管家-应用管理-权限管理-自启动里打开影视车；设置-电池-后台高耗电里允许影视车；最近任务里锁定影视车。"
+            "samsung" in raw ->
+                "三星：设置-电池和设备维护-电池-后台使用限制里，把影视车加进「从不自动休眠的应用程序」；最近任务里锁定影视车。"
+            else ->
+                "在手机设置的应用管理里找到影视车：开启自启动/后台运行，电池选「不受限制/无限制」，并在最近任务里锁定影视车。"
+        }
+    }
+
     /**
-     * 跳 OPPO/ColorOS 后台管理（自启动/后台运行）：依次尝试已知入口，
-     * 都打不开退到应用详情页，用户在「耗电管理/自启动」里开允许完全后台行为。
+     * 跳手机自带的后台/自启动管理：按品牌依次尝试已知入口（小米/华为/荣耀/
+     * OPPO系/vivo/三星/魅族），都打不开退到应用详情页，用户按引导文案手动放行。
      */
-    fun openOppoBackgroundSettings(context: Context) {
-        val candidates = listOf(
-            ComponentName(
-                "com.coloros.safecenter",
-                "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+    fun openBackgroundSettings(context: Context) {
+        val raw = (Build.MANUFACTURER + " " + Build.BRAND).lowercase()
+        val byBrand = linkedMapOf(
+            listOf("xiaomi", "redmi", "poco") to listOf(
+                ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+                ComponentName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"),
             ),
-            ComponentName(
-                "com.coloros.safecenter",
-                "com.coloros.safecenter.startupapp.StartupAppListActivity",
+            listOf("huawei", "honor") to listOf(
+                ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+                ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity"),
+                ComponentName("com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
             ),
-            ComponentName(
-                "com.oppo.safe",
-                "com.oppo.safe.permission.startup.StartupAppListActivity",
+            listOf("oppo", "oneplus", "realme", "oplus") to listOf(
+                ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+                ComponentName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"),
+                ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"),
+                ComponentName("com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity"),
+                ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.PermissionManagerActivity"),
+                ComponentName("com.coloros.oppoguardelf", "com.coloros.powermanager.fuelgaue.PowerConsumptionActivity"),
             ),
-            ComponentName(
-                "com.coloros.safecenter",
-                "com.coloros.safecenter.permission.PermissionManagerActivity",
+            listOf("vivo", "iqoo") to listOf(
+                ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+                ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"),
+                ComponentName("com.vivo.abe", "com.vivo.applicationbehaviorengine.ui.ExcessivePowerManagerActivity"),
             ),
-            ComponentName(
-                "com.coloros.oppoguardelf",
-                "com.coloros.powermanager.fuelgaue.PowerConsumptionActivity",
+            listOf("samsung") to listOf(
+                ComponentName("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity"),
+                ComponentName("com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity"),
+            ),
+            listOf("meizu") to listOf(
+                ComponentName("com.meizu.safe", "com.meizu.safe.permission.SmartBGActivity"),
             ),
         )
-        for (component in candidates) {
+        // 本品牌入口优先，其余品牌入口兜底（装了对应管家才打得开，打不开自动跳过）
+        val ordered = byBrand.entries
+            .sortedByDescending { (keys, _) -> keys.any { it in raw } }
+            .flatMap { it.value }
+        for (component in ordered) {
             val intent = Intent().setComponent(component)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (runCatching { context.startActivity(intent) }.isSuccess) return

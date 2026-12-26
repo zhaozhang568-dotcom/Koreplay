@@ -8,6 +8,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -579,6 +580,42 @@ private val TextMain = Color(0xFFFFFFFF)
 private val TextGray = Color(0xFFC9C9CC)
 private val DividerColor = Color(0xFF77777D)
 
+// 平台柔和色：顶栏音源胶囊背景跟随所选平台，压暗不刺眼、白字可读
+private fun platformColor(code: String): Color = when (code) {
+    "kw" -> Color(0xFF7A5C2E) // 酷我 暖琥珀
+    "tx" -> Color(0xFF2E7D5B) // QQ 柔绿
+    "wy" -> Color(0xFF8E3B3B) // 网易 柔红
+    "kg" -> Color(0xFF3B6EA5) // 酷狗 柔蓝
+    "qs" -> Color(0xFF5555A8) // 汽水 紫蓝
+    "mg" -> Color(0xFF8A4B7A) // 咪咕 紫粉
+    else -> Color(0xFF5A5A60)
+}
+
+/** 当前音源名流动显示：短名静止，长名跑马灯循环滚动（双份拼接无缝）。 */
+@Composable
+private fun SourceNameMarquee(name: String) {
+    val scroll = name.length > 7
+    val shift = remember(name) { Animatable(0f) }
+    // 估算单份宽度（15sp 中文约 15dp/字，含分隔符），滚完一份回到起点
+    val unitDp = (name.length * 15 + 36).toFloat()
+    LaunchedEffect(name) {
+        if (!scroll) { shift.snapTo(0f); return@LaunchedEffect }
+        while (true) {
+            delay(900)
+            shift.animateTo(-unitDp, tween((unitDp * 55).toInt().coerceAtLeast(2600), easing = LinearEasing))
+            shift.snapTo(0f)
+        }
+    }
+    Box(Modifier.width(92.dp).clip(RoundedCornerShape(50))) {
+        Text(
+            if (scroll) "$name   •   $name" else name,
+            color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
+            modifier = Modifier.offset(x = shift.value.dp),
+        )
+    }
+}
+
 @Composable
 internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
     val context = LocalContext.current
@@ -599,15 +636,18 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(titles[tab], color = TextMain, fontSize = 34.sp, fontWeight = FontWeight.Black,
                     modifier = Modifier.weight(1f))
-                // 音源导入显眼入口：顶栏红色胶囊，不用先猜设置在哪
+                // 当前音源胶囊：实时流动显示已选音源名，背景跟随所选平台柔和变色；点它仍进设置导入
+                val capsuleBg by animateColorAsState(platformColor(MusicState.platform), tween(450), label = "sourceCapsuleBg")
                 Row(Modifier.shadow(6.dp, RoundedCornerShape(50)).clip(RoundedCornerShape(50))
-                    .background(Accent)
+                    .background(capsuleBg)
                     .clickable { tab = 1 }
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Download, "导入音源", tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("导入音源", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    SourceNameMarquee(
+                        MusicState.sources.firstOrNull { it.id == MusicState.currentSourceId }?.name ?: "导入音源"
+                    )
                 }
                 Spacer(Modifier.width(10.dp))
                 Row(Modifier.shadow(6.dp, RoundedCornerShape(50)).clip(RoundedCornerShape(50))
@@ -619,7 +659,7 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
                         MusicState.loadChart()
                     }.padding(horizontal = 16.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFF12C48B)))
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(capsuleBg))
                     Spacer(Modifier.width(8.dp))
                     Text(platShort[MusicState.platform] ?: "酷我", color = TextMain, fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold)

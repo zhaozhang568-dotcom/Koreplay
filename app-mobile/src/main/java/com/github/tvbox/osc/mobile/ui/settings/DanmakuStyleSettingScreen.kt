@@ -84,10 +84,10 @@ private fun DanmakuShellGroup() {
     }
     DisposableEffect(Unit) { onDispose { save() } }
 
-    SettingsGroup("影视车弹幕", footer = "影视车自己的弹幕服务，支持 LogVar 地址且优先使用此处填写的；不填写就自动调取下方「LogVar 弹幕地址」列表的第一个。") {
+    SettingsGroup("影视车弹幕", footer = "影视车默认优先调用本地 Node.js 项目自建地址（http://127.0.0.1:9321）。此处支持 LogVar 地址，填写后优先使用此处填写的；此处留空表示不启用此服务，自动回退下方「LogVar 弹幕地址」列表的第一个，下方也未填写则不启用弹幕服务。") {
         SettingsRow(
             title = "影视车弹幕地址",
-            subtitle = "支持 LogVar，填写后优先使用；留空用下方列表第一个",
+            subtitle = "默认优先本地 Node.js 自建地址 127.0.0.1:9321；支持 LogVar，填写后优先，留空不启用此服务并回退下方列表",
             icon = Icons.Rounded.Subtitles,
             iconColor = SettingsTint.Pink,
             trailing = {

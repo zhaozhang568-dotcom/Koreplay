@@ -4,8 +4,10 @@ import com.orhanobut.hawk.Hawk
 
 /**
  * 影视车弹幕服务地址（设置页 → 弹幕外观），配置键为 danmaku_shell_base。
- * 支持 LogVar 地址且优先使用此处填写的；不填写时回退下方用户自己填写的
- * LogVar 地址列表第一个（LogvarSources），列表也空则不启用。
+ * 影视车默认优先调用本地 Node.js 项目自建地址（http://127.0.0.1:9321）。
+ * 此处支持 LogVar 地址，填写后优先使用此处填写的；此处留空表示不启用
+ * 此服务，自动回退下方「LogVar 弹幕地址」列表第一个（LogvarSources），
+ * 下方也未填写则不启用弹幕服务。
  */
 object DanmakuServiceConfig {
 

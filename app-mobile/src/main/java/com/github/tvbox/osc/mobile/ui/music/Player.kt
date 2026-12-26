@@ -17,6 +17,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.github.tvbox.osc.mobile.data.keepalive.KeepAlive
 
 /**
  * 音乐播放控制：按只音同款用 ExoPlayer（media3 + FFmpeg 扩展解码），
@@ -83,6 +84,7 @@ internal object Player {
                     }
                     Media3Player.STATE_ENDED -> {
                         playing = false
+                        appContext?.let { KeepAlive.release(it, KeepAlive.Reason.MUSIC) }
                         positionMs = durationMs
                         onStateChanged?.invoke()
                         onNext?.invoke()
@@ -95,12 +97,17 @@ internal object Player {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
                 if (isPlaying) preparing = false
+                appContext?.let {
+                    if (isPlaying || preparing) KeepAlive.acquire(it, KeepAlive.Reason.MUSIC)
+                    else KeepAlive.release(it, KeepAlive.Reason.MUSIC)
+                }
                 onStateChanged?.invoke()
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 preparing = false
                 playing = false
+                appContext?.let { KeepAlive.release(it, KeepAlive.Reason.MUSIC) }
                 onPlaybackFailed?.invoke("播放失败（${error.errorCodeName}）$lastUrlHint")
             }
         })
@@ -115,6 +122,7 @@ internal object Player {
             " [${u.scheme}://${u.host}${ext?.let { ".$it" } ?: ""}]"
         }.getOrDefault("")
         current = song
+        appContext?.let { KeepAlive.acquire(it, KeepAlive.Reason.MUSIC) }
         preparing = true
         playing = false
         positionMs = 0
@@ -162,6 +170,7 @@ internal object Player {
             runCatching { exo?.pause() }
             playing = false
             preparing = false
+            appContext?.let { KeepAlive.release(it, KeepAlive.Reason.MUSIC) }
             onStateChanged?.invoke()
         }
     }

@@ -28,6 +28,7 @@ import com.github.tvbox.osc.api.DanmakuApi
 import com.github.tvbox.osc.bean.DanmuSearchResult
 import com.github.tvbox.osc.cache.CacheManager
 import com.github.tvbox.osc.mobile.data.ExternalSubtitle
+import com.github.tvbox.osc.mobile.data.keepalive.KeepAlive
 import com.github.tvbox.osc.mobile.data.PlayRequest
 import com.github.tvbox.osc.mobile.data.Segment
 import com.github.tvbox.osc.mobile.data.SegmentRepository
@@ -488,6 +489,18 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                 playing = state == VideoView.STATE_PLAYING ||
                     (state == VideoView.STATE_BUFFERED && videoView.isPlaying)
                 if (playing) history?.start()
+                // 防杀进程：真在播/缓冲时前台服务保活，暂停/出错/播完释放
+                when {
+                    playing || state == VideoView.STATE_PREPARING ||
+                        state == VideoView.STATE_BUFFERED ||
+                        state == VideoView.STATE_BUFFERING ->
+                        KeepAlive.acquire(appContext, KeepAlive.Reason.VIDEO)
+                    state == VideoView.STATE_ERROR ||
+                        state == VideoView.STATE_PLAYBACK_COMPLETED ||
+                        state == VideoView.STATE_IDLE ||
+                        state == VideoView.STATE_PAUSED ->
+                        KeepAlive.release(appContext, KeepAlive.Reason.VIDEO)
+                }
                 when (state) {
                     VideoView.STATE_PREPARED -> {
                         triedEngines.clear()
@@ -1744,6 +1757,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         adoptedSeamlessToken = null
         clearSubtitleOutput()
         backgroundPlayback = false
+        KeepAlive.release(appContext, KeepAlive.Reason.VIDEO)
         BackgroundPlaybackService.disable(appContext, this)
         runCatching { appContext.unregisterReceiver(noisyReceiver) }
         resetSegments()

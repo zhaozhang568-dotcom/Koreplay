@@ -1,6 +1,7 @@
 package com.github.tvbox.osc.mobile.data.download
 
 import android.content.Context
+import com.github.tvbox.osc.mobile.data.keepalive.KeepAlive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +107,7 @@ object DownloadManager {
     }
 
     private fun start(task: DownloadTask) {
+        appContext?.let { KeepAlive.acquire(it, KeepAlive.Reason.DOWNLOAD) }
         update(task.id) { task }
         jobs[task.id] = scope.launch {
             try {
@@ -122,7 +124,10 @@ object DownloadManager {
             } catch (e: CancellationException) {
             } catch (e: Exception) {
                 update(task.id) { it.copy(state = DownloadState.FAILED, error = e.message ?: "下载失败") }
-            } finally { jobs.remove(task.id); persist() }
+            } finally {
+                jobs.remove(task.id); persist()
+                if (jobs.isEmpty()) appContext?.let { KeepAlive.release(it, KeepAlive.Reason.DOWNLOAD) }
+            }
         }
     }
 

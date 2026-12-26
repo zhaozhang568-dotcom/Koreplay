@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.ViewWeek
@@ -262,6 +263,13 @@ fun SettingsScreen(
                     value = "本地备份 · WebDAV", onClick = onBackupSync)
                 SettingsRow(icon = Icons.Rounded.Download, iconColor = SettingsTint.Blue, title = "下载与缓存",
                     value = "手动下载 · 离线播放", onClick = onDownloads)
+                SettingsRow(icon = Icons.Rounded.Shield, iconColor = SettingsTint.Green, title = "防杀进程 · 忽略电池优化",
+                    value = if (com.github.tvbox.osc.mobile.data.keepalive.KeepAlive.isIgnoringBatteryOptimizations(context))
+                        "已忽略 · 播放/音乐/下载前台保活" else "未忽略 · 点此授权防杀",
+                    onClick = { com.github.tvbox.osc.mobile.data.keepalive.KeepAlive.requestIgnoreBatteryOptimizations(context) })
+                SettingsRow(icon = Icons.Rounded.Shield, iconColor = SettingsTint.Teal, title = "OPPO 后台设置",
+                    value = "允许完全后台 · 自启动 · 锁最近任务",
+                    onClick = { com.github.tvbox.osc.mobile.data.keepalive.KeepAlive.openOppoBackgroundSettings(context) })
                 SettingsRow(icon = Icons.Rounded.CleaningServices, iconColor = SettingsTint.Teal, title = "存储与缓存",
                     value = cacheSize ?: "计算中…",
                     onClick = onCacheManage,

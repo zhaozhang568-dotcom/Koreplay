@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("网页插件上影视车插件市场", "2026-12-26", "Kore网页插件（webpages，从底部导航浏览网页，支持媒体资源、搜索与播放，v1.0.6）加入影视车自己的插件市场清单，自己选择装不装；插件包待编译发布后可在市场一键安装"),
         Entry("SSH插件上影视车插件市场", "2026-12-26", "SSH管理插件（多主机终端/SFTP/Docker，v0.3.0）加入影视车自己的插件市场清单；插件包待编译发布后可在市场一键安装"),
         Entry("去掉开源贡献者入口", "2026-12-26", "设置页其他分组去掉开源贡献者入口"),
         Entry("设置页去掉重复AI字幕", "2026-12-26", "AI字幕已合并到AI助手机器人页，设置页播放分组去掉重复的AI字幕入口，只保留机器人里邀请陪看下方的AI字幕开关"),

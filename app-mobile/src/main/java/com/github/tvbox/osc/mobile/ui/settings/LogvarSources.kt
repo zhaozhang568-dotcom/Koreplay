@@ -20,8 +20,8 @@ internal object LogvarSources {
 
     fun save(sources: List<LogvarSource>) {
         Hawk.put(KEY, encode(sources))
-        // 自动匹配仍使用第一个自定义接口，手动搜索可多选整个列表。
-        DanmakuApi.setCustomApi(sources.firstOrNull()?.url.orEmpty())
+        // 列表本身即数据源：播放自动匹配按「影视车框 > 接口自带 > 列表第一个」
+        // 直读本列表，不再把第一个同步镜像到旧单地址（会压住接口自带）。
     }
 
     internal fun decode(raw: String?, legacy: String): List<LogvarSource> {

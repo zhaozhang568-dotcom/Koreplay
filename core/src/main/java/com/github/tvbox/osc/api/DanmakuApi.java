@@ -67,16 +67,14 @@ public class DanmakuApi {
         return DanmuHelper.isOpen() && !TextUtils.isEmpty(getApiUrl());
     }
 
+    /** 是否有用户自填的弹幕地址（影视车弹幕框或下方 LogVar 列表），不含接口自带。 */
     public static boolean hasCustomApi() {
-        String custom = Hawk.get(HawkConfig.DANMU_API, "");
-        return !TextUtils.isEmpty(custom) && !TextUtils.isEmpty(custom.trim());
+        return !TextUtils.isEmpty(shellApiUrl()) || !TextUtils.isEmpty(listFirstApiUrl());
     }
 
+    /** 当前实际生效的弹幕地址（与播放自动匹配同一优先级），面板展示用。 */
     public static String getDisplayApiUrl() {
-        String custom = Hawk.get(HawkConfig.DANMU_API, "");
-        if (!TextUtils.isEmpty(custom)) return custom.trim();
-        String config = ApiConfig.get().getDanmaku().trim();
-        return TextUtils.isEmpty(config) ? "" : config;
+        return getApiUrl();
     }
 
     public static void setCustomApi(String api) {
@@ -209,10 +207,12 @@ public class DanmakuApi {
         OkHttp.cancel(TAG);
     }
 
-    /** 用户自定义的 LogVar 型弹幕服务根地址；占位符/搜索型接口返回空 */
+    /**
+     * 下方 LogVar 列表第一个（或旧版单地址）的根地址，供列表旧数据迁移；
+     * 影视车弹幕框与接口自带都不算列表成员，占位符/搜索型返回空。
+     */
     public static String getCustomDanmakuBaseUrl() {
-        String custom = Hawk.get(HawkConfig.DANMU_API, "");
-        String url = TextUtils.isEmpty(custom) ? ApiConfig.get().getDanmaku().trim() : custom.trim();
+        String url = listFirstApiUrl();
         if (TextUtils.isEmpty(url) || hasPlaceholder(url) || isDanmakuSearchApi(url)) return "";
         return normalizeBaseUrl(url);
     }
@@ -445,14 +445,51 @@ public class DanmakuApi {
         return OkHttp.newCall(apiUrl, OkHttp.toBody(params), TAG);
     }
 
+    /**
+     * 弹幕优先级（播放自动匹配与手动搜索一致）：
+     * 1) 影视车弹幕框（danmaku_shell_base）填的地址；
+     * 2) 接口自带弹幕地址（ApiConfig.getDanmaku()）；
+     * 3) 下方 LogVar 列表第一个。
+     * 旧版把列表第一个同步进 DANMU_API 且排在接口前面，接口自带会被列表压住，故改直读列表。
+     */
     private static String getApiUrl() {
-        // 影视车弹幕框（danmaku_shell_base）填的 LogVar 地址最优先：
-        // 播放页自动匹配只走这里，不读设置页那个框，不优先就填了也不加载。
+        String shell = shellApiUrl();
+        if (!TextUtils.isEmpty(shell)) return shell;
+        String config = ApiConfig.get().getDanmaku().trim();
+        if (!TextUtils.isEmpty(config)) return config;
+        return listFirstApiUrl();
+    }
+
+    private static String shellApiUrl() {
         String shell = Hawk.get("danmaku_shell_base", "");
-        if (!TextUtils.isEmpty(shell) && !TextUtils.isEmpty(shell.trim())) return shell.trim();
-        String custom = Hawk.get(HawkConfig.DANMU_API, "");
-        if (!TextUtils.isEmpty(custom)) return custom.trim();
-        return ApiConfig.get().getDanmaku().trim();
+        return shell == null ? "" : shell.trim();
+    }
+
+    /**
+     * 下方 LogVar 列表（mobile_logvar_sources）第一个地址。
+     * 列表从未保存过时退回旧版单地址 DANMU_API，但与影视车框/接口自带相同的
+     * 只是旧版同步镜像，不算列表成员，避免接口换了还用旧地址。
+     */
+    private static String listFirstApiUrl() {
+        String raw = Hawk.get("mobile_logvar_sources", null);
+        if (raw != null) {
+            try {
+                JSONArray array = new JSONArray(raw);
+                for (int i = 0; i < array.length(); i++) {
+                    JSONObject item = array.optJSONObject(i);
+                    String url = item == null ? "" : item.optString("url", "").trim();
+                    if (!TextUtils.isEmpty(url)) return url;
+                }
+            } catch (Throwable ignored) {
+            }
+            return "";
+        }
+        String legacy = Hawk.get(HawkConfig.DANMU_API, "");
+        legacy = legacy == null ? "" : legacy.trim();
+        if (TextUtils.isEmpty(legacy)) return "";
+        if (legacy.equals(shellApiUrl())) return "";
+        if (legacy.equals(ApiConfig.get().getDanmaku().trim())) return "";
+        return legacy;
     }
 
     private static boolean hasPlaceholder(String apiUrl) {

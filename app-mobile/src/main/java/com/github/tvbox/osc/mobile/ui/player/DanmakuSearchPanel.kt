@@ -240,12 +240,22 @@ internal object ShellDanmakuApi {
 
 internal object DanmakuSearchApi {
 
-    /** 用户自建接口（仅 LogVar 型）；影视车弹幕框填的地址优先排第一 */
+    /**
+     * 手动搜索弹幕源（仅 LogVar 型），与播放自动匹配同一优先级：
+     * 影视车弹幕框填的 > 接口自带 > 下方新建列表（按列表顺序），同地址去重。
+     */
     fun sources(): List<DanmakuApiSource> {
-        val filled = com.github.tvbox.osc.mobile.ui.settings.DanmakuServiceConfig.danmakuShellBaseFilled
-        val list = LogvarSources.load().map { DanmakuApiSource(it.id, it.name, it.url) }
-        return if (filled.isEmpty()) list
-        else listOf(DanmakuApiSource("yingshiche", "影视车弹幕", filled)) + list.filter { it.url != filled }
+        val config = com.github.tvbox.osc.mobile.ui.settings.DanmakuServiceConfig
+        val ordered = buildList {
+            if (config.danmakuShellBaseFilled.isNotEmpty()) {
+                add(DanmakuApiSource("yingshiche", "影视车弹幕", config.danmakuShellBaseFilled))
+            }
+            if (config.interfaceDanmakuBase.isNotEmpty()) {
+                add(DanmakuApiSource("interface", "接口弹幕", config.interfaceDanmakuBase))
+            }
+            addAll(LogvarSources.load().map { DanmakuApiSource(it.id, it.name, it.url) })
+        }
+        return ordered.distinctBy { it.url }
     }
 
     /** GET {base}/api/v2/search/anime?keyword=…（dandanplay v2 协议） */

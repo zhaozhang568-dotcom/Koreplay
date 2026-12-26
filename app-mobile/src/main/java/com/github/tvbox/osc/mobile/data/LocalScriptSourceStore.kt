@@ -74,7 +74,14 @@ object LocalScriptSourceStore {
      */
     @Synchronized
     fun syncDirectory(directory: File = managedDirectory()): SyncResult {
-        val current = records()
+        // 旧版目录 Koreplay/peekpro_sources 的脚本复制迁移到影视车目录（旧文件保留），
+        // 记录路径同步改指新目录，避免刷新时把旧自定义站源当空目录清掉或重复登记。
+        val migratedPaths = migrateLegacyScripts(directory)
+        val current = records().map { record ->
+            val migrated = migratedPaths[canonicalPathOf(File(record.path))]
+            if (migrated != null && record.path != migrated) record.copy(path = migrated) else record
+        }
+        val pathsRemapped = current != records()
         val diskFiles = listReadableScripts(directory)
             ?: return SyncResult(readable = false, total = current.size)
         val managedRoot = canonicalPathOf(directory)
@@ -118,7 +125,8 @@ object LocalScriptSourceStore {
         }
 
         val catalog = File(directory, LocalConfigSources.SCRIPT_CATALOG_NAME)
-        val needRebuild = added > 0 || removed > 0 || (kept.isNotEmpty() && !catalog.isFile)
+        val needRebuild = added > 0 || removed > 0 || pathsRemapped ||
+            (kept.isNotEmpty() && !catalog.isFile)
         if (needRebuild) {
             val persisted = runCatching {
                 if (kept.isEmpty()) {
@@ -353,7 +361,47 @@ object LocalScriptSourceStore {
         return changed
     }
 
-    fun isAggregate(url: String): Boolean = url.trim() == aggregateApi()
+    /**
+     * 是否为自定义本地站源聚合接口。除当前影视车目录地址外，也认旧版
+     * Koreplay/peekpro_sources 目录的 sources.json——目录换名后旧接口行
+     * 若不认，菜单里就没有「刷新」入口、编辑/删除也走普通接口逻辑。
+     */
+    fun isAggregate(url: String): Boolean {
+        val normalized = url.trim().substringBefore('?').substringBefore('#').lowercase()
+        if (normalized == aggregateApi().lowercase()) return true
+        val localCatalog = (normalized.startsWith("clan://localhost/") ||
+            normalized.startsWith("file:///")) && normalized.endsWith("/sources.json")
+        return localCatalog && (normalized.contains("/peekpro_sources/") ||
+            normalized.contains("/yingshiche/") || normalized.contains("/koreplay/"))
+    }
+
+    /** 把旧版 Koreplay/peekpro_sources 里的 .py/.js 复制到当前目录（同名已存在不覆盖、旧文件保留）。 */
+    private fun migrateLegacyScripts(directory: File): Map<String, String> {
+        // 只迁移一次：之后用户删掉新目录里的脚本，刷新不能再从旧目录复制回来
+        if (Hawk.get("yingshiche_legacy_scripts_migrated_v1", false)) return emptyMap()
+        if (canonicalPathOf(directory) != canonicalPathOf(managedDirectory())) return emptyMap()
+        val legacy = File(Environment.getExternalStorageDirectory(), "Koreplay/peekpro_sources")
+        if (canonicalPathOf(legacy) == canonicalPathOf(directory)) return emptyMap()
+        val legacyFiles = listReadableScripts(legacy) ?: return emptyMap()
+        if (legacyFiles.isEmpty()) return emptyMap()
+        if (!directory.exists()) directory.mkdirs()
+        if (!directory.isDirectory) return emptyMap()
+        val migrated = LinkedHashMap<String, String>()
+        for (file in legacyFiles) {
+            val target = File(directory, file.name)
+            val copied = target.isFile || runCatching {
+                file.copyTo(target, overwrite = false)
+                true
+            }.getOrDefault(false)
+            if (copied && target.isFile) {
+                migrated[canonicalPathOf(file)] = target.absolutePath
+            }
+        }
+        if (migrated.size == legacyFiles.size) {
+            Hawk.put("yingshiche_legacy_scripts_migrated_v1", true)
+        }
+        return migrated
+    }
 
     private fun newRecord(file: File, extension: String, sourceId: String, existing: List<Record>): Record {
         val path = file.absolutePath

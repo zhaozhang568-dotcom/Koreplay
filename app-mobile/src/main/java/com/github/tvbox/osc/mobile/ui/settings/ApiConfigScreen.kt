@@ -147,7 +147,7 @@ fun ApiConfigScreen(
         showFeedback: Boolean = true,
         onDone: (LocalScriptSourceStore.SyncResult) -> Unit = {},
     ) {
-        val wasAggregateActive = vm.activeUrl.value == LocalScriptSourceStore.aggregateApi()
+        val wasAggregateActive = LocalScriptSourceStore.isAggregate(vm.activeUrl.value)
         vm.syncLocalScriptSources(
             activity = activity,
             activateIfAvailable = activateIfAvailable,
@@ -158,7 +158,7 @@ fun ApiConfigScreen(
                 showScriptStoragePermission = true
                 return@syncLocalScriptSources
             }
-            val isAggregateActive = vm.activeUrl.value == LocalScriptSourceStore.aggregateApi()
+            val isAggregateActive = LocalScriptSourceStore.isAggregate(vm.activeUrl.value)
             val switchedOrReloaded = (reloadIfActive && isAggregateActive) ||
                 (result.changed && (isAggregateActive || wasAggregateActive)) ||
                 (wasAggregateActive != isAggregateActive)
@@ -225,7 +225,7 @@ fun ApiConfigScreen(
     // 横屏/平板：让开挖孔，整页限宽居中
     Column(Modifier.fillMaxSize().adaptivePage()) {
         SettingsTopBar(title = "接口配置", onBack = onBack) {
-            SettingsTopIcon(Icons.Rounded.Refresh, "刷新本地 py/js 站源") { syncLocalScripts() }
+            SettingsTopIcon(Icons.Rounded.Refresh, "刷新自定义本地站源") { syncLocalScripts() }
             SettingsTopIcon(Icons.Rounded.Link, "添加自定义站源") { showCustomSourceDialog = true }
             SettingsTopIcon(Icons.Rounded.FolderOpen, "批量导入 py/js 站源", pickLocalScripts)
             SettingsTopIcon(Icons.Rounded.Add, "新增接口") {
@@ -254,7 +254,7 @@ fun ApiConfigScreen(
                     .navigationBarsPadding()
                     .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             ) {
-                SettingsIntro("点一下切换为当前接口，按住右侧手柄拖动排序，更多操作在 ⋮ 菜单里。")
+                SettingsIntro("点一下切换为当前接口，按住右侧手柄拖动排序，更多操作在 ⋮ 菜单里；自定义站源在 ⋮ 里点「刷新自定义本地站源」同步本地 py/js。")
                 Spacer(Modifier.height(12.dp))
                 lines.forEachIndexed { index, line ->
                     val current = line.url == activeUrl
@@ -407,7 +407,7 @@ fun ApiConfigScreen(
             },
             onReorder = { orderedKeys, done ->
                 vm.reorderCustomSources(orderedKeys) { ok ->
-                    if (ok && vm.activeUrl.value == LocalScriptSourceStore.aggregateApi()) onApplied()
+                    if (ok && LocalScriptSourceStore.isAggregate(vm.activeUrl.value)) onApplied()
                     done(ok)
                 }
             },
@@ -747,7 +747,7 @@ private fun ApiConfigCard(
                             onClick = { menu = false; onNodeCacheSettings() },
                         )
                         if (aggregate) DropdownMenuItem(
-                            text = { Text("刷新本地脚本", color = scheme.onSurface) },
+                            text = { Text("刷新自定义本地站源", color = scheme.onSurface) },
                             leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null, tint = scheme.onSurfaceVariant) },
                             onClick = { menu = false; onRefreshScripts() },
                         )

@@ -86,10 +86,10 @@ class ApiConfigViewModel : ViewModel() {
     /** 清除聚合自定义站源及其接口记录。 */
     fun removeCustomSources(activity: Activity, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            val wasActive = _activeUrl.value == LocalScriptSourceStore.aggregateApi()
+            val wasActive = LocalScriptSourceStore.isAggregate(_activeUrl.value)
             withContext(Dispatchers.IO) { LocalScriptSourceStore.deleteAll() }
             val remaining = readLines().filter {
-                HistoryHelper.getApiLineUrl(it) != LocalScriptSourceStore.aggregateApi()
+                !LocalScriptSourceStore.isAggregate(HistoryHelper.getApiLineUrl(it))
             }
             Hawk.put(HawkConfig.API_LINE_LIST, ArrayList(remaining))
             refresh()
@@ -181,7 +181,7 @@ class ApiConfigViewModel : ViewModel() {
             val changed = withContext(Dispatchers.IO) {
                 LocalScriptSourceStore.reorderRecordsByKeys(orderedKeys)
             }
-            if (changed && _activeUrl.value == LocalScriptSourceStore.aggregateApi()) {
+            if (changed && LocalScriptSourceStore.isAggregate(_activeUrl.value)) {
                 ApiConfig.get().reorderSources(orderedKeys)
             }
             onDone(changed)
@@ -202,7 +202,7 @@ class ApiConfigViewModel : ViewModel() {
                 return@launch
             }
             val aggregateUrl = LocalScriptSourceStore.aggregateApi()
-            val wasActive = _activeUrl.value == aggregateUrl
+            val wasActive = LocalScriptSourceStore.isAggregate(_activeUrl.value)
             if (result.total > 0) {
                 ensureCustomSourceLine(preservePosition = true)
                 val shouldActivate = (wasActive && (reloadIfActive || result.changed)) ||
@@ -214,8 +214,10 @@ class ApiConfigViewModel : ViewModel() {
                 }
             } else {
                 val linesNow = readLines()
-                if (linesNow.any { HistoryHelper.getApiLineUrl(it) == aggregateUrl }) {
-                    val remaining = linesNow.filter { HistoryHelper.getApiLineUrl(it) != aggregateUrl }
+                if (linesNow.any { LocalScriptSourceStore.isAggregate(HistoryHelper.getApiLineUrl(it)) }) {
+                    val remaining = linesNow.filter {
+                        !LocalScriptSourceStore.isAggregate(HistoryHelper.getApiLineUrl(it))
+                    }
                     Hawk.put(HawkConfig.API_LINE_LIST, ArrayList(remaining))
                     refresh()
                 }
@@ -240,11 +242,17 @@ class ApiConfigViewModel : ViewModel() {
         val url = LocalScriptSourceStore.aggregateApi()
         val line = HistoryHelper.buildApiLine(LocalScriptSourceStore.configName(), url)
         writeLines { list ->
-            val existing = list.indexOfFirst { HistoryHelper.getApiLineUrl(it) == url }
+            // 旧版目录的聚合接口行也认，刷新后原地换成当前影视车目录地址，不留重复行
+            val existing = list.indexOfFirst {
+                LocalScriptSourceStore.isAggregate(HistoryHelper.getApiLineUrl(it))
+            }
             if (preservePosition && existing >= 0) {
                 list[existing] = line
+                list.removeAll {
+                    it != line && LocalScriptSourceStore.isAggregate(HistoryHelper.getApiLineUrl(it))
+                }
             } else {
-                list.removeAll { HistoryHelper.getApiLineUrl(it) == url }
+                list.removeAll { LocalScriptSourceStore.isAggregate(HistoryHelper.getApiLineUrl(it)) }
                 list.add(0, line)
             }
         }
@@ -281,8 +289,10 @@ class ApiConfigViewModel : ViewModel() {
             viewModelScope.launch {
                 val result = withContext(Dispatchers.IO) { LocalScriptSourceStore.syncDirectory() }
                 if (result.readable && result.total == 0) {
-                    val wasActive = _activeUrl.value == line.url
-                    val remaining = readLines().filter { HistoryHelper.getApiLineUrl(it) != line.url }
+                    val wasActive = LocalScriptSourceStore.isAggregate(_activeUrl.value)
+                    val remaining = readLines().filter {
+                        !LocalScriptSourceStore.isAggregate(HistoryHelper.getApiLineUrl(it))
+                    }
                     Hawk.put(HawkConfig.API_LINE_LIST, ArrayList(remaining))
                     refresh()
                     if (wasActive) {

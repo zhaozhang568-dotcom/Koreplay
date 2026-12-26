@@ -140,10 +140,21 @@
             android:process=":restore_restart"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- 音乐系统媒体控制：MediaSession 前台服务，划掉最近任务不杀正在播的音乐 -->
         <service
             android:name=".ui.music.MusicPlaybackService"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- 耳机/蓝牙媒体键经系统转交 MediaSession -->
+        <receiver
+            android:name="androidx.media.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".ui.player.BackgroundPlaybackService"

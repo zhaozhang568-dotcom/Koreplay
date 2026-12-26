@@ -23,9 +23,11 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.github.tvbox.osc.mobile.MainActivity
+import com.github.tvbox.osc.mobile.ui.music.MusicPlaybackService
 
 /**
- * 防杀进程保活：播放 / 音乐 / 下载进行时拉起前台服务（低优先级通知 + 部分唤醒锁），
+ * 防杀进程保活：播放 / 音乐 / 下载进行时拉起前台服务（低优先级通知 + 部分唤醒锁；
+ * 音乐时保活通知挂 MusicPlaybackService 的 MediaSession，系统媒体控制只认一个 session），
  * 全部结束自动停。另监听本应用的音频输出（AudioManager 播放配置）：只要有声音在出
  * 就保活，停声后延迟释放（切歌/切集/缓冲间隙不误放）。各品牌 ROM 的后台管理仍可能强杀，
  * 需配合设置页的通用引导：开通知权限（前台通知挂得住）、忽略电池优化、
@@ -154,12 +156,18 @@ object KeepAlive {
         if (reason != Reason.AUDIO) startAudioWatch(ctx)
         val label = active.joinToString(" · ") { it.label }
         val type = if (active == setOf(Reason.DOWNLOAD)) "dataSync" else "mediaPlayback"
+        // 音乐保活对接系统媒体控制：已在跑的音乐 MediaSession 刷新一遍状态，
+        // 保活通知再挂同一 token，系统媒体面板/锁屏控制不断档、不出两个 session 打架。
+        if (Reason.MUSIC in active) {
+            runCatching { MusicPlaybackService.refreshIfRunning() }
+        }
         runCatching {
             ContextCompat.startForegroundService(
                 ctx,
                 Intent(ctx, KeepAliveService::class.java)
                     .putExtra(KeepAliveService.EXTRA_LABEL, label)
-                    .putExtra(KeepAliveService.EXTRA_TYPE, type),
+                    .putExtra(KeepAliveService.EXTRA_TYPE, type)
+                    .putExtra(KeepAliveService.EXTRA_MUSIC, Reason.MUSIC in active),
             )
         }
     }
@@ -330,16 +338,31 @@ class KeepAliveService : Service() {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val isMusic = intent?.getBooleanExtra(EXTRA_MUSIC, false) == true
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("影视车")
             .setContentText(label)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setShowWhen(false)
             .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .build()
+            .setCategory(
+                if (type == "mediaPlayback") NotificationCompat.CATEGORY_TRANSPORT
+                else NotificationCompat.CATEGORY_SERVICE
+            )
+        // 音乐时挂音乐 MediaSession：系统把保活通知也认作媒体播放通知，
+        // 媒体面板/锁屏的播放暂停切歌走同一 session，不被当普通后台服务杀。
+        if (isMusic) {
+            MusicPlaybackService.sessionToken()?.let { token ->
+                builder.setStyle(
+                    androidx.media.app.NotificationCompat.MediaStyle()
+                        .setMediaSession(token)
+                )
+            }
+        }
+        val notification = builder.build()
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val fgsType = if (type == "dataSync") {
@@ -366,6 +389,7 @@ class KeepAliveService : Service() {
     companion object {
         const val EXTRA_LABEL = "keepalive.label"
         const val EXTRA_TYPE = "keepalive.type"
+        const val EXTRA_MUSIC = "keepalive.music"
         private const val CHANNEL_ID = "yingshiche_keepalive"
         private const val NOTIFICATION_ID = 19072
     }

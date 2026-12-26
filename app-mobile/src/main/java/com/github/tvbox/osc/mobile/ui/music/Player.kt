@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player as Media3Player
 import androidx.media3.datasource.DefaultDataSource
@@ -108,6 +109,8 @@ internal object Player {
                 preparing = false
                 playing = false
                 appContext?.let { KeepAlive.release(it, KeepAlive.Reason.MUSIC) }
+                // 刷新系统媒体通知状态，别停在假的「播放中」
+                onStateChanged?.invoke()
                 onPlaybackFailed?.invoke("播放失败（${error.errorCodeName}）$lastUrlHint")
             }
         })
@@ -133,7 +136,22 @@ internal object Player {
                     onPlaybackFailed?.invoke("播放器未初始化")
                     return@post
                 }
-                player.setMediaItem(MediaItem.fromUri(url))
+                player.setMediaItem(
+                    MediaItem.Builder()
+                        .setUri(url)
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle(song.name)
+                                .setArtist(song.singer)
+                                .setAlbumTitle(song.albumName)
+                                .apply {
+                                    song.img.takeIf { it.isNotBlank() }
+                                        ?.let { setArtworkUri(Uri.parse(it)) }
+                                }
+                                .build()
+                        )
+                        .build()
+                )
                 player.prepare()
                 player.play()
                 // 准备超时兜底：链接失效时一直转圈不报错就判失败换档/跳歌
@@ -176,7 +194,11 @@ internal object Player {
     }
 
     fun seekTo(ms: Int) {
-        main.post { runCatching { exo?.seekTo(ms.toLong()) } }
+        main.post {
+            runCatching { exo?.seekTo(ms.toLong()) }
+            // 系统媒体通知/锁屏拖进度后同步 session 位置
+            onStateChanged?.invoke()
+        }
         positionMs = ms
     }
 

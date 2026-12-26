@@ -174,6 +174,8 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         private set
     var engine by mutableIntStateOf(Hawk.get<Int>(HawkConfig.PLAY_TYPE, 2))
         private set
+    /** 已为哪一集因 Emby 音轨标记切过 MPV：同集手动切回/失败换内核不再强切。 */
+    private var mpvForcedTitle: String? = null
     /** 当前地址的解析器名，空 = 直连 */
     var parseFrom by mutableStateOf("")
         private set
@@ -590,6 +592,17 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
 
     /** 起播：同一个 videoView 反复换地址，不新建实例 */
     fun play(request: PlayRequest) {
+        // Emby 默认音轨是 DTS/TrueHD/AC3/EAC3 等 EXO 解不了的编码时，地址带
+        // yingshiche_mpv=1 标记（经节点中继时是编码后的 %3D）：只把这一集
+        // 切到 MPV 本地解码才有声音，不写 Hawk、不改默认内核设置；
+        // 同集只强切一次，用户手动切回或失败自动换内核不再抢。
+        if (engine == 2 && mpvForcedTitle != request.title &&
+            (request.url.contains("yingshiche_mpv=1") || request.url.contains("yingshiche_mpv%3D1"))
+        ) {
+            engine = 3
+            mpvForcedTitle = request.title
+            toast("Emby 音轨 EXO 解不了，已切 MPV 播放（不改默认内核）")
+        }
         val capability = if (engine == 1) "ijk" else "media3"
         if (engine != 3 && !com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability(capability)) {
             message = "尚未安装 ${if (engine == 1) "IJK" else "Exo"} 插件，请到设置的插件管理中自行安装。"

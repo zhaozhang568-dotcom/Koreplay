@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("Emby没声音改MPV本地解码", "2026-12-26", "Emby《魔女》MKV仍没声音深修：上一版走服务器DirectStream重封装，但重封装不改音轨编码，DTS/TrueHD/AC3/EAC3在EXO上照样解不了（Media3不带这些解码器、手机系统也常没有，EXO静默跳过音轨），公益服又常禁用转码。现在一律走原文件直连全轨保留，默认音轨EXO解不了（或编码未知）时地址带标记，播放会话只把这一集切到MPV本地解码出声，不改默认内核设置，同集手动切回不再强切；AAC/MP3等EXO能解的仍走EXO"),
         Entry("音乐更多歌单跳歌单页", "2026-12-26", "音乐主页「更多酷我歌单」（各平台同理）点「更多」不跳转已修：此前只是原地展开，歌单不超过6个时点了没任何变化。现在点标题或「更多」跳到歌单页并滚到歌单区；频道「歌单」卡同样跳过去滚到位。歌单页内「更多」仍原地展开全部，不超过6个不再显示死按钮"),
         Entry("Emby有画面没声音修复", "2026-12-26", "Emby播放有画面没声音已修：此前向服务器要PlaybackInfo没带DeviceProfile播放能力声明，服务器给的DirectStreamUrl重封装可能不带音频轨。现在带上能力声明（直放只声明内核能解的音频编码），默认音轨能解就走原文件直连全轨保留；默认音轨是DTS/TrueHD等EXO解不了的，改走服务器转码/重封装地址把音频转AAC，服务器没给地址就自己拼流地址指定AudioStreamIndex与AudioCodec=aac强制带上音轨"),
         Entry("版本升1.6.7", "2026-12-26", "版本号由1.6.6提升至1.6.7，在线更新可识别新版；本版含Emby无法播放修复、接口验证锁设置页、保活对接系统媒体控制"),

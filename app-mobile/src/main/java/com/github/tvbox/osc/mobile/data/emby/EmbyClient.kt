@@ -194,19 +194,27 @@ object EmbyClient {
     fun imageUrl(item: Item, maxWidth: Int = 400): String =
         EmbyProxy.wrap("${base()}/Items/${item.id}/Images/Primary?maxWidth=$maxWidth&api_key=${token()}")
 
-    /** 直连播放地址（Static=true 原文件直出，内核自己解码；经节点时走中继）。 */
+    /**
+     * 直连播放地址（Static=true 原文件直出，内核自己解码；经节点时走中继）。
+     * 拿不到 PlaybackInfo 时音轨编码未知，带 yingshiche_mpv 标记让播放会话
+     * 切 MPV 本地解码，避免 EXO 解不了 DTS/TrueHD/AC3 时有画面没声音。
+     */
     fun streamUrl(item: Item): String =
-        EmbyProxy.wrap("${base()}/Videos/${item.id}/stream?Static=true&api_key=${enc(token())}")
+        EmbyProxy.wrap("${base()}/Videos/${item.id}/stream?Static=true&yingshiche_mpv=1&api_key=${enc(token())}")
 
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
-    /** 内核（EXO 为主）能直接解的音频编码；DTS/TrueHD 等不在内，EXO 会静默跳过音轨。 */
-    private val SUPPORTED_AUDIO = setOf("aac", "mp3", "ac3", "eac3", "opus", "vorbis", "flac", "alac", "pcm_s16le", "pcm_s24le")
+    /**
+     * EXO 在多数手机上能直接解的音频编码。AC3/EAC3/DTS/TrueHD 不在内：
+     * Media3 本体不带这些解码器、手机系统也常没有，EXO 会静默跳过音轨，
+     * 表现为有画面没声音（《魔女》MKV 实测）。这类音轨改走 MPV 本地解码。
+     */
+    private val EXO_AUDIO = setOf("aac", "mp3", "opus", "vorbis", "flac")
 
     /**
-     * 播放能力声明。必须带：不带 DeviceProfile 时服务器不知道客户端能解什么，
-     * 给的 DirectStreamUrl 重封装可能不带音频轨，表现为有画面没声音。
-     * 直放只声明内核能解的音频编码，不可解的（如 DTS/TrueHD）让服务器转 AAC。
+     * 播放能力声明。按 MPV 本地解码能力声明直放（含 DTS/TrueHD/AC3/EAC3），
+     * 让服务器给原文件直连信息；不依赖服务器转码——公益服常禁用转码，
+     * 且 DirectStream 重封装不改音轨编码，EXO 照样解不了、还是没声音。
      */
     private fun deviceProfile(): JSONObject = JSONObject()
         .put("Name", "影视车")
@@ -218,7 +226,7 @@ object EmbyClient {
                 .put("Container", "mkv,mp4,mov,avi,ts,m2ts,mpeg,mpg,webm,wmv,flv")
                 .put("Type", "Video")
                 .put("VideoCodec", "h264,hevc,mpeg4,vp8,vp9,av1")
-                .put("AudioCodec", SUPPORTED_AUDIO.joinToString(",")))
+                .put("AudioCodec", "aac,mp3,ac3,eac3,dts,truehd,opus,vorbis,flac,alac,pcm_s16le,pcm_s24le"))
             .put(JSONObject()
                 .put("Container", "mp3,aac,flac,opus,ogg,wav,m4a")
                 .put("Type", "Audio")))
@@ -247,15 +255,15 @@ object EmbyClient {
             .put(JSONObject().put("Format", "ssa").put("Method", "External")))
 
     /**
-     * 播放前先问服务器要 PlaybackInfo（带 DeviceProfile），按默认音轨选地址：
-     * - 默认音轨内核能解：拼 Static=true 原文件直连（带容器后缀与 MediaSourceId，
-     *   全部音轨保留）。旧拼法没后缀没 MediaSourceId 不少服务器直接 404/400；
-     *   而服务器的 DirectStreamUrl 重封装在没声明能力时可能丢音频轨，只作兜底。
-     * - 默认音轨是 DTS/TrueHD 等 EXO 解不了的：用服务器转码/重封装地址
-     *   （TranscodingUrl 优先，其次 DirectStreamUrl），音频转 AAC 才有声；
-     *   服务器没给就自己拼 Static=false 流地址并指定 AudioStreamIndex 与
-     *   AudioCodec=aac，强制带上该音轨。
-     * PlaybackInfo 拿不到时回退旧地址，不挡播放。须在 IO 线程调用。
+     * 播放前先问服务器要 PlaybackInfo（带 DeviceProfile）拿媒体源 Id 与容器，
+     * 一律拼 Static=true 原文件直连（带容器后缀与 MediaSourceId，全轨保留）：
+     * 旧拼法没后缀没 MediaSourceId 不少服务器直接 404/400。
+     * 不再走服务器转码/DirectStreamUrl：公益服常禁用转码，且 DirectStream
+     * 重封装不改音轨编码，DTS/TrueHD/AC3/EAC3 在 EXO 上仍是没声音。
+     * 默认音轨 EXO 解不了（或编码未知）时在地址上带 yingshiche_mpv=1 标记，
+     * 播放会话见标记只把这一集切到 MPV 本地解码（不改默认内核设置），
+     * MPV 能解 DTS/TrueHD/AC3/EAC3。PlaybackInfo 拿不到回退旧地址。
+     * 须在 IO 线程调用。
      */
     fun playbackUrl(item: Item): String = runCatching {
         withRelogin {
@@ -264,7 +272,7 @@ object EmbyClient {
                 .put("MaxStreamingBitrate", 140_000_000)
                 .put("EnableDirectPlay", true)
                 .put("EnableDirectStream", true)
-                .put("EnableTranscoding", true)
+                .put("EnableTranscoding", false)
                 .put("AutoOpenLiveStream", true)
                 .put("DeviceProfile", deviceProfile())
             val resp = request("POST", "/Items/${item.id}/PlaybackInfo?UserId=${userId()}", body)
@@ -274,58 +282,30 @@ object EmbyClient {
             val container = src.optString("Container")
                 .substringBefore(',').trim().lowercase()
             val ext = if (container.isNotBlank()) ".$container" else ""
-            val staticUrl = "${base()}/Videos/${item.id}/stream$ext" +
-                "?Static=true&MediaSourceId=${enc(msId)}&api_key=${enc(token())}"
 
-            // 默认音轨（IsDefault 优先，否则第一条音频轨）编码是否可解
+            // 默认音轨（IsDefault 优先，否则第一条音频轨）EXO 能不能解
             val streams = src.optJSONArray("MediaStreams")
-            var audioIndex = -1
             var audioCodec = ""
-            var fallbackIndex = -1
             var fallbackCodec = ""
             if (streams != null) {
                 for (i in 0 until streams.length()) {
                     val st = streams.optJSONObject(i) ?: continue
                     if (!st.optString("Type").equals("Audio", ignoreCase = true)) continue
-                    if (fallbackIndex < 0) {
-                        fallbackIndex = st.optInt("Index", -1)
-                        fallbackCodec = st.optString("Codec").lowercase()
-                    }
+                    if (fallbackCodec.isBlank()) fallbackCodec = st.optString("Codec").lowercase()
                     if (st.optBoolean("IsDefault", false)) {
-                        audioIndex = st.optInt("Index", -1)
                         audioCodec = st.optString("Codec").lowercase()
                         break
                     }
                 }
             }
-            if (audioIndex < 0) { audioIndex = fallbackIndex; audioCodec = fallbackCodec }
-            val audioOk = audioCodec.isBlank() || audioCodec in SUPPORTED_AUDIO
+            if (audioCodec.isBlank()) audioCodec = fallbackCodec
+            val needMpv = audioCodec !in EXO_AUDIO
 
-            fun absolutize(u: String): String = when {
-                u.startsWith("http") -> u
-                u.startsWith("/") -> base() + u
-                else -> base() + "/" + u
-            }
-
-            val url = if (audioOk) {
-                staticUrl
-            } else {
-                val transcoding = src.optString("TranscodingUrl")
-                val direct = src.optString("DirectStreamUrl")
-                when {
-                    transcoding.isNotBlank() -> absolutize(transcoding)
-                    direct.isNotBlank() -> absolutize(direct)
-                    else -> "${base()}/Videos/${item.id}/stream$ext" +
-                        "?Static=false&MediaSourceId=${enc(msId)}" +
-                        (if (audioIndex >= 0) "&AudioStreamIndex=$audioIndex" else "") +
-                        "&AudioCodec=aac&VideoCodec=h264,hevc" +
-                        "&TranscodingMaxAudioChannels=6&api_key=${enc(token())}"
-                }
-            }
-            // 服务器给的地址可能没带 api_key，补上免得内核请求被 401
-            val withKey = if (url.contains("api_key=")) url
-                else url + (if (url.contains('?')) "&" else "?") + "api_key=${enc(token())}"
-            EmbyProxy.wrap(withKey)
+            val url = "${base()}/Videos/${item.id}/stream$ext" +
+                "?Static=true&MediaSourceId=${enc(msId)}" +
+                (if (needMpv) "&yingshiche_mpv=1" else "") +
+                "&api_key=${enc(token())}"
+            EmbyProxy.wrap(url)
         }
     }.getOrElse { streamUrl(item) }
 

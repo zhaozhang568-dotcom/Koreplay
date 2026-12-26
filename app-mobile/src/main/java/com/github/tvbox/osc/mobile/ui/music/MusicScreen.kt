@@ -936,7 +936,13 @@ private fun Segmented(options: List<Pair<String, String>>, selected: String, onS
 private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Unit) {
     val platName = Search.platforms.first { it.first == MusicState.platform }.second
     val kindLabel = Search.chartKinds.first { it.first == MusicState.chartKind }.second
-    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val listState = rememberLazyListState()
+    // 跳歌单页：切 viewMode 后滚到歌单区（第3项），不然停在原滚动位置看起来像没跳
+    fun goPlaylists() {
+        MusicState.viewMode = "playlists"; MusicState.loadPlaylists()
+        MusicState.scope.launch { runCatching { listState.animateScrollToItem(2) } }
+    }
+    LazyColumn(modifier, state = listState, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // 为你推荐 · 榜单：大封面横滑卡
         item {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -984,7 +990,7 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    ChannelCard("歌单", coverAt(3), Modifier.weight(1f)) { MusicState.viewMode = "playlists" }
+                    ChannelCard("歌单", coverAt(3), Modifier.weight(1f)) { goPlaylists() }
                     ChannelCard("歌手", coverAt(4), Modifier.weight(1f)) { MusicState.viewMode = "singers" }
                     ChannelCard("喜欢", coverAt(5), Modifier.weight(1f)) { goTab(2) }
                 }
@@ -1024,7 +1030,9 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
                 val homePls = MusicState.homePlaylists[MusicState.platform] ?: emptyList()
                 if (homePls.isNotEmpty()) {
                     item { PlaylistSection(context, "$platName · 甄选歌单", homePls.take(12)) }
-                    if (homePls.size > 12) item { PlaylistGrid(context, "更多${platName}歌单", homePls.drop(12)) }
+                    if (homePls.size > 12) item {
+                        PlaylistGrid(context, "更多${platName}歌单", homePls.drop(12), onMore = { goPlaylists() })
+                    }
                 }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1134,15 +1142,21 @@ private fun SingerSection(context: Context) {
 }
 
 @Composable
-private fun PlaylistGrid(context: Context, title: String, playlists: List<Playlist>) {
+private fun PlaylistGrid(context: Context, title: String, playlists: List<Playlist>, onMore: (() -> Unit)? = null) {
     var expanded by remember(title) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text(if (expanded) "收起" else "更多", color = TextMain, fontSize = 13.sp,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f))
-                    .clickable { expanded = !expanded }
-                    .padding(horizontal = 14.dp, vertical = 6.dp))
+            Text(title, color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f).then(
+                    if (onMore != null) Modifier.clickable { onMore() } else Modifier))
+            // 首页传 onMore：点「更多」跳歌单页（此前只是原地展开，歌单不超过6个时点了没任何变化）；
+            // 歌单页内不传：点「更多」原地展开全部，超过6个才显示按钮，不留死按钮
+            if (onMore != null || playlists.size > 6) {
+                Text(if (onMore == null && expanded) "收起" else "更多", color = TextMain, fontSize = 13.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f))
+                        .clickable { if (onMore != null) onMore() else expanded = !expanded }
+                        .padding(horizontal = 14.dp, vertical = 6.dp))
+            }
         }
         (if (expanded) playlists else playlists.take(6)).chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

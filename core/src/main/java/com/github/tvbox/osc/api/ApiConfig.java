@@ -754,16 +754,10 @@ public class ApiConfig {
     }
 
     private void clearApiLinesIfUnmatched(String apiUrl) {
-        ArrayList<String> apiLines = Hawk.get(HawkConfig.API_LINE_LIST, new ArrayList<String>());
-        if (apiLines.isEmpty()) {
-            return;
-        }
-        for (String apiLine : apiLines) {
-            if (apiUrl.equals(HistoryHelper.getApiLineUrl(apiLine))) {
-                return;
-            }
-        }
-        HistoryHelper.clearApiLineList();
+        // 不再因当前接口不在接口行列表里就清空全部接口行：切到本地聚合
+        // （clan sources.json 不在 API_LINE_LIST）时这里会把「影视车」登录接口行
+        // 与集合来源一并清掉，用户切不回影视车接口、设置验证锁也解不开。
+        // 接口行只增不自动清，用户自己添加/登录生成的接口都保留。
     }
 
     private static  String jarCache ="true";

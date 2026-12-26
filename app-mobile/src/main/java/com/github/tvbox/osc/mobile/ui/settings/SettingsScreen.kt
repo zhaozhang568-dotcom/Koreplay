@@ -129,35 +129,33 @@ fun SettingsScreen(
     val tmdbConfigured = remember { com.github.tvbox.osc.mobile.tmdb.TmdbApi.isConfigured }
     var installedPluginCount by remember { mutableStateOf<Int?>(null) }
 
-    // 接口验证锁：登录生成的「影视车」接口直连拉取成功（绕缓存、解析出站源）才解锁设置页；
-    // 拉取不成功设置页所有功能锁定，点击弹内部使用提示，只有「退出登录」可点。
-    // 本进程已验证通过的账号先解锁显示，后台复验失败再锁；锁定期间每 15 秒自动复验，恢复自动解锁。
-    var settingsUnlocked by remember {
-        mutableStateOf(SettingsLockState.verifiedUrl.isNotBlank() && SettingsLockState.verifiedUrl == InternalAuth.loginUrl())
-    }
-    var settingsChecking by remember { mutableStateOf(!settingsUnlocked) }
+    // 接口验证锁：只验登录生成的「影视车」接口本身，与当前使用接口无关；
+    // 当前是本地/自定义接口时不锁、也不触发验证（切本地即能进设置修接口）。
+    // 验证成功一次即持久记住（Hawk），之后进设置直接解锁、不再反复验证卡 app；
+    // 当前影视车接口站源已拉取加载成功同样记为验证通过。未记住时只异步验一次，
+    // 失败不轮询，点锁定横幅可手动重试；验证走干净直连客户端，不吃当前接口的
+    // 代理/hosts/DoH 污染（切过本地接口后复验永远失败、切回也解不开的根因之一）。
+    var settingsUnlocked by remember { mutableStateOf(initialSettingsUnlocked()) }
+    var settingsChecking by remember { mutableStateOf(false) }
     var showSettingsLock by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val url = InternalAuth.loginUrl()
-            if (url.isBlank()) {
-                settingsUnlocked = false
-                settingsChecking = false
-                break
-            }
-            if (!settingsUnlocked) settingsChecking = true
+    fun runVerifyOnce() {
+        if (settingsUnlocked || settingsChecking) return
+        val url = InternalAuth.loginUrl()
+        if (url.isBlank() || !isInternalCurrentApi(url)) {
+            if (url.isNotBlank()) settingsUnlocked = true
+            return
+        }
+        settingsChecking = true
+        scope.launch {
             val ok = verifyInternalApi(url)
             settingsChecking = false
             if (ok) {
-                SettingsLockState.verifiedUrl = url
+                rememberSettingsVerified(url)
                 settingsUnlocked = true
-                break
             }
-            SettingsLockState.verifiedUrl = ""
-            settingsUnlocked = false
-            kotlinx.coroutines.delay(15_000)
         }
     }
+    LaunchedEffect(Unit) { runVerifyOnce() }
     fun guard(action: () -> Unit): () -> Unit = {
         if (settingsUnlocked) action() else showSettingsLock = true
     }
@@ -245,12 +243,12 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(scheme.errorContainer)
-                    .clickable { showSettingsLock = true }
+                    .clickable { if (settingsChecking) showSettingsLock = true else runVerifyOnce() }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Text(
                     if (settingsChecking) "正在验证接口，验证通过后解锁设置…"
-                    else "接口验证未通过，设置已锁定（仅退出登录可用）",
+                    else "接口验证未通过，设置已锁定（仅退出登录可用，点此重试）",
                     fontSize = 13.sp,
                     color = scheme.onErrorContainer,
                 )
@@ -536,41 +534,118 @@ private fun DohDialog(onDismiss: () -> Unit) {
 
 
 
-/** 本进程内已验证通过的登录接口地址：重进设置页先解锁，后台复验失败再锁。 */
-private object SettingsLockState {
-    @Volatile var verifiedUrl: String = ""
+private const val SETTINGS_VERIFIED_KEY = "settings_lock_verified_url"
+
+/** 验证成功一次即持久记住（加密落盘），之后不再反复验证。 */
+private fun rememberSettingsVerified(url: String) {
+    runCatching {
+        com.orhanobut.hawk.Hawk.put(
+            SETTINGS_VERIFIED_KEY,
+            com.github.tvbox.osc.util.ApiLinkCrypto.encryptSecret(url),
+        )
+    }
+}
+
+private fun hasRememberedSettingsVerified(url: String): Boolean = runCatching {
+    com.github.tvbox.osc.util.ApiLinkCrypto.decryptSecret(
+        com.orhanobut.hawk.Hawk.get<String>(SETTINGS_VERIFIED_KEY, "").orEmpty(),
+    ) == url
+}.getOrDefault(false)
+
+/**
+ * 当前使用接口是不是登录生成的影视车接口（或其 urls 集合展开的接口）。
+ * 本地聚合（clan/file/sources.json）与用户自己添加的自定义接口都不算：
+ * 那些状态下设置不锁、也不触发验证。
+ */
+private fun isInternalCurrentApi(loginUrl: String): Boolean {
+    val current = runCatching { com.github.tvbox.osc.util.HistoryHelper.getApiUrl().trim() }
+        .getOrDefault("")
+    if (current.isBlank()) return true
+    if (current == loginUrl) return true
+    val lower = current.lowercase()
+    if (lower.startsWith("clan://") || lower.startsWith("file://")) return false
+    if (runCatching {
+            com.github.tvbox.osc.mobile.data.LocalScriptSourceStore.isAggregate(current)
+        }.getOrDefault(false)
+    ) return false
+    // 当前接口行名字是「影视车」即登录接口；集合展开的接口行来自登录接口时也算
+    val lines = runCatching {
+        com.orhanobut.hawk.Hawk.get(
+            com.github.tvbox.osc.util.HawkConfig.API_LINE_LIST,
+            arrayListOf<String>(),
+        )
+    }.getOrDefault(arrayListOf())
+    val currentLine = lines.firstOrNull {
+        com.github.tvbox.osc.util.HistoryHelper.getApiLineUrl(it) == current
+    }
+    val currentName = currentLine?.let {
+        com.github.tvbox.osc.util.HistoryHelper.getApiLineName(it)
+    }.orEmpty()
+    if (currentName == "影视车") return true
+    if (currentName == "自定义站源") return false
+    val fromLoginCollection = runCatching {
+        com.github.tvbox.osc.util.HistoryHelper.isApiLineSource(loginUrl)
+    }.getOrDefault(false)
+    return fromLoginCollection && currentLine != null
+}
+
+/** 进设置时的初始解锁状态：本地/自定义不锁；已记住验证不验；站源已拉取成功记通过。 */
+private fun initialSettingsUnlocked(): Boolean {
+    val url = InternalAuth.loginUrl()
+    if (url.isBlank()) return false
+    if (!isInternalCurrentApi(url)) return true
+    if (hasRememberedSettingsVerified(url)) return true
+    val loaded = runCatching {
+        com.github.tvbox.osc.api.ApiConfig.get().sourceBeanList.any {
+            !com.github.tvbox.osc.api.ApiConfig.get().isInjectedSource(it.key)
+        }
+    }.getOrDefault(false)
+    if (loaded) rememberSettingsVerified(url)
+    return loaded
 }
 
 /**
  * 直连拉取登录生成的接口验证账号：绕过 ApiConfig 的缓存兜底（拉取失败吃缓存也算成功，不能拿来验证），
  * 响应经 FindResult 解密后能解析出站源（sites）或接口集合（urls）才算拉取成功。
- * 网络抖动重试 3 次，避免正常账号因一时断网被锁。
+ * 只在未记住验证时异步验一次（失败不轮询），成功即持久记住。
  */
 private suspend fun verifyInternalApi(url: String): Boolean = withContext(Dispatchers.IO) {
-    repeat(3) { attempt ->
+    repeat(2) { attempt ->
         val ok = runCatching {
-            val base = com.github.tvbox.osc.util.OkGoHelper.getDefaultClient()
-                ?: com.github.catvod.net.OkHttp.client()
-            val client = base.newBuilder()
-                .connectTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+            // 干净直连：不用 OkGoHelper 默认客户端——它带当前接口的代理规则、
+            // hosts 映射与 DoH，切过本地/自定义接口后这些会污染验证请求，
+            // 导致影视车接口明明能拉、验证却永远失败且切回也解不开。
+            val client = okhttp3.OkHttpClient.Builder()
+                .proxy(java.net.Proxy.NO_PROXY)
+                .dns(okhttp3.Dns.SYSTEM)
+                .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true)
                 .build()
             val request = okhttp3.Request.Builder()
                 .url(url)
                 .header("Cache-Control", "no-cache")
+                .header("User-Agent", "okhttp/3.15")
                 .build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@use false
                 val body = response.body()?.string().orEmpty()
                 if (body.isBlank()) return@use false
                 val decoded = com.github.tvbox.osc.api.ApiConfig.FindResult(body, null)
-                val json = org.json.JSONObject(decoded)
+                val trimmed = decoded.trim()
+                val jsonText = if (trimmed.startsWith("{")) trimmed else {
+                    val start = trimmed.indexOf('{')
+                    val end = trimmed.lastIndexOf('}')
+                    if (start >= 0 && end > start) trimmed.substring(start, end + 1) else trimmed
+                }
+                val json = org.json.JSONObject(jsonText)
                 (json.optJSONArray("sites")?.length() ?: 0) > 0 ||
                     (json.optJSONArray("urls")?.length() ?: 0) > 0
             }
         }.getOrDefault(false)
         if (ok) return@withContext true
-        if (attempt < 2) kotlinx.coroutines.delay(800)
+        if (attempt < 1) kotlinx.coroutines.delay(600)
     }
     false
 }

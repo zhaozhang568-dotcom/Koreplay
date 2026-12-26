@@ -19,7 +19,7 @@ import java.util.UUID
 
 /** Embedded Node/npm processes; no project executes in the app's Node worker thread. */
 object EmbeddedProjectRuntime : ProjectRuntime {
-    private const val MAX_TASKS = 4
+    private const val MAX_TASKS = 8
     private val tasks = ConcurrentHashMap<String, ActiveTask>()
     private val lifecycle = Any()
 

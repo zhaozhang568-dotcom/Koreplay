@@ -45,7 +45,7 @@ data class RuntimeCapabilities(
     val npmVersion: String = "",
     val abi: String = "",
     val shellAvailable: Boolean = false,
-    val maxConcurrentTasks: Int = 4,
+    val maxConcurrentTasks: Int = 8,
     val message: String = "",
 )
 

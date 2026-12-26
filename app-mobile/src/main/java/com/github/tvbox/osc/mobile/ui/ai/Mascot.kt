@@ -151,6 +151,7 @@ fun AiCompanionOverlay(
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
     var minimized by remember { mutableStateOf(false) }
+    val companionMessages = remember(title) { mutableStateListOf(CompanionMsg("assistant", "陪你看《$title》${if (episodeName.isNotBlank()) " $episodeName" else ""}，想问剧情直接问，我只讲你看到的地方，不剧透。")) }
 
     LaunchedEffect(greeting) {
         if (greeting) {
@@ -207,7 +208,8 @@ fun AiCompanionOverlay(
                 },
                 fullscreen = fullscreen,
                 minimized = minimized,
-                onMinimize = { minimized = !minimized },
+                messages = companionMessages,
+                onMinimize = { panelOpen = false },
                 modifier = if (fullscreen) Modifier.align(Alignment.CenterEnd) else Modifier.align(Alignment.BottomCenter).padding(bottom = if (minimized) 310.dp else 110.dp),
             )
         }
@@ -225,16 +227,12 @@ private fun CompanionPanel(
     onTurnOff: () -> Unit,
     fullscreen: Boolean = false,
     minimized: Boolean = false,
+    messages: androidx.compose.runtime.snapshots.SnapshotStateList<CompanionMsg>,
     onMinimize: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val messages = remember(title) {
-        mutableStateListOf(
-            CompanionMsg("assistant", "陪你看《$title》${if (episodeName.isNotBlank()) " $episodeName" else ""}，想问剧情直接问，我只讲你看到的地方，不剧透。"),
-        )
-    }
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var liveMinutes by remember { mutableIntStateOf(positionMinutes()) }

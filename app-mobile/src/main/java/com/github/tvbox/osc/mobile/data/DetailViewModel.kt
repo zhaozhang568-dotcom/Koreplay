@@ -551,7 +551,8 @@ class DetailViewModel : ViewModel() {
         }
         quickJob = viewModelScope.launch {
             val beans = runCatching {
-                ApiConfig.get().sourceBeanList.orEmpty().filter { it.isSearchable() }
+                // 快搜排除豆瓣荐片这类无播放资源推荐源（含当前源本身），避免搜回自身死循环
+                ApiConfig.get().sourceBeanList.orEmpty().filter { it.isSearchable() && !it.isRecommendOnlySource() }
             }.getOrDefault(emptyList())
             val ordered = beans.sortedByDescending { it.key == info.sourceKey }
             val jobs = ordered.map { bean ->

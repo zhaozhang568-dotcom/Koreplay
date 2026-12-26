@@ -281,7 +281,8 @@ class SearchViewModel : ViewModel() {
             beans.filter { home != null && it.key == home.key }
         } else {
             val homeKey = ApiConfig.get().homeSourceBean?.key
-            val enabled = beans.filter { it.key !in current.blockedSources }
+            // 全局搜索排除豆瓣荐片这类无播放资源推荐源，避免结果点进去无数据
+            val enabled = beans.filter { it.key !in current.blockedSources && !it.isRecommendOnlySource() }
             // 首页选中的源优先
             enabled.sortedByDescending { bean -> bean.key == homeKey }
         }

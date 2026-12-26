@@ -150,6 +150,7 @@ import com.github.tvbox.osc.mobile.data.DetailViewModel
 import com.github.tvbox.osc.mobile.data.VodItem
 import com.github.tvbox.osc.mobile.data.HomeViewModel
 import com.github.tvbox.osc.mobile.data.LoadPhase
+import com.github.tvbox.osc.mobile.data.isRecommendOnlySource
 import com.github.tvbox.osc.mobile.ui.detail.DetailScreen
 import com.github.tvbox.osc.mobile.ui.glass.GlassSurface
 import com.github.tvbox.osc.mobile.ui.home.HomeScreen
@@ -2112,7 +2113,8 @@ fun MobileRoot() {
                     onPlayWithoutSource = { meta ->
                         // 无关联站源：
                         // 有绑定站源→只在该源快搜，1 个结果直接进 VOD 详情播放、多个弹窗选、
-                        // 0 个/失败跳多站源搜索自动搜；无绑定站源→直接跳搜索页自动搜
+                        // 0 个/失败跳多站源搜索自动搜；无绑定站源→直接跳搜索页自动搜。
+                        // 绑定源本身是豆瓣荐片这类无播放资源推荐源时跳过绑定搜索，直接全局搜可播放站源
                         val preferred = com.github.tvbox.osc.mobile.extension.MobileExtensions.registry.preferredPlaySource()
                         val boundKey = preferred?.sourceKey.orEmpty()
                         val boundName = preferred?.sourceName.orEmpty()
@@ -2123,7 +2125,8 @@ fun MobileRoot() {
                             tmdbStack = emptyList()
                             page = Page.Search
                         }
-                        if (boundKey.isNotEmpty() && com.github.tvbox.osc.api.ApiConfig.get().getSource(boundKey) != null) {
+                        val boundBean = if (boundKey.isEmpty()) null else com.github.tvbox.osc.api.ApiConfig.get().getSource(boundKey)
+                        if (boundBean != null && !boundBean.isRecommendOnlySource()) {
                             Toast.makeText(context, "在 $boundName 搜索中…", Toast.LENGTH_SHORT).show()
                             scope.launch {
                                 val results = searchVm.quickSearch(meta.title, boundKey)

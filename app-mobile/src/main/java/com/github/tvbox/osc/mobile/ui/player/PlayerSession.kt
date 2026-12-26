@@ -175,12 +175,20 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     var engine by mutableIntStateOf(Hawk.get<Int>(HawkConfig.PLAY_TYPE, 2))
         private set
     /**
-     * Emby 音轨强切 MPV 的抑制请求号：手动切内核/失败自动换内核时记下
-     * 当前 requestId，内部重播（copy 同号）不再强切免得来回抢；下次
-     * 重新点播是新 requestId，照样强切。此前按片名只强切一次，失败
-     * 自动切回 EXO 后同集再播永远不再强切，《魔女》就这样一直没声音。
+     * Emby 音轨强切 EXO+FFmpeg 软解的抑制请求号：手动切内核/失败自动
+     * 换内核时记下当前 requestId，内部重播（copy 同号）不再强切免得
+     * 来回抢；下次重新点播是新 requestId，照样强切。
+     * 此前强切 MPV：实测 MPV 对 Emby https MKV 提示播不了，失败后
+     * 自动切回 EXO（系统音频解码）仍没声音；同片 Yamby 正常，靠的
+     * 是 ExoPlayer+FFmpeg 音频软解路线，咱们 EXO 本就带 FFmpeg 扩展
+     * 渲染器（EXTENSION_RENDERER_MODE_ON），只是音频模式默认自动、
+     * 系统解码器假报支持 AC3/DTS 却不出声时不会切到 FFmpeg。
      */
     private var mpvSuppressRequestId: Int = -1
+    /** 本次 Emby 风险音轨请求号（走 EXO+FFmpeg 软解），失败换内核顺序与无声兜底按它判断 */
+    private var embyFfmpegRequestId: Int = -1
+    /** Emby 无声兜底阶段：0 未兜底 1 已切 IJK 2 已切 MPV，换请求重置 */
+    private var embyAudioFallbackStage: Int = 0
 
     /** Emby 直连地址形态（标记被推送源解析剥掉/历史旧地址时兜底识别）。 */
     private fun isEmbyStreamUrl(url: String): Boolean {
@@ -607,20 +615,31 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         private set
 
     /** 起播：同一个 videoView 反复换地址，不新建实例 */
-    fun play(request: PlayRequest) {
-        // Emby 音轨是 DTS/TrueHD/AC3/EAC3 等 EXO 解不了的编码时，地址带
-        // yingshiche_mpv=1 标记（经节点中继时是编码后的 %3D/%253D）：切到
-        // MPV 本地解码才有声音，不写 Hawk、不改默认内核设置。标记被推送源
-        // 解析剥掉或从历史旧地址进来时，按 Emby 直连地址形态兜底识别。
-        // 当前内核不管 EXO 还是 IJK 都强切；手动切回/失败换内核只抑制
-        // 本次请求（内部重播同 requestId），重新点播照样强切。
-        val mpvMarked = request.url.contains("yingshiche_mpv=1") ||
-            request.url.contains("yingshiche_mpv%3D1", ignoreCase = true) ||
-            request.url.contains("yingshiche_mpv%253D1", ignoreCase = true) ||
-            isEmbyStreamUrl(request.url)
-        if (engine != 3 && mpvMarked && request.requestId != mpvSuppressRequestId) {
-            engine = 3
-            toast("Emby 音轨已切 MPV 播放（不改默认内核）")
+    fun play(requestIn: PlayRequest) {
+        // Emby 音轨是 DTS/TrueHD/AC3/EAC3 等系统解码器解不了的编码时，地址带
+        // yingshiche_mpv=1 历史标记（经节点中继时是编码后的 %3D/%253D）：
+        // 只把这一集切到 EXO 并强制 FFmpeg 音频软解优先（不写 Hawk、不改
+        // 默认内核设置），标记参数剥掉再起播，不让服务器/内核见到未知参数。
+        // 标记被推送源解析剥掉或从历史旧地址进来时，按 Emby 直连地址形态
+        // 兜底识别。手动切内核/失败换内核只抑制本次请求（内部重播同
+        // requestId），重新点播照样强切。
+        val embyMarked = !requestIn.isLive && (requestIn.url.contains("yingshiche_mpv=1") ||
+            requestIn.url.contains("yingshiche_mpv%3D1", ignoreCase = true) ||
+            requestIn.url.contains("yingshiche_mpv%253D1", ignoreCase = true) ||
+            isEmbyStreamUrl(requestIn.url))
+        val cleanUrl = requestIn.url
+            .replace("&yingshiche_mpv=1", "")
+            .replace("?yingshiche_mpv=1&", "?")
+            .replace("?yingshiche_mpv=1", "")
+        val request = if (cleanUrl != requestIn.url) requestIn.copy(url = cleanUrl) else requestIn
+        val embyForceExo = embyMarked && request.requestId != mpvSuppressRequestId
+        if (embyForceExo) {
+            if (embyFfmpegRequestId != request.requestId) embyAudioFallbackStage = 0
+            embyFfmpegRequestId = request.requestId
+            engine = 2
+            // 2 = FFmpeg 软解优先（MobileDecodeTrackSelector.SOFTWARE），仅本次会话
+            audioDecode = 2
+            toast("Emby 音轨已切 EXO FFmpeg 软解（不改默认内核）")
         }
         val capability = if (engine == 1) "ijk" else "media3"
         if (engine != 3 && !com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability(capability)) {
@@ -732,6 +751,18 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         }
         videoView.setUrl(request.url, playHeaders)
         videoView.start()
+        if (embyForceExo && engine == 2) {
+            // EXO initPlayer 会按 Hawk 读音频模式覆盖会话值，起播后补设一次
+            // FFmpeg 软解优先并让轨道选择器重选音轨；稍后再补一次防实例未建好。
+            videoView.mediaPlayer.installedExo()?.setDecodeModes(2, videoDecode)
+            val reqId = request.requestId
+            main.postDelayed({
+                if (this.request?.requestId == reqId && engine == 2) {
+                    videoView.mediaPlayer.installedExo()?.setDecodeModes(2, videoDecode)
+                }
+            }, 300L)
+            scheduleEmbyAudioFallbackCheck(reqId)
+        }
         attachSeamlessListener()
         // start() 已创建视频层，按实际渲染方式选择弹幕绘制线程。
         (danmakuView as? FrameDanmakuView)?.setSurfaceMode(videoView.surfaceView != null)
@@ -1078,6 +1109,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         if (type == engine) return
         engine = type
         triedEngines.clear()
+        audioDecode = PlaybackPrefs.audioDecode
         Hawk.put(HawkConfig.PLAY_TYPE, type)
         val current = request ?: return
         // 用户手动切的内核本次请求内不被 Emby 强切抢回去
@@ -2392,6 +2424,45 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     }
 
     /**
+     * Emby EXO+FFmpeg 起播后无声兜底：画面在播、进度在走，但 6 秒后仍没有
+     * 音频解码器初始化（FFmpeg 库不可用/音轨被静默跳过），依次切 IJK
+     * （FFmpeg 内核）再切 MPV，保留进度；有音频解码器就不动。
+     */
+    private fun scheduleEmbyAudioFallbackCheck(reqId: Int) {
+        main.postDelayed({
+            val current = request ?: return@postDelayed
+            if (current.requestId != reqId || current.requestId != embyFfmpegRequestId) return@postDelayed
+            if (engine != 2 || current.isLive || pauseOnPrepared) return@postDelayed
+            if (!videoView.isPlaying || videoView.currentPosition <= 0L) return@postDelayed
+            val diag = videoView.mediaPlayer.installedExo()?.playbackDiagnostics.orEmpty()
+            val audioDecoder = diag["音频解码器"].orEmpty()
+            if (audioDecoder.isNotBlank() && audioDecoder != "等待初始化") return@postDelayed
+            val position = videoView.currentPosition.coerceAtLeast(0L)
+            when {
+                embyAudioFallbackStage < 1 &&
+                    com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability("ijk") -> {
+                    embyAudioFallbackStage = 1
+                    engine = 1
+                    mpvSuppressRequestId = current.requestId
+                    toast("EXO 无音频解码，已自动切 IJK")
+                    message = ""
+                    releasePlayer()
+                    play(current.copy(startPositionMs = position))
+                }
+                embyAudioFallbackStage < 2 -> {
+                    embyAudioFallbackStage = 2
+                    engine = 3
+                    mpvSuppressRequestId = current.requestId
+                    toast("EXO 无音频解码，已自动切 MPV")
+                    message = ""
+                    releasePlayer()
+                    play(current.copy(startPositionMs = position))
+                }
+            }
+        }, 6000L)
+    }
+
+    /**
      * 播放失败自动换内核：MPV/EXO/IJK 轮换重试同一地址、恢复进度，不改默认内核设置。
      * 跳过没装插件的内核；三个都试过返回 false，交给自动换源/报错。
      */
@@ -2400,7 +2471,8 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         if (current.isLive || !PlaybackPrefs.autoSwitchEngine) return false
         triedEngines.add(engine)
         blackTriedEngines.add(engine)
-        val order = listOf(2, 3, 1)
+        // Emby 风险音轨：MPV 对 https MKV 实测播不了，排最后；IJK（FFmpeg 内核）先兜底
+        val order = if (current.requestId == embyFfmpegRequestId) listOf(2, 1, 3) else listOf(2, 3, 1)
         val next = order.firstOrNull { candidate ->
             candidate !in triedEngines && candidate !in blackTriedEngines && (candidate == 3 ||
                 com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability(
@@ -2409,8 +2481,8 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         val fromName = when (engine) { 1 -> "IJK"; 3 -> "MPV"; else -> "EXO" }
         val toName = when (next) { 1 -> "IJK"; 3 -> "MPV"; else -> "EXO" }
         engine = next
-        // 失败换内核的内部重播不再被 Emby 强切抢回 MPV 来回循环
-        if (next != 3) mpvSuppressRequestId = current.requestId
+        // 失败换内核的内部重播不再被 Emby 强切抢回 EXO 来回循环
+        if (next != 2) mpvSuppressRequestId = current.requestId
         toast("$fromName 播不了，已自动切 $toName")
         message = ""
         val position = videoView.currentPosition.coerceAtLeast(0L)

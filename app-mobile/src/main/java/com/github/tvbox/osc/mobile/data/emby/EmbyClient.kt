@@ -197,7 +197,7 @@ object EmbyClient {
     /**
      * 直连播放地址（Static=true 原文件直出，内核自己解码；经节点时走中继）。
      * 拿不到 PlaybackInfo 时音轨编码未知，带 yingshiche_mpv 标记让播放会话
-     * 切 MPV 本地解码，避免 EXO 解不了 DTS/TrueHD/AC3 时有画面没声音。
+     * 切 EXO+FFmpeg 音频软解，避免系统解码器解不了 DTS/TrueHD/AC3 时有画面没声音。
      */
     fun streamUrl(item: Item): String =
         EmbyProxy.wrap("${base()}/Videos/${item.id}/stream?Static=true&yingshiche_mpv=1&api_key=${enc(token())}")
@@ -207,12 +207,12 @@ object EmbyClient {
     /**
      * EXO 在多数手机上能直接解的音频编码。AC3/EAC3/DTS/TrueHD 不在内：
      * Media3 本体不带这些解码器、手机系统也常没有，EXO 会静默跳过音轨，
-     * 表现为有画面没声音（《魔女》MKV 实测）。这类音轨改走 MPV 本地解码。
+     * 表现为有画面没声音（《魔女》MKV 实测）。这类音轨改走 EXO 内置 FFmpeg 音频软解（扩展渲染器已随包）。
      */
     private val EXO_AUDIO = setOf("aac", "mp3", "opus", "vorbis", "flac")
 
     /**
-     * 播放能力声明。按 MPV 本地解码能力声明直放（含 DTS/TrueHD/AC3/EAC3），
+     * 播放能力声明。按 EXO+FFmpeg 本地解码能力声明直放（含 DTS/TrueHD/AC3/EAC3），
      * 让服务器给原文件直连信息；不依赖服务器转码——公益服常禁用转码，
      * 且 DirectStream 重封装不改音轨编码，EXO 照样解不了、还是没声音。
      */
@@ -260,9 +260,12 @@ object EmbyClient {
      * 旧拼法没后缀没 MediaSourceId 不少服务器直接 404/400。
      * 不再走服务器转码/DirectStreamUrl：公益服常禁用转码，且 DirectStream
      * 重封装不改音轨编码，DTS/TrueHD/AC3/EAC3 在 EXO 上仍是没声音。
-     * 默认音轨 EXO 解不了（或编码未知）时在地址上带 yingshiche_mpv=1 标记，
-     * 播放会话见标记只把这一集切到 MPV 本地解码（不改默认内核设置），
-     * MPV 能解 DTS/TrueHD/AC3/EAC3。PlaybackInfo 拿不到回退旧地址。
+     * 音轨系统解码器解不了（或编码未知）时在地址上带 yingshiche_mpv=1 标记
+     * （历史标记名保留兼容旧历史地址），播放会话见标记只把这一集切到
+     * EXO+FFmpeg 音频软解并剥掉该参数再起播（不改默认内核设置）；
+     * 不再强切 MPV——实测 MPV 对 Emby https MKV 起播失败后自动切回
+     * EXO 仍没声音，Yamby 同片正常靠的是 FFmpeg 软解路线。
+     * PlaybackInfo 拿不到回退旧地址。
      * 须在 IO 线程调用。
      */
     fun playbackUrl(item: Item): String = runCatching {
@@ -283,11 +286,10 @@ object EmbyClient {
                 .substringBefore(',').trim().lowercase()
             val ext = if (container.isNotBlank()) ".$container" else ""
 
-            // 任一音轨 EXO 解不了就切 MPV：只看默认轨会漏——服务器标的默认轨
-            // 与播放器实际选的轨（语言偏好/轨道记忆）未必一致，《魔女》就是
-            // 标记没带上或带上了没生效、EXO 静默跳过音轨还是没声音。
-            // MKV/TS 等容器几乎必带 AC3/DTS，编码报告再说是 AAC 也一并切，
-            // MPV 全都能解；MP4/WebM 的 AAC 仍走 EXO 不拖 4K。
+            // 任一音轨系统解码器解不了就标记走 FFmpeg 软解：只看默认轨会漏——
+            // 服务器标的默认轨与播放器实际选的轨（语言偏好/轨道记忆）未必一致。
+            // MKV/TS 等容器几乎必带 AC3/DTS，编码报告再说是 AAC 也一并标记；
+            // MP4/WebM 的 AAC 仍走 EXO 自动模式不拖 4K。
             val streams = src.optJSONArray("MediaStreams")
             val audioCodecs = mutableListOf<String>()
             if (streams != null) {
@@ -298,12 +300,12 @@ object EmbyClient {
                 }
             }
             val riskyContainer = container in setOf("mkv", "ts", "m2ts", "avi", "wmv", "flv", "mpg", "mpeg")
-            val needMpv = riskyContainer || audioCodecs.isEmpty() ||
+            val needFfmpegAudio = riskyContainer || audioCodecs.isEmpty() ||
                 audioCodecs.any { it !in EXO_AUDIO }
 
             val url = "${base()}/Videos/${item.id}/stream$ext" +
                 "?Static=true&MediaSourceId=${enc(msId)}" +
-                (if (needMpv) "&yingshiche_mpv=1" else "") +
+                (if (needFfmpegAudio) "&yingshiche_mpv=1" else "") +
                 "&api_key=${enc(token())}"
             EmbyProxy.wrap(url)
         }

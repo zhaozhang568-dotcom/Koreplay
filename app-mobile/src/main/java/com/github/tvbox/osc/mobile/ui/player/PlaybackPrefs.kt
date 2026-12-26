@@ -85,7 +85,9 @@ object PlaybackPrefs {
         set(value) { Hawk.put(HawkConfig.PLAY_SCALE, value) }
 
     var ffmpegAudio: Boolean
-        get() = Hawk.get(HawkConfig.EXO_FFMPEG_AUDIO, false)
+        // 默认开：AC3/EAC3/DTS/TrueHD 等音轨系统解码器常没有或假报支持却不出声，
+        // FFmpeg 音频软解优先（平台解码仍作回退），与 Yamby 等 Emby 客户端路线一致。
+        get() = Hawk.get(HawkConfig.EXO_FFMPEG_AUDIO, true)
         set(value) {
             Hawk.put(HawkConfig.EXO_FFMPEG_AUDIO, value)
             audioDecode = if (value) 2 else 0

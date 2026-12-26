@@ -40,6 +40,50 @@ import coil3.request.ImageRequest
 import com.github.tvbox.osc.mobile.plugins.*
 import com.github.tvbox.osc.mobile.ui.theme.themedShape
 import java.util.Locale
+import kotlinx.coroutines.delay
+
+
+private data class YingshicheCard(val title: String, val subtitle: String, val start: Color, val end: Color)
+
+@Composable
+private fun YingshicheMarketCarousel(modifier: Modifier = Modifier) {
+    val cards = remember {
+        listOf(
+            YingshicheCard("影视车官网", "yingshiche.pages.dev · 下载与更新日志", Color(0xFF2563EB), Color(0xFF7C3AED)),
+            YingshicheCard("六平台音乐", "酷我 / QQ / 网易云 / 酷狗 / 汽水 / 咪咕", Color(0xFFB45309), Color(0xFFDB2777)),
+            YingshicheCard("AI 陪看", "机器人陪你看，不剧透未播剧情", Color(0xFF047857), Color(0xFF0EA5E9)),
+            YingshicheCard("AI 字幕", "翻译与语音字幕，机器人里开关", Color(0xFF6D28D9), Color(0xFFEC4899)),
+        )
+    }
+    var index by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) { delay(3500); index = (index + 1) % cards.size }
+    }
+    val card = cards[index]
+    Column(modifier.fillMaxWidth()) {
+        Box(
+            Modifier.fillMaxWidth().height(92.dp).clip(MaterialTheme.shapes.large)
+                .background(Brush.horizontalGradient(listOf(card.start, card.end)))
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Column {
+                Text(card.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text(card.subtitle, color = Color.White.copy(alpha = 0.88f), fontSize = 13.sp)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center) {
+            cards.indices.forEach { i ->
+                Box(
+                    Modifier.padding(horizontal = 3.dp).size(if (i == index) 8.dp else 6.dp)
+                        .clip(CircleShape)
+                        .background(if (i == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                )
+            }
+        }
+    }
+}
 
 private val marketCategories = listOf("全部", "可更新", "本体", "界面", "运行环境", "播放引擎", "扩展功能")
 
@@ -60,8 +104,6 @@ internal fun PluginMarketScreen(
     onRetryInstall: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    val starState = rememberOpenSourceStarState()
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf("全部") }
     var architecture by rememberSaveable { mutableStateOf("全部架构") }
@@ -139,9 +181,7 @@ internal fun PluginMarketScreen(
                     )
                 }
 
-                OpenSourceStarMarketBanner(
-                    state = starState,
-                    onStar = { openOpenSourceStarRepo(context) },
+                YingshicheMarketCarousel(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = if (landscape) 4.dp else 6.dp),
                 )
 

@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("AI修py", "2026-12-26", "AI助手机器人页加AI修py：贴或选.py站源源码+报错日志，AI修好完整源码可预览复制、另存下载或一键保存到 /storage/emulated/0/Yingshiche/peekpro_sources/（同名旧文件备份.bak，保存后同步登记自定义站源）；服务器/Key/模型单独填单独存（Key加密），不共用陪看API"),
         Entry("有音频输出就不被杀", "2026-12-26", "保活改按音频输出判断：监听本应用 AudioManager 播放配置，只要有声音在出（视频/音乐/听书等）就拉前台服务保活不被杀进程，停声后延迟8秒释放（切歌切集缓冲间隙不误放）；别的App出声不算"),
         Entry("防杀进程保活", "2026-12-26", "播放/音乐/下载进行时拉起前台服务保活（低优先级通知+唤醒锁，结束自动停）；设置-服务与存储加「防杀进程·忽略电池优化」授权入口与「OPPO后台设置」跳转（允许完全后台行为/自启动/最近任务锁定），防 OPPO 杀后台"),
         Entry("AI字幕详细设置搬到机器人", "2026-12-26", "设置页AI字幕入口去掉后，详细设置搬到AI助手机器人页AI字幕开关旁：点开关行文字或齿轮进详细页，可设置语言/语音识别/识别模型/服务器/API Key，开关本身仍单独控制启停"),

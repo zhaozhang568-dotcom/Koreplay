@@ -220,6 +220,72 @@ object AiAssistant {
         content.trim().ifBlank { "我没想好，再问我一次？" }
     }
 
+    data class FixPyResult(val explanation: String, val code: String)
+
+    // AI修py独立配置：不共用陪看/聊天API，服务器/Key/模型单独填、单独存（Key加密）
+    private const val KEY_FIXPY_SERVER = "ai_fixpy_server"
+    private const val KEY_FIXPY_KEY = "ai_fixpy_api_key"
+    private const val KEY_FIXPY_MODEL = "ai_fixpy_model"
+    fun fixPyServer(): String = Hawk.get<String>(KEY_FIXPY_SERVER, "") ?: ""
+    fun fixPyKey(): String = ApiLinkCrypto.decryptSecret(Hawk.get<String>(KEY_FIXPY_KEY, "") ?: "")
+    fun fixPyModel(): String = Hawk.get<String>(KEY_FIXPY_MODEL, "") ?: ""
+    fun saveFixPyConfig(server: String, key: String, model: String) {
+        Hawk.put(KEY_FIXPY_SERVER, server.trim())
+        Hawk.put(KEY_FIXPY_MODEL, model.trim())
+        val k = key.trim()
+        if (k.isEmpty()) Hawk.delete(KEY_FIXPY_KEY)
+        else Hawk.put(KEY_FIXPY_KEY, ApiLinkCrypto.encryptSecret(k))
+    }
+
+    /** AI修py：贴/选.py源码+报错日志，返回修好的完整源码。走单独填的OpenAI兼容服务器。 */
+    suspend fun fixPySource(fileName: String, source: String, errorLog: String): FixPyResult =
+        withContext(Dispatchers.IO) {
+            val server = fixPyServer().ifBlank { ENDPOINT }
+            val key = fixPyKey()
+            val mdl = fixPyModel().ifBlank { DEFAULT_MODEL }
+            if (key.isBlank()) throw IllegalStateException("AI修py未填Key，在机器人页AI修py里单独填服务器/Key/模型")
+            if (source.length > 60000) throw IllegalStateException("源码太长（${source.length}字），先删无关部分或分段修")
+            val system = "你是TVBox/Koreplay的Python Spider站源修复专家。用户给你.py源码和报错日志，你只修bug、不改站源功能与接口：" +
+                "保留类名与homeContent/categoryContent/detailContent/searchContent/playerContent等方法签名、返回结构（vod_id/vod_name/vod_pic/vod_remarks等字段）、" +
+                "原有请求头/签名/解析逻辑；修语法、缩进、空值、类型、超时与异常兜底，网络请求加timeout和try/except，取不到数据返回空结构不要抛崩。" +
+                "严格按格式输出：第一行===说明===，其后用中文简短列改了什么；然后一行===代码===，其后是修好的完整.py源码（不要省略、不要用...占位、不要加markdown围栏之外的解释）。"
+            val user = "文件名：$fileName\n报错日志：\n${errorLog.ifBlank { "（未提供，按源码自查）" }}\n\n源码：\n$source"
+            val messages = JSONArray()
+                .put(JSONObject().put("role", "system").put("content", system))
+                .put(JSONObject().put("role", "user").put("content", user))
+            val body = JSONObject().put("model", mdl).put("messages", messages)
+                .put("temperature", 0.1).put("max_tokens", 8000).put("stream", false)
+            val conn = URL(server).openConnection() as HttpURLConnection
+            conn.connectTimeout = 15000
+            conn.readTimeout = 180000
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("Authorization", "Bearer $key")
+            OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val text = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty() }.getOrDefault("")
+                val msg = runCatching { JSONObject(text).optJSONObject("error")?.optString("message").orEmpty() }.getOrDefault("")
+                throw IllegalStateException("AI修py请求失败（$code）${if (msg.isNotEmpty()) "：$msg" else ""}，检查单独填的服务器/Key/模型")
+            }
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            val content = runCatching {
+                JSONObject(text).optJSONArray("choices")?.optJSONObject(0)
+                    ?.optJSONObject("message")?.optString("content").orEmpty()
+            }.getOrDefault("")
+            if (content.isBlank()) throw IllegalStateException("AI修py没返回内容，换模型或稍后再试")
+            val codePart = content.substringAfter("===代码===", "").trim()
+                .removePrefix("```python").removePrefix("```py").removePrefix("```")
+                .removeSuffix("```").trim()
+            val explanation = content.substringBefore("===代码===")
+                .removePrefix("===说明===").trim()
+            if (codePart.isBlank() || !codePart.contains("class ")) {
+                throw IllegalStateException("AI返回的不是完整.py源码，请重试或补报错日志")
+            }
+            FixPyResult(explanation.ifBlank { "已修复。" }, codePart + "\n")
+        }
+
     private fun parseKeywordLine(line: String): String? {
         val t = line.trim()
         if (!t.startsWith("SEARCH:", ignoreCase = true) && !t.startsWith("SEARCH：", ignoreCase = true)) return null

@@ -136,6 +136,24 @@ object LocalScriptSourceStore {
         return SyncResult(readable = true, added = added, removed = removed, total = kept.size)
     }
 
+    /** AI修py保存：写到 Yingshiche/peekpro_sources/（不存在自动创建），同名先备份.bak，写完同步登记自定义站源。返回文件路径。 */
+    @Synchronized
+    fun saveFixedPy(fileName: String, code: String): String {
+        val dir = managedDirectory()
+        if (!dir.exists()) dir.mkdirs()
+        var clean = fileName.substringAfterLast('/').substringAfterLast('\\').trim()
+            .replace(Regex("[^\\w\\-\\.\\u4e00-\\u9fa5]"), "_")
+        if (clean.isBlank() || clean == ".py") clean = "ai_fixed.py"
+        if (!clean.endsWith(".py", ignoreCase = true)) clean += ".py"
+        val target = File(dir, clean)
+        if (target.isFile) {
+            runCatching { target.copyTo(File(dir, clean + ".bak"), overwrite = true) }
+        }
+        target.writeText(code, Charsets.UTF_8)
+        runCatching { syncDirectory(dir) }
+        return target.absolutePath
+    }
+
     fun importUris(context: Context, uris: List<Uri>): Int = importSources(uris) { uri ->
         val name = displayName(context, uri) ?: return@importSources null
         val identity = if (uri.scheme == "file") uri.path?.let { File(it).canonicalPath } else uri.toString()

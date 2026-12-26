@@ -1,6 +1,13 @@
 package com.github.tvbox.osc.mobile.ui.ai
 
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +41,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +54,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 import com.github.tvbox.osc.mobile.data.AiAssistant
+import com.github.tvbox.osc.mobile.data.LocalScriptSourceStore
 import com.github.tvbox.osc.mobile.data.VodItem
 import com.github.tvbox.osc.mobile.ui.adaptive.bottomNavClearance
 import com.github.tvbox.osc.mobile.ui.player.AiSubtitlePrefs
@@ -232,6 +245,7 @@ fun AiChatScreen(
                 onCheckedChange = { aiSubtitleOn = it; AiSubtitlePrefs.enabled = it },
             )
         }
+        AiFixPySection()
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -412,6 +426,157 @@ private fun VodResultCard(item: VodItem, onClick: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+
+/** AI修py（机器人页）：贴/选.py源码+报错日志，单独填服务器/Key/模型（不共用陪看API），修好保存到Yingshiche目录或另存。 */
+@Composable
+private fun AiFixPySection() {
+    val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var expanded by remember { mutableStateOf(false) }
+    var server by remember { mutableStateOf(AiAssistant.fixPyServer()) }
+    var key by remember { mutableStateOf(AiAssistant.fixPyKey()) }
+    var model by remember { mutableStateOf(AiAssistant.fixPyModel()) }
+    var fileName by remember { mutableStateOf("ai_fixed.py") }
+    var source by remember { mutableStateOf("") }
+    var errorLog by remember { mutableStateOf("") }
+    var fixing by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var explanation by remember { mutableStateOf("") }
+    var fixedCode by remember { mutableStateOf("") }
+
+    val pickLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val name = runCatching {
+                    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                }.getOrNull()
+                val text = runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
+                }.getOrNull()
+                if (!text.isNullOrBlank()) {
+                    source = text
+                    if (!name.isNullOrBlank()) fileName = name
+                    status = "已读入 ${name ?: "文件"}（${text.length}字），贴上报错日志点AI修好"
+                } else status = "文件读不到内容，换个.py文件试试"
+            }
+        }
+    }
+    val saveAsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/x-python")
+    ) { uri ->
+        if (uri != null && fixedCode.isNotBlank()) {
+            val ok = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(fixedCode.toByteArray(Charsets.UTF_8)) }
+            }.isSuccess
+            status = if (ok) "已另存下载：$fileName" else "另存失败，试试保存到Yingshiche目录"
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                .clickable { expanded = !expanded }.padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("AI修py", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
+                Text("贴/选.py源+报错日志，AI修好保存到Yingshiche目录；单独填服务器/Key/模型，不共用陪看API",
+                    fontSize = 12.sp, color = scheme.onSurfaceVariant)
+            }
+            Text(if (expanded) "收起" else "展开", fontSize = 13.sp, color = scheme.primary)
+        }
+        if (expanded) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(server, { server = it }, label = { Text("服务器（OpenAI兼容，留空智谱）") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(key, { key = it }, label = { Text("Key（单独填，加密存储）") },
+                singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(model, { model = it }, label = { Text("模型（留空glm-4-flash）") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(fileName, { fileName = it }, label = { Text("文件名") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(source, { source = it }, label = { Text(".py源码（粘贴或选文件）") },
+                modifier = Modifier.fillMaxWidth().height(140.dp))
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(errorLog, { errorLog = it }, label = { Text("报错日志") },
+                modifier = Modifier.fillMaxWidth().height(80.dp))
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { pickLauncher.launch(arrayOf("*/*")) }, enabled = !fixing) {
+                    Text("选.py文件")
+                }
+                Spacer(Modifier.width(10.dp))
+                Button(
+                    onClick = {
+                        AiAssistant.saveFixPyConfig(server, key, model)
+                        fixing = true; status = "AI修py中…"; explanation = ""; fixedCode = ""
+                        scope.launch {
+                            try {
+                                val r = AiAssistant.fixPySource(fileName, source, errorLog)
+                                explanation = r.explanation; fixedCode = r.code
+                                status = "修好了，保存到Yingshiche目录或另存下载"
+                            } catch (e: Exception) {
+                                status = e.message ?: "AI修py失败，检查服务器/Key/模型"
+                            } finally { fixing = false }
+                        }
+                    },
+                    enabled = !fixing && source.isNotBlank(),
+                ) { Text(if (fixing) "修py中…" else "AI修好") }
+                if (fixing) {
+                    Spacer(Modifier.width(10.dp))
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                }
+            }
+            if (status.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(status, fontSize = 13.sp, color = scheme.primary)
+            }
+            if (explanation.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(explanation, fontSize = 13.sp, color = scheme.onSurfaceVariant)
+            }
+            if (fixedCode.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp))
+                        .background(scheme.surfaceVariant).padding(10.dp)
+                        .verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()),
+                ) {
+                    SelectionContainer {
+                        Text(fixedCode, fontSize = 12.sp, color = scheme.onSurface)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = {
+                        status = runCatching {
+                            val path = LocalScriptSourceStore.saveFixedPy(fileName, fixedCode)
+                            "已保存到 $path，去自定义站源刷新本地脚本即可用（同名旧文件已备份.bak）"
+                        }.getOrElse {
+                            "保存失败：${it.message}。先去接口配置授予所有文件访问权限，或点另存下载"
+                        }
+                    }) { Text("保存到Yingshiche目录") }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { saveAsLauncher.launch(fileName.ifBlank { "ai_fixed.py" }) }) {
+                        Text("另存下载")
+                    }
+                    TextButton(onClick = {
+                        clipboard.setText(AnnotatedString(fixedCode)); status = "修好的代码已复制"
+                    }) { Text("复制") }
+                }
+            }
         }
     }
 }

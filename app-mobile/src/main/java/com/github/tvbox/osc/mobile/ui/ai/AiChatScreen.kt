@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -431,7 +432,7 @@ private fun VodResultCard(item: VodItem, onClick: () -> Unit) {
 }
 
 
-/** AI修py（机器人页）：贴/选.py源码+报错日志，单独填服务器/Key/模型（不共用陪看API），修好保存到Yingshiche目录或另存。 */
+/** AI修py（机器人页）：上传.py文件+报错日志（不粘贴源码），展开区限高可滑动不与底栏重合；单独填服务器/Key/模型（不共用陪看API），修好保存到Yingshiche目录或另存。 */
 @Composable
 private fun AiFixPySection() {
     val scheme = MaterialTheme.colorScheme
@@ -460,10 +461,12 @@ private fun AiFixPySection() {
                 val text = runCatching {
                     context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
                 }.getOrNull()
-                if (!text.isNullOrBlank()) {
+                if (!name.isNullOrBlank() && !name.endsWith(".py", true)) {
+                    status = "只支持上传.py文件，换个.py文件试试"
+                } else if (!text.isNullOrBlank()) {
                     source = text
                     if (!name.isNullOrBlank()) fileName = name
-                    status = "已读入 ${name ?: "文件"}（${text.length}字），贴上报错日志点AI修好"
+                    status = "已上传 ${name ?: "文件"}（${text.length}字），填报错日志点AI修好"
                 } else status = "文件读不到内容，换个.py文件试试"
             }
         }
@@ -487,12 +490,17 @@ private fun AiFixPySection() {
         ) {
             Column(Modifier.weight(1f)) {
                 Text("AI修py", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
-                Text("贴/选.py源+报错日志，AI修好保存到Yingshiche目录；单独填服务器/Key/模型，不共用陪看API",
+                Text("上传.py文件+报错日志，AI修好保存到Yingshiche目录；单独填服务器/Key/模型，不共用陪看API",
                     fontSize = 12.sp, color = scheme.onSurfaceVariant)
             }
             Text(if (expanded) "收起" else "展开", fontSize = 13.sp, color = scheme.primary)
         }
         if (expanded) {
+          Column(
+            Modifier.fillMaxWidth().heightIn(max = 430.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 12.dp),
+          ) {
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(server, { server = it }, label = { Text("服务器（OpenAI兼容，留空智谱）") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -504,18 +512,23 @@ private fun AiFixPySection() {
             OutlinedTextField(model, { model = it }, label = { Text("模型（留空glm-4-flash）") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(6.dp))
-            OutlinedTextField(fileName, { fileName = it }, label = { Text("文件名") },
-                singleLine = true, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(6.dp))
-            OutlinedTextField(source, { source = it }, label = { Text(".py源码（粘贴或选文件）") },
-                modifier = Modifier.fillMaxWidth().height(140.dp))
+            Box(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(scheme.surfaceVariant).padding(12.dp),
+            ) {
+                Text(
+                    if (source.isBlank()) "还没上传.py文件，点下方「上传.py文件」选择"
+                    else "已上传：$fileName（${source.length}字）",
+                    fontSize = 13.sp, color = scheme.onSurfaceVariant,
+                )
+            }
             Spacer(Modifier.height(6.dp))
             OutlinedTextField(errorLog, { errorLog = it }, label = { Text("报错日志") },
                 modifier = Modifier.fillMaxWidth().height(80.dp))
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { pickLauncher.launch(arrayOf("*/*")) }, enabled = !fixing) {
-                    Text("选.py文件")
+                    Text("上传.py文件")
                 }
                 Spacer(Modifier.width(10.dp))
                 Button(
@@ -577,6 +590,7 @@ private fun AiFixPySection() {
                     }) { Text("复制") }
                 }
             }
+          }
         }
     }
 }

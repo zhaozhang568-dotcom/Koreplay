@@ -352,7 +352,10 @@ private fun DetailView(
                     if (detail.type != "Series") {
                         Spacer(Modifier.height(14.dp))
                         Button(onClick = {
-                            onPlay(detail.name, EmbyClient.streamUrl(detail), EmbyClient.imageUrl(detail))
+                            scope.launch {
+                                val url = withContext(Dispatchers.IO) { EmbyClient.playbackUrl(detail) }
+                                onPlay(detail.name, url, EmbyClient.imageUrl(detail))
+                            }
                         }) { Text("▶ 播放") }
                     }
                 }
@@ -382,7 +385,10 @@ private fun DetailView(
             Row(
                 Modifier.fillMaxWidth().clickable {
                     val title = "${detail.name} S${ep.season}E${ep.episode} ${ep.name}"
-                    onPlay(title, EmbyClient.streamUrl(ep), EmbyClient.imageUrl(detail))
+                    scope.launch {
+                        val url = withContext(Dispatchers.IO) { EmbyClient.playbackUrl(ep) }
+                        onPlay(title, url, EmbyClient.imageUrl(detail))
+                    }
                 }.padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

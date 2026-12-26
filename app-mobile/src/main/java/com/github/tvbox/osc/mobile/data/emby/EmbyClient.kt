@@ -196,7 +196,48 @@ object EmbyClient {
 
     /** 直连播放地址（Static=true 原文件直出，内核自己解码；经节点时走中继）。 */
     fun streamUrl(item: Item): String =
-        EmbyProxy.wrap("${base()}/Videos/${item.id}/stream?Static=true&api_key=${token()}")
+        EmbyProxy.wrap("${base()}/Videos/${item.id}/stream?Static=true&api_key=${enc(token())}")
+
+    private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+
+    /**
+     * 播放前先问服务器要 PlaybackInfo，拿 MediaSource 的 Id 与容器格式，
+     * 拼带后缀和 MediaSourceId 的直连地址。旧拼法 /Videos/{id}/stream
+     * 没后缀没 MediaSourceId，不少服务器（予初等）直接 404/400，
+     * 内核也认不出容器格式，表现为 Emby 点播放播不了。
+     * PlaybackInfo 拿不到时回退旧地址，不挡播放。须在 IO 线程调用。
+     */
+    fun playbackUrl(item: Item): String = runCatching {
+        withRelogin {
+            val body = JSONObject()
+                .put("UserId", userId())
+                .put("MaxStreamingBitrate", 140_000_000)
+                .put("EnableDirectPlay", true)
+                .put("EnableDirectStream", true)
+                .put("EnableTranscoding", false)
+                .put("AutoOpenLiveStream", true)
+            val resp = request("POST", "/Items/${item.id}/PlaybackInfo?UserId=${userId()}", body)
+            val src = resp.optJSONArray("MediaSources")?.optJSONObject(0)
+                ?: throw IOException("服务器没返回媒体源")
+            val direct = src.optString("DirectStreamUrl")
+            val url = when {
+                direct.isNotBlank() && direct.startsWith("http") -> direct
+                direct.isNotBlank() -> base() + if (direct.startsWith("/")) direct else "/$direct"
+                else -> {
+                    val msId = src.optString("Id").ifBlank { item.id }
+                    val container = src.optString("Container")
+                        .substringBefore(',').trim().lowercase()
+                    val ext = if (container.isNotBlank()) ".$container" else ""
+                    "${base()}/Videos/${item.id}/stream$ext" +
+                        "?Static=true&MediaSourceId=${enc(msId)}&api_key=${enc(token())}"
+                }
+            }
+            // DirectStreamUrl 可能没带 api_key，补上免得内核请求被 401
+            val withKey = if (url.contains("api_key=")) url
+                else url + (if (url.contains('?')) "&" else "?") + "api_key=${enc(token())}"
+            EmbyProxy.wrap(withKey)
+        }
+    }.getOrElse { streamUrl(item) }
 
     fun serverHostPort(): Pair<String, Int> {
         val u = URL(base())

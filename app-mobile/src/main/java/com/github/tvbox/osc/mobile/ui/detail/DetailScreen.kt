@@ -93,6 +93,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -740,6 +741,7 @@ fun DetailScreen(
                             onToggleSummary = onToggleSummary,
                             onShowPoster = { posterOpen = true },
                             onOpenLink = onOpenVodLink,
+                            onGlobalSearch = { tab = quickSearchTabIndex },
                         )
 
                         plotTabIndex -> state.tmdb?.let { tmdb ->
@@ -1041,6 +1043,7 @@ private fun IntroTab(
     onToggleSummary: () -> Unit,
     onShowPoster: () -> Unit,
     onOpenLink: (VodLinkSpan) -> Unit = {},
+    onGlobalSearch: () -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val wallpaper by com.github.tvbox.osc.mobile.ui.wallpaper.WallpaperStore.state
@@ -1256,6 +1259,23 @@ private fun IntroTab(
                                             wallpaperUseLightText = wallpaper.useLightText, onClick = pick,
                                         )
                                     }
+                                }
+                            }
+                        } else if (!state.detailLoading && state.sources.all { it.episodes.isEmpty() }) {
+                            // 豆瓣荐片这类只有推荐、无播放资源的详情：选集区换全局搜索按钮，
+                            // 点了切快搜页签用片名搜全部站源（复用现有快搜逻辑）
+                            Column(
+                                Modifier.fillMaxSize().padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = "本片暂无播放资源",
+                                    fontSize = 13.sp,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Button(onClick = onGlobalSearch) {
+                                    Text("全局搜索本片")
                                 }
                             }
                         } else {

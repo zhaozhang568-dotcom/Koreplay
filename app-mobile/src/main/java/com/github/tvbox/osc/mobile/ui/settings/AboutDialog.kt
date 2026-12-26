@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
@@ -62,7 +61,6 @@ private const val SiteUrl = "https://yingshiche.pages.dev/"
 @Composable
 internal fun AboutDialog(
     version: String,
-    onOpenLetter: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -118,10 +116,6 @@ internal fun AboutDialog(
             AboutLinkRow(Icons.Rounded.Code, SettingsTint.Indigo, "项目主页", "源码、下载与更新日志") { openLink(ProjectUrl) }
             SettingsDivider(start = 60.dp)
             AboutLinkRow(Icons.Rounded.SystemUpdate, SettingsTint.Green, "在线更新", updateState) { checkUpdate() }
-            if (onOpenLetter != null) {
-                SettingsDivider(start = 60.dp)
-                AboutLinkRow(Icons.Rounded.MarkEmailUnread, SettingsTint.Amber, "千星开源公开信", "重新拆封阅读致同行者的一封信", onOpenLetter)
-            }
         }
 
         // 开源协议

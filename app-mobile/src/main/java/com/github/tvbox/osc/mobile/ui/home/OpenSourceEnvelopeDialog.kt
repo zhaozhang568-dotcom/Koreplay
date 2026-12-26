@@ -45,14 +45,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -112,9 +108,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-private const val REPO_MAIN_URL = "https://github.com/ingriddaleusag-dotcom/Koreplay"
-private const val REPO_SDK_URL = "https://github.com/ingriddaleusag-dotcom/koreplay-plugin-sdk"
-private const val SITE_URL = "https://ingriddaleusag-dotcom.github.io/Koreplay-site/"
+private const val SITE_URL = "https://yingshiche.pages.dev/"
 
 // 现代艺廊 · 珍珠白 × 极光霞彩 配色体系
 private val PearlWhite = Color(0xFFFFFFFF)
@@ -139,25 +133,26 @@ private val FlameAmber = Color(0xFFFFAB2E)
 private val FlameOrange = Color(0xFFFF5722)
 private val FlameRed = Color(0xFFE53935)
 
-/** 记录首页千星开源信封是否已被用户「阅后即焚」 */
-object OpenSourceLetterPrefs {
-    private const val KEY_DESTROYED = "koreplay_open_source_letter_destroyed_v1"
+/**
+ * 影视车首次使用欢迎信：只在首次安装使用时自动弹一次。
+ * 弹出即记为已看——无论拆开后点「阅后即焚」、「看完了」、右上角关闭还是返回键关掉，
+ * 以后进入软件都不再自动弹出；阅后即焚就是真的没了，不留重温入口。
+ */
+object YingshicheFirstLetterPrefs {
+    private const val KEY_SEEN = "yingshiche_first_letter_seen_v1"
 
     /** 本次进程内是否已自动弹出过，避免同一会话切换底部标签重复打扰 */
     @Volatile
     private var autoShownThisSession = false
 
-    fun isDestroyed(): Boolean = runCatching { Hawk.get(KEY_DESTROYED, false) }.getOrDefault(false)
+    fun isSeen(): Boolean = runCatching { Hawk.get(KEY_SEEN, false) }.getOrDefault(false)
 
-    fun shouldAutoShow(): Boolean = !autoShownThisSession && !isDestroyed()
+    fun shouldAutoShow(): Boolean = !autoShownThisSession && !isSeen()
 
-    fun markAutoShownThisSession() {
+    /** 弹出这一刻就落盘记为已看，保证只弹一次（中途杀进程也不会再弹） */
+    fun markShown() {
         autoShownThisSession = true
-    }
-
-    fun markDestroyed() {
-        autoShownThisSession = true
-        runCatching { Hawk.put(KEY_DESTROYED, true) }
+        runCatching { Hawk.put(KEY_SEEN, true) }
     }
 }
 
@@ -186,14 +181,15 @@ private data class EmberParticle(
 )
 
 /**
- * 首页千星开源信封弹窗（现代艺廊 · 珍珠白 × 极光霞彩风格）：
+ * 影视车首次使用欢迎信弹窗（参考原版 Koreplay 千星信封：现代艺廊 · 珍珠白 × 极光霞彩风格）：
  * 1. 清透柔光极光幕布 + 珍珠白棉纸信封 + 极光渐变圆章「拆」
  * 2. 点击「拆」：彩光礼花绽放 → 3D 翻盖露出梦幻极光内衬 → 纯白杂志排版信笺丝滑抽出展开
- * 3. 底部提供「去点个 Star ⭐」、「阅后即焚（雪白信纸真实火焰燃烧消散，不再弹出）」与「留待重温（下次打开再弹）」
+ * 3. 底部提供「去官网看看」、「阅后即焚（雪白信纸真实火焰燃烧消散）」与「看完了」；
+ *    只在首次安装使用时弹一次，看完关掉或阅后即焚后都不再弹出
  */
 @Composable
 fun OpenSourceEnvelopeDialog(
-    onKeepForLater: () -> Unit,
+    onClose: () -> Unit,
     onDestroyForever: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -294,7 +290,7 @@ fun OpenSourceEnvelopeDialog(
     }
 
     Dialog(
-        onDismissRequest = { if (stage != EnvelopeStage.Burning) onKeepForLater() },
+        onDismissRequest = { if (stage != EnvelopeStage.Burning) onClose() },
         properties = DialogProperties(
             dismissOnBackPress = true,
             dismissOnClickOutside = false,
@@ -315,7 +311,7 @@ fun OpenSourceEnvelopeDialog(
         }
 
         BackHandler {
-            if (stage != EnvelopeStage.Burning) onKeepForLater()
+            if (stage != EnvelopeStage.Burning) onClose()
         }
 
         Box(
@@ -345,7 +341,7 @@ fun OpenSourceEnvelopeDialog(
                     sealPress = sealPress.value,
                     sealAlpha = sealAlpha.value,
                     onUnseal = ::triggerUnseal,
-                    onDismiss = onKeepForLater,
+                    onDismiss = onClose,
                 )
             }
 
@@ -365,8 +361,8 @@ fun OpenSourceEnvelopeDialog(
                         copyToClipboard(context, url)
                         Toast.makeText(context, "链接已复制", Toast.LENGTH_SHORT).show()
                     },
-                    onStarRepo = { openUrl(REPO_MAIN_URL) },
-                    onKeepForLater = onKeepForLater,
+                    onOpenSite = { openUrl(SITE_URL) },
+                    onClose = onClose,
                     onBurnDestroy = ::triggerBurnAndDestroy,
                 )
             }
@@ -512,7 +508,7 @@ private fun PearlEnvelopeStage(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "留待重温",
+                    "看完了",
                     color = TextBody,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
@@ -551,7 +547,7 @@ private fun PearlEnvelopeStage(
                         .padding(horizontal = 14.dp, vertical = 5.dp),
                 ) {
                     Text(
-                        "千星达成 · Koreplay 开源啦 🎉",
+                        "欢迎来到影视车 🎉",
                         color = TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -559,7 +555,7 @@ private fun PearlEnvelopeStage(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "收到一封开源来信",
+                    "收到一封影视车来信",
                     color = TextPrimary,
                     fontSize = if (isCompactLandscape) 20.sp else 22.sp,
                     fontWeight = FontWeight.Bold,
@@ -695,7 +691,7 @@ private fun PearlEnvelopeStage(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            "千星达成，Koreplay 正式开源",
+                            "欢迎使用影视车",
                             color = TextPrimary,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -710,7 +706,7 @@ private fun PearlEnvelopeStage(
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            "千星开源计划已达成既定目标，今天正式公开源码……",
+                            "第一次打开影视车，送你一封小信……",
                             color = TextMuted,
                             fontSize = 11.5.sp,
                             maxLines = 2,
@@ -996,8 +992,8 @@ private fun ModernLetterCard(
     burning: Boolean,
     onOpenUrl: (String) -> Unit,
     onCopyUrl: (String) -> Unit,
-    onStarRepo: () -> Unit,
-    onKeepForLater: () -> Unit,
+    onOpenSite: () -> Unit,
+    onClose: () -> Unit,
     onBurnDestroy: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -1080,7 +1076,7 @@ private fun ModernLetterCard(
                                         .padding(horizontal = 10.dp, vertical = 4.dp),
                                 ) {
                                     Text(
-                                        "千星达成 · OPEN SOURCE",
+                                        "影视车 · 首次使用",
                                         color = AuroraBlue,
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold,
@@ -1089,7 +1085,7 @@ private fun ModernLetterCard(
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    "Koreplay 正式开源啦 🎉",
+                                    "欢迎来到影视车 🎉",
                                     color = TextPrimary,
                                     fontSize = 21.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -1097,7 +1093,7 @@ private fun ModernLetterCard(
                                 )
                             }
                             IconButton(
-                                onClick = { if (!burning) onKeepForLater() },
+                                onClick = { if (!burning) onClose() },
                                 modifier = Modifier.align(Alignment.TopEnd).size(34.dp),
                             ) {
                                 Icon(
@@ -1119,80 +1115,45 @@ private fun ModernLetterCard(
                         ) {
                             LetterPara(
                                 buildAnnotatedString {
-                                    append("千星开源计划已达成既定目标。今天，我正式公开 ")
-                                    highlightText("Koreplay")
-                                    append(" 源代码仓库，诚邀志同道合的开发者与玩家一起参与共建。")
+                                    append("欢迎第一次打开 ")
+                                    highlightText("影视车")
+                                    append("。这封信只会在首次安装使用时出现一次，看完关掉、或者阅后即焚之后，就不会再弹出来打扰你了。")
                                 },
                             )
 
                             LetterPara(
                                 buildAnnotatedString {
-                                    append("过去一年做软件的过程中，见过不少只伸手索取、稍不顺心便反唇相讥的声音。走过这一段，反而更真切地体会到开源的可贵：如果没有 TVBoxOS、FongMi 等开源先行者的铺路，即便在 AI 盛行的今天，也不会有如今各类“壳子”百花齐放的局面。对每一位把代码摆到台面上的前人，我始终心存敬意。")
+                                    append("影视车把观影这件事尽量做全：影视、短剧、直播、六平台音乐都装在一个壳子里，还有 AI 陪看、AI 字幕、弹幕、插件市场和在线更新。第一次用，先去添加你自己的接口，首页就会热闹起来；不知道从哪下手的话，设置里每一项都写了说明，慢慢逛，不着急。")
                                 },
                             )
 
                             LetterPara(
                                 buildAnnotatedString {
-                                    append("就项目本身而言，Koreplay 只是一个纯粹的观影壳子——不喧宾夺主，只把观影这件事做好。目前它的完成度已经达到可用、够格的水平，许多交互与架构细节也超出了最初的预期。公开源码，不是因为它已经完美，而是因为它不该只停留在个人手里，应该交给愿意一起完善的人。无论是改进主体功能、基于插件 SDK 扩展新能力、创作 ")
-                                    codeChip(".rfwtxt")
-                                    append(" 首页 DIY 主题，还是提交清晰的 Issue 反馈，都非常欢迎。")
+                                    append("也提醒一句：本应用不提供影视内容或影视源。请合法使用内容，谨慎添加第三方接口与扩展，保护好自己的账号和隐私。")
                                 },
                             )
 
                             LetterPara(
                                 buildAnnotatedString {
-                                    append("同时，也请所有 Fork 与二次分发的朋友守住开源的底线：严格遵守 ")
-                                    highlightText("AGPL-3.0")
-                                    append(" 协议，按要求公开修改后的对应源码并保留 ")
-                                    codeChip("LICENSE")
-                                    append("、")
-                                    codeChip("NOTICE")
-                                    append(" 及上游版权声明；修改版本请勿沿用 Koreplay 名称、图标或官方身份（自行编译分发前也请按 README 替换自己的 Trakt Client ID）。若有人违约闭源，或打着“赞助版”等旗号混淆官方、收割信任，希望同道共同抵制。这违背开源精神，也背离我开源的初衷。")
+                                    highlightText("郑重提示：")
+                                    append("本软件仅供内部使用，禁止外传，不要泛滥传播；发现外传，直接踢群。也不要玩弄 AI 机器人，禁止让 AI 陪看小黄片。内置免费 Key 且用且珍惜，大家共用、很稳定，别折腾坏了。")
                                 },
                             )
 
                             LetterPara(
                                 buildAnnotatedString {
-                                    append("开源不是只取不予的借口，而是彼此成就的协作。对我个人而言，Koreplay 已经足够顺手；至于它接下来还能长出哪些大家想要的功能，就交给社区和同道一起续写吧。愿同行者同行，也愿开源精神被认真对待。")
-                                },
-                            )
-
-                            LetterPara(
-                                buildAnnotatedString {
-                                    append("如果觉得这个项目还不错，也请顺手给源代码仓库点个 ")
-                                    highlightText("Star")
-                                    append(" 吧——开源项目，也就这点要求了 ✨")
+                                    append("愿你在这里看得顺心、听得开心。祝观影愉快 ✨")
                                 },
                                 bottomSpace = 16.dp,
                             )
 
                             // 清爽现代链接卡片
                             ModernLinkCard(
-                                icon = Icons.Rounded.Code,
-                                accent = AuroraBlue,
-                                title = "主仓库 · Koreplay",
-                                url = REPO_MAIN_URL,
-                                highlight = true,
-                                onOpen = { onOpenUrl(REPO_MAIN_URL) },
-                                onCopy = { onCopyUrl(REPO_MAIN_URL) },
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            ModernLinkCard(
-                                icon = Icons.Rounded.Extension,
-                                accent = AuroraViolet,
-                                title = "插件 SDK · koreplay-plugin-sdk",
-                                url = REPO_SDK_URL,
-                                highlight = false,
-                                onOpen = { onOpenUrl(REPO_SDK_URL) },
-                                onCopy = { onCopyUrl(REPO_SDK_URL) },
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            ModernLinkCard(
                                 icon = Icons.Rounded.Public,
                                 accent = AuroraRose,
-                                title = "官方网站 · Koreplay Site",
+                                title = "影视车官网",
                                 url = SITE_URL,
-                                highlight = false,
+                                highlight = true,
                                 onOpen = { onOpenUrl(SITE_URL) },
                                 onCopy = { onCopyUrl(SITE_URL) },
                             )
@@ -1232,14 +1193,14 @@ private fun ModernLetterCard(
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(PearlWhite)
                                         .border(1.dp, PearlEdge, RoundedCornerShape(12.dp))
-                                        .clickable(enabled = !burning, onClick = onKeepForLater)
+                                        .clickable(enabled = !burning, onClick = onClose)
                                         .padding(vertical = 10.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.BookmarkBorder, null, tint = TextPrimary, modifier = Modifier.size(15.dp))
+                                        Icon(Icons.Rounded.Close, null, tint = TextPrimary, modifier = Modifier.size(15.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("留待重温", color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("看完了", color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                                 Box(
@@ -1247,14 +1208,14 @@ private fun ModernLetterCard(
                                         .weight(1.3f)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(Brush.horizontalGradient(listOf(AuroraBlue, AuroraViolet, AuroraRose)))
-                                        .clickable(enabled = !burning, onClick = onStarRepo)
+                                        .clickable(enabled = !burning, onClick = onOpenSite)
                                         .padding(vertical = 10.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.Star, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                        Icon(Icons.Rounded.Public, null, tint = Color.White, modifier = Modifier.size(15.dp))
                                         Spacer(Modifier.width(5.dp))
-                                        Text("去 GitHub 点个 Star", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                        Text("去官网看看", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -1275,20 +1236,20 @@ private fun ModernLetterCard(
                                                 listOf(AuroraBlue, AuroraViolet, AuroraRose),
                                             ),
                                         )
-                                        .clickable(enabled = !burning, onClick = onStarRepo)
+                                        .clickable(enabled = !burning, onClick = onOpenSite)
                                         .padding(vertical = 11.5.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
-                                            Icons.Rounded.Star,
+                                            Icons.Rounded.Public,
                                             contentDescription = null,
                                             tint = Color.White,
                                             modifier = Modifier.size(16.dp),
                                         )
                                         Spacer(Modifier.width(6.dp))
                                         Text(
-                                            "去 GitHub 点个 Star",
+                                            "去官网看看",
                                             color = Color.White,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Bold,
@@ -1333,20 +1294,20 @@ private fun ModernLetterCard(
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(PearlWhite)
                                             .border(1.dp, PearlEdge, RoundedCornerShape(12.dp))
-                                            .clickable(enabled = !burning, onClick = onKeepForLater)
+                                            .clickable(enabled = !burning, onClick = onClose)
                                             .padding(vertical = 10.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(
-                                                Icons.Rounded.BookmarkBorder,
+                                                Icons.Rounded.Close,
                                                 contentDescription = null,
                                                 tint = TextPrimary,
                                                 modifier = Modifier.size(15.dp),
                                             )
                                             Spacer(Modifier.width(5.dp))
                                             Text(
-                                                "留待重温",
+                                                "看完了",
                                                 color = TextPrimary,
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.SemiBold,
@@ -1653,5 +1614,5 @@ private fun DrawScope.drawFourPointStar(center: Offset, radius: Float, color: Co
 
 private fun copyToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    cm.setPrimaryClip(ClipData.newPlainText("Koreplay", text))
+    cm.setPrimaryClip(ClipData.newPlainText("影视车", text))
 }

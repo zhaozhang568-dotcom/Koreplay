@@ -136,6 +136,8 @@ fun setCompanionEnabled(on: Boolean) { Hawk.put(KEY_COMPANION, on) }
  * AI 陪看浮层：开关入口在右下；开启先大个儿打招呼约1.5秒，缩成可拖小球；
  * 点小球弹底部半屏聊天（浮层，关掉详情原样）。上下文只给片名/集/已播分钟。
  */
+private var greetedThisProcess = false
+
 @Composable
 fun AiCompanionOverlay(
     title: String,
@@ -188,7 +190,7 @@ fun AiCompanionOverlay(
                             dragY += drag.y
                         }
                     }
-                    .clickable { panelOpen = true },
+                    .clickable { if (!greetedThisProcess) { greetedThisProcess = true; greeting = true; openAfterGreeting = true } else panelOpen = true },
                 contentAlignment = Alignment.Center,
             ) {
                 AiMascot(Modifier.size(48.dp))

@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("Emby有画面没声音修复", "2026-12-26", "Emby播放有画面没声音已修：此前向服务器要PlaybackInfo没带DeviceProfile播放能力声明，服务器给的DirectStreamUrl重封装可能不带音频轨。现在带上能力声明（直放只声明内核能解的音频编码），默认音轨能解就走原文件直连全轨保留；默认音轨是DTS/TrueHD等EXO解不了的，改走服务器转码/重封装地址把音频转AAC，服务器没给地址就自己拼流地址指定AudioStreamIndex与AudioCodec=aac强制带上音轨"),
         Entry("版本升1.6.7", "2026-12-26", "版本号由1.6.6提升至1.6.7，在线更新可识别新版；本版含Emby无法播放修复、接口验证锁设置页、保活对接系统媒体控制"),
         Entry("Emby无法播放修复", "2026-12-26", "Emby点播放播不了已修：此前直连地址拼的是/Videos/条目id/stream，没带容器后缀和MediaSourceId，不少服务器直接拒掉、内核也认不出格式。现在播放前先向服务器要PlaybackInfo，拿媒体源Id与容器格式拼带后缀的直连地址（服务器给了DirectStreamUrl就用它并补api_key），token失效自动重登再取，取不到回退旧地址不挡播放；电影和剧集选集都走新地址"),
         Entry("保活对接系统媒体控制", "2026-12-26", "防杀保活对接系统媒体控制MediaSession：播放音乐时系统媒体通知/锁屏/耳机媒体键可播放暂停、上下首、拖进度、停止，通知带歌名歌手专辑封面与真实进度（缓冲/播放/暂停状态准确，播放失败不再假报播放中）；保活通知挂同一MediaSession，系统认作正在播放媒体、进程优先级最高一档不易被杀；划掉最近任务不杀正在播的音乐，暂停才停；音乐服务加唤醒锁，熄屏切后台继续播。各品牌强杀仍需配合设置-防杀进程三步放行"),

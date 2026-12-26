@@ -200,11 +200,61 @@ object EmbyClient {
 
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
+    /** 内核（EXO 为主）能直接解的音频编码；DTS/TrueHD 等不在内，EXO 会静默跳过音轨。 */
+    private val SUPPORTED_AUDIO = setOf("aac", "mp3", "ac3", "eac3", "opus", "vorbis", "flac", "alac", "pcm_s16le", "pcm_s24le")
+
     /**
-     * 播放前先问服务器要 PlaybackInfo，拿 MediaSource 的 Id 与容器格式，
-     * 拼带后缀和 MediaSourceId 的直连地址。旧拼法 /Videos/{id}/stream
-     * 没后缀没 MediaSourceId，不少服务器（予初等）直接 404/400，
-     * 内核也认不出容器格式，表现为 Emby 点播放播不了。
+     * 播放能力声明。必须带：不带 DeviceProfile 时服务器不知道客户端能解什么，
+     * 给的 DirectStreamUrl 重封装可能不带音频轨，表现为有画面没声音。
+     * 直放只声明内核能解的音频编码，不可解的（如 DTS/TrueHD）让服务器转 AAC。
+     */
+    private fun deviceProfile(): JSONObject = JSONObject()
+        .put("Name", "影视车")
+        .put("MaxStreamingBitrate", 140_000_000)
+        .put("MusicStreamingTranscodingBitrate", 384_000)
+        .put("TimelineOffsetSeconds", 5)
+        .put("DirectPlayProfiles", JSONArray()
+            .put(JSONObject()
+                .put("Container", "mkv,mp4,mov,avi,ts,m2ts,mpeg,mpg,webm,wmv,flv")
+                .put("Type", "Video")
+                .put("VideoCodec", "h264,hevc,mpeg4,vp8,vp9,av1")
+                .put("AudioCodec", SUPPORTED_AUDIO.joinToString(",")))
+            .put(JSONObject()
+                .put("Container", "mp3,aac,flac,opus,ogg,wav,m4a")
+                .put("Type", "Audio")))
+        .put("TranscodingProfiles", JSONArray()
+            .put(JSONObject()
+                .put("Container", "ts")
+                .put("Type", "Video")
+                .put("AudioCodec", "aac")
+                .put("VideoCodec", "h264,hevc")
+                .put("Context", "Streaming")
+                .put("Protocol", "hls")
+                .put("MaxAudioChannels", "6")
+                .put("MinSegments", 1)
+                .put("BreakOnNonKeyFrames", true))
+            .put(JSONObject()
+                .put("Container", "mkv")
+                .put("Type", "Video")
+                .put("AudioCodec", "aac")
+                .put("VideoCodec", "h264,hevc")
+                .put("Context", "Streaming")
+                .put("Protocol", "http")
+                .put("MaxAudioChannels", "6")))
+        .put("SubtitleProfiles", JSONArray()
+            .put(JSONObject().put("Format", "srt").put("Method", "External"))
+            .put(JSONObject().put("Format", "ass").put("Method", "External"))
+            .put(JSONObject().put("Format", "ssa").put("Method", "External")))
+
+    /**
+     * 播放前先问服务器要 PlaybackInfo（带 DeviceProfile），按默认音轨选地址：
+     * - 默认音轨内核能解：拼 Static=true 原文件直连（带容器后缀与 MediaSourceId，
+     *   全部音轨保留）。旧拼法没后缀没 MediaSourceId 不少服务器直接 404/400；
+     *   而服务器的 DirectStreamUrl 重封装在没声明能力时可能丢音频轨，只作兜底。
+     * - 默认音轨是 DTS/TrueHD 等 EXO 解不了的：用服务器转码/重封装地址
+     *   （TranscodingUrl 优先，其次 DirectStreamUrl），音频转 AAC 才有声；
+     *   服务器没给就自己拼 Static=false 流地址并指定 AudioStreamIndex 与
+     *   AudioCodec=aac，强制带上该音轨。
      * PlaybackInfo 拿不到时回退旧地址，不挡播放。须在 IO 线程调用。
      */
     fun playbackUrl(item: Item): String = runCatching {
@@ -214,25 +264,65 @@ object EmbyClient {
                 .put("MaxStreamingBitrate", 140_000_000)
                 .put("EnableDirectPlay", true)
                 .put("EnableDirectStream", true)
-                .put("EnableTranscoding", false)
+                .put("EnableTranscoding", true)
                 .put("AutoOpenLiveStream", true)
+                .put("DeviceProfile", deviceProfile())
             val resp = request("POST", "/Items/${item.id}/PlaybackInfo?UserId=${userId()}", body)
             val src = resp.optJSONArray("MediaSources")?.optJSONObject(0)
                 ?: throw IOException("服务器没返回媒体源")
-            val direct = src.optString("DirectStreamUrl")
-            val url = when {
-                direct.isNotBlank() && direct.startsWith("http") -> direct
-                direct.isNotBlank() -> base() + if (direct.startsWith("/")) direct else "/$direct"
-                else -> {
-                    val msId = src.optString("Id").ifBlank { item.id }
-                    val container = src.optString("Container")
-                        .substringBefore(',').trim().lowercase()
-                    val ext = if (container.isNotBlank()) ".$container" else ""
-                    "${base()}/Videos/${item.id}/stream$ext" +
-                        "?Static=true&MediaSourceId=${enc(msId)}&api_key=${enc(token())}"
+            val msId = src.optString("Id").ifBlank { item.id }
+            val container = src.optString("Container")
+                .substringBefore(',').trim().lowercase()
+            val ext = if (container.isNotBlank()) ".$container" else ""
+            val staticUrl = "${base()}/Videos/${item.id}/stream$ext" +
+                "?Static=true&MediaSourceId=${enc(msId)}&api_key=${enc(token())}"
+
+            // 默认音轨（IsDefault 优先，否则第一条音频轨）编码是否可解
+            val streams = src.optJSONArray("MediaStreams")
+            var audioIndex = -1
+            var audioCodec = ""
+            var fallbackIndex = -1
+            var fallbackCodec = ""
+            if (streams != null) {
+                for (i in 0 until streams.length()) {
+                    val st = streams.optJSONObject(i) ?: continue
+                    if (!st.optString("Type").equals("Audio", ignoreCase = true)) continue
+                    if (fallbackIndex < 0) {
+                        fallbackIndex = st.optInt("Index", -1)
+                        fallbackCodec = st.optString("Codec").lowercase()
+                    }
+                    if (st.optBoolean("IsDefault", false)) {
+                        audioIndex = st.optInt("Index", -1)
+                        audioCodec = st.optString("Codec").lowercase()
+                        break
+                    }
                 }
             }
-            // DirectStreamUrl 可能没带 api_key，补上免得内核请求被 401
+            if (audioIndex < 0) { audioIndex = fallbackIndex; audioCodec = fallbackCodec }
+            val audioOk = audioCodec.isBlank() || audioCodec in SUPPORTED_AUDIO
+
+            fun absolutize(u: String): String = when {
+                u.startsWith("http") -> u
+                u.startsWith("/") -> base() + u
+                else -> base() + "/" + u
+            }
+
+            val url = if (audioOk) {
+                staticUrl
+            } else {
+                val transcoding = src.optString("TranscodingUrl")
+                val direct = src.optString("DirectStreamUrl")
+                when {
+                    transcoding.isNotBlank() -> absolutize(transcoding)
+                    direct.isNotBlank() -> absolutize(direct)
+                    else -> "${base()}/Videos/${item.id}/stream$ext" +
+                        "?Static=false&MediaSourceId=${enc(msId)}" +
+                        (if (audioIndex >= 0) "&AudioStreamIndex=$audioIndex" else "") +
+                        "&AudioCodec=aac&VideoCodec=h264,hevc" +
+                        "&TranscodingMaxAudioChannels=6&api_key=${enc(token())}"
+                }
+            }
+            // 服务器给的地址可能没带 api_key，补上免得内核请求被 401
             val withKey = if (url.contains("api_key=")) url
                 else url + (if (url.contains('?')) "&" else "?") + "api_key=${enc(token())}"
             EmbyProxy.wrap(withKey)

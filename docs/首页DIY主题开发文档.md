@@ -1079,7 +1079,7 @@ decoration: {
 
 ### 10.2 PeekGlass
 
-毛玻璃卡片，模糊的是主题自身在它下面的画面。
+真实玻璃容器，自动从同级下层画面采样模糊与折射（`Stack` 中玻璃层之前的非玻璃兄弟会自动成为取样源）。
 
 | 参数 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
@@ -1088,6 +1088,9 @@ decoration: {
 | `radius` | D | 18 | 圆角 |
 | `tintColor` | C | `0x55FFFFFF` | 叠加色 |
 | `borderColor` | C | `0x66FFFFFF` | 1 像素描边 |
+| `material` | S | `blur` | 【壳子扩展】`blur` 实时磨砂、`clear` 晶透液态玻璃（Android 13+ 真光学边缘折射 + 色散 + 双点焦散高光）、`liquid` 液态磨砂玻璃面板、`surface` 轻量表面玻璃光泽（不采样背景，适合滚动列表行内胶囊） |
+| `refraction` | D | — | 【壳子扩展】光学折射强度（0–1，仅 `clear` / `liquid` 生效） |
+| `elevation` | D | — | 【壳子扩展】玻璃悬浮投影高度（逻辑像素） |
 
 子组件贴边放，不自带内边距。
 
@@ -1100,7 +1103,7 @@ decoration: {
 | `children` | WL | — | 每页一个，一般 `...for item in data.home.home.recommend:` |
 | `autoPlay` | B | true | 自动翻页，手指拖动时暂停 |
 | `interval` | I | 4500 | 翻页间隔（毫秒） |
-| `style` | S | `standard` | `standard` 普通（非当前页上下缩进 8）、`stack` 层叠卡片、【壳子扩展】`bleed` 通栏（页间无缝，当前页慢移淡出，下一页压上来） |
+| `style` | S | `standard` | `standard` 普通（非当前页上下缩进 8）、`stack` 层叠卡片、【壳子扩展】`bleed` 通栏（当前页慢移淡出）、`slide` 全幅 1:1 平推（离开与进入页均保持清晰不淡出） |
 | `viewportFraction` | D | 0.94 | 每页占宽度的比例；通栏写 `1.0` |
 | `showIndicators` | B | true | 显示圆点 |
 | `indicatorAlignment` | S | `end` | `end` 右下、`center` 居中、【壳子扩展】`start` 左下 |
@@ -1420,7 +1423,10 @@ child: switch data.home.skin.rating { "badge": Badge(), default: Inline() },
 
 #### 跟海报变色（dynamic）
 
-`dynamic: true` 的风格会按当前主视觉取的颜色（[第 12 章](#12-沉浸取色)）重新生成一套**浅色调**，覆盖这些键：
+- `dynamic: true`（浅色动态，如「流光」）会按当前主视觉取的颜色（[第 12 章](#12-沉浸取色)）重新生成一套**浅色调**；
+- `dynamic: "dark"`（深色沉浸动态，如「通透」）会按当前主视觉（竖屏用 `tmdbPoster` 时取竖版海报，横屏取横图）重新生成一套**深色沉浸色调**，优先衔接海报下缘色相、下缘纯黑时回退海报主色，并补齐 `bgGlow`（顶部氛围微光）、`heroDeep` / `heroLeft` / `heroLeftMid`、`glass`（高透晶透着色）与 `panelGlass`（展开面板玻璃着色）。
+
+两者都会覆盖这组基础键：
 
 `bg`、`card`、`skeleton`、`ink`、`ink2`、`ink3`、`accent`、`star`、`onAccent`、`glass`、`glassBorder`、`tile`、`tileBorder`、`scrim`、`shadow`、`dotOff`、`groupLabel`、`groupLabelBg`、`glyphA`、`glyphB`、`line`
 

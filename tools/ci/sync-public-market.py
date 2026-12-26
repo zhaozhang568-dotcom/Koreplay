@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synchronize a verified formal Koreplay release to Koreplay-site Draft Release and market/."""
+"""Synchronize a verified formal Koreplay release to Koreplay-site market/."""
 import argparse
 import base64
 from datetime import datetime, timezone
@@ -97,38 +97,6 @@ def expected_release_inventory(plan):
         "增量白名单包含非安装包文件",
     )
     return expected
-
-
-def missing_draft_files(draft, wanted_paths):
-    todo = {Path(path).name: Path(path) for path in wanted_paths}
-    seen = set()
-    for asset in draft.get("assets") or []:
-        name = asset["name"]
-        if name in seen or name not in todo:
-            raise ValueError(f"草稿中有计划外或重复附件：{name}")
-        seen.add(name)
-        local = todo[name]
-        digest = "sha256:" + sha256_file(local)
-        if (
-            asset.get("state") != "uploaded"
-            or asset.get("size") != local.stat().st_size
-            or asset.get("digest") != digest
-        ):
-            raise ValueError(f"草稿已有附件与本次构建不符：{name}")
-        del todo[name]
-    return list(todo.values())
-
-
-def validate_draft_release(draft, tag):
-    check(
-        draft.get("tag_name") == tag
-        and draft.get("draft") is True
-        and draft.get("prerelease") is False
-        and not draft.get("published_at"),
-        f"目标仓库已有同名 Release {tag}，但不是未发布的正式草稿（draft={draft.get('draft')}, "
-        f"prerelease={draft.get('prerelease')}, published_at={draft.get('published_at')}）",
-    )
-    return draft
 
 
 def allowed_market_paths(plan):
@@ -277,22 +245,6 @@ class GitHubClient:
                 if attempt == 3:
                     raise
             time.sleep(2 * (attempt + 1))
-
-    def upload_release_asset(self, repo, release_id, file_path):
-        path = Path(file_path)
-        name = urllib.parse.quote(path.name, safe="")
-        url = f"https://uploads.github.com/repos/{repo}/releases/{release_id}/assets?name={name}"
-        ctype = "text/plain; charset=utf-8" if path.name == "SHA256SUMS" else "application/octet-stream"
-        payload = path.read_bytes()
-        headers = self._headers(content_type=ctype)
-        headers["Content-Length"] = str(len(payload))
-        req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=300) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as err:
-            detail = err.read().decode("utf-8", errors="replace")[:500]
-            raise RuntimeError(f"上传附件 {path.name} 失败 ({err.code}): {detail}") from err
 
 
 def git_env_with_token(token, remote_url=None):
@@ -487,62 +439,6 @@ def prepare_local_outputs(repo_root, work, build_tools, source_release):
     return plan, flat_hashes, audit, len(rows)
 
 
-def find_site_draft(dst_gh, dst_repo, tag):
-    releases = dst_gh.paginate(f"repos/{dst_repo}/releases")
-    matches = [rel for rel in releases if rel.get("tag_name") == tag]
-    check(len(matches) <= 1, f"目标仓库存在多个同名 Release：{tag}")
-    if not matches:
-        return None
-    return validate_draft_release(matches[0], tag)
-
-
-def assert_no_public_tag(dst_gh, dst_repo, tag):
-    refs, _ = dst_gh.request_json("GET", f"repos/{dst_repo}/git/matching-refs/tags/{urllib.parse.quote(tag, safe='')}")
-    existing = [ref.get("ref") for ref in (refs or [])]
-    check(f"refs/tags/{tag}" not in existing, f"目标仓库已存在同名公开标签 refs/tags/{tag}，停止操作")
-
-
-def sync_draft_release(dst_gh, dst_repo, tag, site_base, upload_paths):
-    assert_no_public_tag(dst_gh, dst_repo, tag)
-    draft = find_site_draft(dst_gh, dst_repo, tag)
-    if draft is None:
-        draft, _ = dst_gh.request_json(
-            "POST",
-            f"repos/{dst_repo}/releases",
-            body={
-                "tag_name": tag,
-                "target_commitish": site_base,
-                "name": f"Koreplay {tag}",
-                "body": "本次增量安装包见附件；校验值见 SHA256SUMS。",
-                "draft": True,
-                "prerelease": False,
-            },
-        )
-        print(f"已创建草稿 Release：{draft['html_url']}")
-    else:
-        print(f"续传已有草稿 Release：{draft['html_url']}")
-
-    for attempt in range(1, 4):
-        draft = find_site_draft(dst_gh, dst_repo, tag)
-        check(draft is not None, f"未能读取刚创建的草稿：{tag}")
-        missing = missing_draft_files(draft, upload_paths)
-        if not missing:
-            break
-        try:
-            for file_path in missing:
-                print(f"上传附件：{file_path.name} ({file_path.stat().st_size} bytes)")
-                dst_gh.upload_release_asset(dst_repo, draft["id"], file_path)
-        except Exception as exc:
-            if attempt == 3:
-                raise
-            print(f"上传出现异常（第 {attempt} 次），将先重新查询远端草稿再补传：{exc}")
-            time.sleep(3)
-
-    final_draft = find_site_draft(dst_gh, dst_repo, tag)
-    check(final_draft is not None and not missing_draft_files(final_draft, upload_paths), "最终草稿仍缺附件")
-    return final_draft
-
-
 def sync_market_git(site_dir, dst_repo, tag, site_base, plan, git_token, remote_url=None):
     run_git(["add", "--", "market/catalog.json", "market/SHA256SUMS", "market/packages"], cwd=site_dir)
     run_git(["diff", "--cached", "--check"], cwd=site_dir)
@@ -603,10 +499,6 @@ def main():
     parser.add_argument("--build-tools", default="")
     parser.add_argument("--work-dir", type=Path)
     parser.add_argument("--report-out", type=Path)
-    parser.add_argument("--sync-draft", dest="sync_draft", action="store_true", default=True)
-    parser.add_argument("--no-sync-draft", dest="sync_draft", action="store_false")
-    parser.add_argument("--publish-market", dest="publish_market", action="store_true", default=True)
-    parser.add_argument("--no-publish-market", dest="publish_market", action="store_false")
     parser.add_argument("--use-ssh-for-git", action="store_true")
     parser.add_argument("--skip-ci-check", action="store_true")
     args = parser.parse_args()
@@ -614,7 +506,7 @@ def main():
     src_token = os.environ.get("SRC_GH_TOKEN") or os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
     dst_token = os.environ.get("PUBLIC_SITE_TOKEN") or ""
     check(bool(src_token), "缺少读取源仓库所需的 SRC_GH_TOKEN / GH_TOKEN")
-    if args.sync_draft or (args.publish_market and not args.use_ssh_for_git):
+    if not args.use_ssh_for_git:
         check(
             bool(dst_token),
             "缺少 PUBLIC_SITE_TOKEN Secret（需为指向 Koreplay-site 单仓库、具备 Contents: Read and write 权限的 Fine-Grained PAT）",
@@ -696,9 +588,9 @@ def main():
         plan, flat_hashes, audit, total_market_rows = prepare_local_outputs(repo_root, work, build_tools, source_release)
         if not flat_hashes:
             write_summary([
-                f"## Koreplay 公开仓库同步结果（{tag}）",
+                f"## Koreplay 插件市场同步结果（{tag}）",
                 f"- **源构建**：`{args.src_repo}` `{tag}` @ `{source_sha[:12]}`",
-                "- **结论**：无新增安装包（`changedHostContent=false`，`changedPlugins` 与 `files` 均为空），已跳过建草稿和市场推送。",
+                "- **结论**：无新增安装包（`changedHostContent=false`，`changedPlugins` 与 `files` 均为空），已跳过市场推送。",
             ])
             return
 
@@ -706,52 +598,29 @@ def main():
             args.report_out.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(work / "market-check.json", args.report_out)
 
-        upload_paths = [out_dir / PurePosixPath(f).name for f in plan["files"]] + [out_dir / "SHA256SUMS"]
+        # 4. Sync market/ to site main
+        market_commit, pushed_files = sync_market_git(site_dir, args.dst_repo, tag, site_base, plan, git_token, remote_url=remote_url)
 
-        # 4. Sync site Draft Release
-        draft = None
-        if args.sync_draft:
-            draft = sync_draft_release(dst_gh, args.dst_repo, tag, site_base, upload_paths)
-
-        # 5. Sync market/ to site main
-        market_commit = None
-        pushed_files = []
-        if args.publish_market:
-            market_commit, pushed_files = sync_market_git(site_dir, args.dst_repo, tag, site_base, plan, git_token, remote_url=remote_url)
-
-        # 6. Final remote verification
+        # 5. Final remote verification
         live_branch, _ = dst_gh.request_json("GET", f"repos/{args.dst_repo}/branches/main")
         live_sha = live_branch["commit"]["sha"]
         expected_sha = market_commit or site_base
-        if args.publish_market:
-            check(live_sha == expected_sha, f"远端 main ({live_sha}) 与本地提交 ({expected_sha}) 不一致")
-        if args.sync_draft:
-            final_draft = find_site_draft(dst_gh, args.dst_repo, tag)
-            check(final_draft is not None and not missing_draft_files(final_draft, upload_paths), "最终验收发现草稿缺件")
-            assert_no_public_tag(dst_gh, args.dst_repo, tag)
-            draft = final_draft
+        check(live_sha == expected_sha, f"远端 main ({live_sha}) 与本地提交 ({expected_sha}) 不一致")
 
         combos = sum(len(p["hostChecks"]) for p in audit["plugins"])
         summary = [
-            f"## Koreplay 公开仓库同步完成（`{tag}`）",
+            f"## Koreplay 插件市场同步完成（`{tag}`）",
             "",
             f"- **源构建**：`{args.src_repo}` `{tag}` @ `{source_sha}`",
         ]
         if ci_run:
             summary.append(f"- **源 CI 运行**：[release.yml #{ci_run['run_number']}]({ci_run['html_url']})")
-        if draft:
-            summary.append(f"- **Release 草稿**：[{draft['html_url']}]({draft['html_url']})（`draft=true`，`prerelease=false`，未建公开标签）")
+        if market_commit:
+            summary.append(
+                f"- **插件市场提交**：[`{market_commit[:7]}`](https://github.com/{args.dst_repo}/commit/{market_commit})（变更 {len(pushed_files)} 个文件，仅限 `market/`）"
+            )
         else:
-            summary.append("- **Release 草稿**：已按参数跳过")
-        if args.publish_market:
-            if market_commit:
-                summary.append(
-                    f"- **插件市场提交**：[`{market_commit[:7]}`](https://github.com/{args.dst_repo}/commit/{market_commit})（变更 {len(pushed_files)} 个文件，仅限 `market/`）"
-                )
-            else:
-                summary.append(f"- **插件市场**：已同步，无需改动（当前 `main` @ `{live_sha[:7]}`）")
-        else:
-            summary.append("- **插件市场**：已按参数跳过推送（仅完成本地校验）")
+            summary.append(f"- **插件市场**：已同步，无需改动（当前 `main` @ `{live_sha[:7]}`）")
         summary.append(
             f"- **兼容性验收**：校验 {len(audit['hosts'])} 个本体、{len(audit['plugins'])} 个插件包、{combos} 组组合，全市场共 {total_market_rows} 条归档记录"
         )

@@ -79,6 +79,10 @@ public class HawkConfig {
     public static final String DANMU_GRADIENT_DIRECTION = "danmu_gradient_direction";
     public static final String DANMU_FONT = "danmu_font";
     public static final String DANMU_BOLD = "danmu_bold";
+    public static final String DANMU_SHOW_BOTTOM = "danmu_show_bottom";
+    public static final String DANMU_SHOW_TOP = "danmu_show_top";
+    public static final String DANMU_SHOW_SCROLL = "danmu_show_scroll";
+    public static final String DANMU_SHOW_REVERSE = "danmu_show_reverse";
     public static final String DANMU_STROKE_STYLE = "danmu_stroke_style";
     public static final String DANMU_EFFECT_ENABLED = "danmu_effect_enabled";
     public static final String DANMU_EFFECT_STEP = "danmu_effect_step";

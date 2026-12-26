@@ -8,8 +8,11 @@ import com.github.tvbox.osc.util.HawkConfig;
 import com.github.tvbox.osc.util.LOG;
 import androidx.media3.common.C;
 import androidx.media3.common.DolbyVisionOutputPolicy;
+import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.common.Format;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.RenderersFactory;
@@ -132,7 +135,20 @@ public class ExoPlayer extends ExoMediaPlayer {
     }
 
     private RenderersFactory buildRenderersFactory(Context context) {
-        return new DefaultRenderersFactory(context)
+        DefaultRenderersFactory factory = new DefaultRenderersFactory(context) {
+            @Override
+            protected AudioSink buildAudioSink(
+                    Context context,
+                    boolean enableFloatOutput,
+                    boolean enableAudioOutputPlaybackParameters) {
+                return new DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
+                        .setAudioProcessors(new AudioProcessor[]{AudioCapture.createProcessor()})
+                        .build();
+            }
+        };
+        return factory
                 .setEnableDecoderFallback(true)
                 .setDolbyVisionOutputPolicy(dolbyVisionOutputPolicy)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);

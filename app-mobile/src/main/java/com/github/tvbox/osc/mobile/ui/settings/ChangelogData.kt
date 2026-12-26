@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("自定义站源目录换影视车", "2026-12-26", "自定义站源刷新本地脚本目录换成影视车自己的根目录 /storage/emulated/0/Yingshiche/peekpro_sources/，不存在自动创建；把 .py/.js 放进去点刷新本地脚本即可"),
         Entry("插件市场顶部影视车轮播", "2026-12-26", "插件市场顶部去掉官方满888 Star解锁PC开源与插件开发套件卡片，换成影视车自己的卡片轮播：官网/六平台音乐/AI陪看/AI字幕，自动轮播带指示点"),
         Entry("AI字幕合并到机器人", "2026-12-26", "AI字幕接到AI助手/吉祥物机器人页：邀请陪看下方加AI字幕开关，默认关、记住状态；与陪看调用同一个智谱API，服务器/Key/模型留空自动用智谱不用另外填Key，填自己的服务器仍可覆盖；设置-AI字幕保留语言/语音识别等细项"),
         Entry("插件市场直接填好", "2026-12-26", "浏览插件市场直接打开影视车自己的插件市场，地址预填官网清单 https://yingshiche.pages.dev/plugins.json ，不需要自己填写；旧版本保存的空白或官方 Koreplay 市场地址自动迁移覆盖"),

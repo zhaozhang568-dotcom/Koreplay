@@ -790,7 +790,7 @@ private fun formatScriptSyncMessage(result: LocalScriptSourceStore.SyncResult): 
     result.removed > 0 && result.total == 0 -> "已移除 ${result.removed} 个本地脚本，目录已清空"
     result.removed > 0 -> "已移除 ${result.removed} 个已删除的本地脚本"
     result.total > 0 -> "已刷新本地脚本目录（共 ${result.total} 个站源）"
-    else -> "Koreplay/peekpro_sources 目录中暂无 .py/.js 文件"
+    else -> "Yingshiche/peekpro_sources 目录中暂无 .py/.js 文件"
 }
 
 @Composable

@@ -102,6 +102,14 @@ class DanmakuStyleState(private val onChanged: () -> Unit) {
         private set
     var bold by mutableStateOf(DanmuHelper.isBold())
         private set
+    var showBottom by mutableStateOf(DanmuHelper.isShowBottom())
+        private set
+    var showTop by mutableStateOf(DanmuHelper.isShowTop())
+        private set
+    var showScroll by mutableStateOf(DanmuHelper.isShowScroll())
+        private set
+    var showReverse by mutableStateOf(DanmuHelper.isShowReverse())
+        private set
     var strokeStyle by mutableStateOf(DanmuHelper.getStrokeStyle())
         private set
 
@@ -142,6 +150,30 @@ class DanmakuStyleState(private val onChanged: () -> Unit) {
         onChanged()
     }
 
+    fun updateShowBottom(value: Boolean) {
+        DanmuHelper.setShowBottom(value)
+        showBottom = value
+        onChanged()
+    }
+
+    fun updateShowTop(value: Boolean) {
+        DanmuHelper.setShowTop(value)
+        showTop = value
+        onChanged()
+    }
+
+    fun updateShowScroll(value: Boolean) {
+        DanmuHelper.setShowScroll(value)
+        showScroll = value
+        onChanged()
+    }
+
+    fun updateShowReverse(value: Boolean) {
+        DanmuHelper.setShowReverse(value)
+        showReverse = value
+        onChanged()
+    }
+
     fun updateBold(value: Boolean) {
         DanmuHelper.setBold(value)
         bold = value
@@ -163,6 +195,10 @@ class DanmakuStyleState(private val onChanged: () -> Unit) {
         gradientDirection = DanmuStyle.GRADIENT_HORIZONTAL
         font = DanmuStyle.FONT_DEFAULT
         bold = false
+        showBottom = true
+        showTop = true
+        showScroll = true
+        showReverse = true
         strokeStyle = DanmuStyle.STROKE_OUTLINE
         onChanged()
     }
@@ -466,6 +502,10 @@ fun DanmakuStyleEditor(state: DanmakuStyleState, modifier: Modifier = Modifier, 
             Spacer(Modifier.width(6.dp))
             Text("导入字体文件（TTF / OTF）")
         }
+        SwitchLine(title = "滚动弹幕", subtitle = "关掉后屏蔽滚动弹幕（重新加载弹幕后生效）", checked = state.showScroll, onChange = state::updateShowScroll)
+        SwitchLine(title = "顶部弹幕", subtitle = "关掉后屏蔽顶部固定弹幕（重新加载弹幕后生效）", checked = state.showTop, onChange = state::updateShowTop)
+        SwitchLine(title = "底部弹幕", subtitle = "关掉后屏蔽底部固定弹幕（重新加载弹幕后生效）", checked = state.showBottom, onChange = state::updateShowBottom)
+        SwitchLine(title = "逆向弹幕", subtitle = "关掉后屏蔽逆向弹幕（重新加载弹幕后生效）", checked = state.showReverse, onChange = state::updateShowReverse)
         SwitchLine(title = "粗体", subtitle = "部分字体自带粗细，开启后再加粗一级", checked = state.bold, onChange = state::updateBold)
 
         EditorTitle("描边样式")

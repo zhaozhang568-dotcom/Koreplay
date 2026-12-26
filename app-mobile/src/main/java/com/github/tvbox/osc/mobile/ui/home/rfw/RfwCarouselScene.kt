@@ -53,8 +53,8 @@ internal fun PeekCarouselScene(e: RfwElement, modifier: Modifier) {
 @Composable
 private fun SceneBackgrounds(scene: RfwCarouselScene, backgrounds: List<RfwElement>) {
     val pager = scene.pager
-    // 三张图保持组合：相邻高清图提前加载，翻页时沿用已经解码的画面。
-    val center = pager.settledPage
+    // 三张图保持组合：跟着 currentPage 维持窗口，连续快滑时相邻高清图也已提前就位。
+    val center by remember(pager) { derivedStateOf { pager.currentPage } }
     val pages = if (scene.count == 1) listOf(center) else (center - 1..center + 1).filter { it >= 0 }
     val idle by remember(pager) {
         derivedStateOf { pager.settledPage.takeIf { !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < 0.001f } }

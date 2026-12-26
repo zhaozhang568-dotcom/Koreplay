@@ -6,8 +6,10 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
+import dev.chrisbanes.haze.hazeSource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -344,13 +346,30 @@ private fun RfwStack(e: RfwElement, modifier: Modifier) {
             height = c.double("height")?.toFloat(),
         )
     }
+    val haze = LocalRfwPeekHost.current.hazeState
+    val insideSource = LocalRfwInsideHazeSource.current
+    val static = LocalRfwStatic.current
+    val hasBackdropGlass = remember(children) { children.map(::containsBackdropGlass) }
+    val lastGlassIndex = hasBackdropGlass.indexOfLast { it }
     FStack(
         alignment = RfwArgs.alignment(e.args["alignment"]) ?: RAlign.TopLeft,
         fit = e.string("fit") ?: "loose",
         clip = e.string("clipBehavior") != "none",
         positions = positions,
         modifier = modifier,
-        children = children.map { c -> @Composable { RfwNode(c) } },
+        children = children.mapIndexed { i, c ->
+            // 仅对玻璃浮层之下的非玻璃同级节点挂 hazeSource，满足 Haze 2.0 禁止采样祖先源的约束
+            val asHazeSource = !static && haze != null && !insideSource && i < lastGlassIndex && !hasBackdropGlass[i]
+            @Composable {
+                if (asHazeSource && haze != null) {
+                    CompositionLocalProvider(LocalRfwInsideHazeSource provides true) {
+                        RfwNode(c, Modifier.hazeSource(haze, zIndex = i.toFloat()))
+                    }
+                } else {
+                    RfwNode(c)
+                }
+            }
+        },
     )
 }
 

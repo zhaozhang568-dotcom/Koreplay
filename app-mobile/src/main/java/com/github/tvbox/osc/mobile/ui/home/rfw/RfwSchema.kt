@@ -67,7 +67,10 @@ object RfwSchema {
         ),
         // 独立背景与子轮播共用滑动进度和预告片，背景可延伸到轮播下方的首分区。
         "PeekCarouselScene" to mapOf("backgrounds" to "WL", "backgroundHeight" to "D", "child" to "W"),
-        "PeekGlass" to mapOf("child" to "W", "blur" to "D", "radius" to "D", "tintColor" to "C", "borderColor" to "C"),
+        "PeekGlass" to mapOf(
+            "child" to "W", "blur" to "D", "radius" to "D", "tintColor" to "C", "borderColor" to "C",
+            "material" to "S", "refraction" to "D", "elevation" to "D",
+        ),
         "PeekImmersiveScaffold" to mapOf("imageUrl" to "S", "primaryColor" to "C", "secondaryColor" to "C", "backgroundColor" to "C", "child" to "W"),
         "PeekImmersiveHero" to mapOf(
             "imageUrl" to "S", "primaryColor" to "C", "secondaryColor" to "C", "backgroundColor" to "C", "fit" to "S",
@@ -88,7 +91,9 @@ object RfwSchema {
         // 壳子扩展：原地变形的液态玻璃块（胶囊 ↔ 面板）
         "PeekMorph" to mapOf(
             "open" to "B", "onDismiss" to "E", "alignment" to "S", "padding" to "P", "safeArea" to "B", "fillWidth" to "B",
-            "radius" to "D", "expandedRadius" to "D", "tintColor" to "C", "borderColor" to "C", "blur" to "D", "scrimColor" to "C",
+            "radius" to "D", "expandedRadius" to "D", "tintColor" to "C", "expandedTintColor" to "C",
+            "borderColor" to "C", "blur" to "D", "expandedBlur" to "D", "material" to "S", "expandedMaterial" to "S",
+            "refraction" to "D", "elevation" to "D", "scrimColor" to "C",
             "stiffness" to "D", "damping" to "D", "collapsed" to "W", "expanded" to "W", "hideWhenCollapsed" to "B",
         ),
         // 壳子扩展：抽屉 / 底部弹层

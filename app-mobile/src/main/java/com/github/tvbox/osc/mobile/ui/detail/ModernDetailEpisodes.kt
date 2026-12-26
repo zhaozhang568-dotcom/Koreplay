@@ -238,7 +238,11 @@ internal fun ModernEpisodeCell(
             modifier = (if (compact) Modifier else Modifier.weight(1f))
                 .then(if (selected && !compact) Modifier.basicMarquee(iterations = Int.MAX_VALUE, velocity = 30.dp) else Modifier),
         )
-        if (selected && !compact) EqualizerBars(palette.onAccent, playing = playing())
+        if (!compact) PanLinkBadge(episode.url, Modifier.padding(start = 6.dp), onAccent = selected)
+        if (selected && !compact) {
+            Spacer(Modifier.width(6.dp))
+            EqualizerBars(palette.onAccent, playing = playing())
+        }
     }
 }
 
@@ -253,14 +257,14 @@ internal fun ModernRichEpisodeCell(
     ModernEpisodeCard(
         meta?.episodeNumber?.let { "第${it}集 · $title" } ?: title,
         episode.displaySubtitle.ifBlank { meta?.overview.orEmpty() }, still, selected, playing, onClick,
-        imageDescription = title,
+        imageDescription = title, url = episode.url,
     )
 }
 
 @Composable
 internal fun ModernEpisodeCard(
     title: String, description: String, still: String, selected: Boolean, playing: () -> Boolean,
-    onClick: () -> Unit, imageDescription: String = title,
+    onClick: () -> Unit, imageDescription: String = title, url: String = "",
 ) {
     val palette = modernPalette()
     val shape = RoundedCornerShape(12.dp)
@@ -301,6 +305,7 @@ internal fun ModernEpisodeCard(
             if (description.isNotBlank()) {
                 Text(description, color = palette.secondary, fontSize = 11.5.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             }
+            if (url.isNotBlank()) PanLinkBadge(url, Modifier.padding(top = 4.dp))
         }
     }
 }

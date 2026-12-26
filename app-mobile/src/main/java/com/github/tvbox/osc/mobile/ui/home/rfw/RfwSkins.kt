@@ -21,12 +21,13 @@ import kotlin.math.pow
  * menuOrder 控制切换器显示顺序（默认 0，越小越靠前），不改变默认风格和继承基底。
  *
  * 壳子自动补的键（主题没写才补）：
- *   clear / heroTop / heroMid / bar   = bg 的 0% / 45% / 65% / 96% 透明度版本，做渐变和半透明顶栏用
+ *   clear / heroTop / heroMid / heroDeep / heroLeft / heroLeftMid / bar / bgGlow
+ *   panelGlass / glassMaterial / panelMaterial / glassBlur / panelBlur
  *   accentSoft                         = accent 的 12% 透明度版本
  *   chipOn / chipOnText                = accent / onAccent
  *   hair                               = ink 的 25% 透明度版本，细分隔线用
  *   dark                               = bg 是不是深色
- * dynamic: true 的风格按当前主视觉取的颜色重算 bg / card / skeleton / ink / ink2 / ink3 / accent 等一整套浅色调。
+ * dynamic: true 按主视觉取色生成浅色调（流光）；dynamic: "dark" 生成深色沉浸通透色调（通透）。
  */
 object RfwSkins {
 
@@ -72,7 +73,10 @@ object RfwSkins {
             val own = table.raw.getValue(key)
             val m = LinkedHashMap<String, Any?>(base)
             m.putAll(own)
-            if (own["dynamic"] == true) applyDynamic(m, immersive)
+            when (own["dynamic"]) {
+                true -> applyDynamic(m, immersive)
+                "dark" -> applyDarkDynamic(m, immersive)
+            }
             derive(m)
             m["id"] = key
             if (m["name"] !is String) m["name"] = key
@@ -89,7 +93,7 @@ object RfwSkins {
                 "id" to key,
                 "name" to s["name"],
                 "selected" to (key == id),
-                "dynamic" to (s["dynamic"] == true),
+                "dynamic" to (s["dynamic"] == true || s["dynamic"] == "dark"),
                 "bg" to s["bg"],
                 "card" to s["card"],
                 "ink" to s["ink"],
@@ -102,9 +106,14 @@ object RfwSkins {
     private fun derive(m: MutableMap<String, Any?>) {
         val bg = m["bg"] as? Long
         if (bg != null) {
-            m.putIfAbsent("clear", withAlpha(bg, 0x00))
+            val clear = withAlpha(bg, 0x00)
+            m.putIfAbsent("clear", clear)
             m.putIfAbsent("heroTop", withAlpha(bg, 0x73))
             m.putIfAbsent("heroMid", withAlpha(bg, 0xA6))
+            m.putIfAbsent("heroDeep", bg)
+            m.putIfAbsent("heroLeft", withAlpha(bg, 0xCC))
+            m.putIfAbsent("heroLeftMid", withAlpha(bg, 0x6B))
+            m.putIfAbsent("bgGlow", clear)
             m.putIfAbsent("bar", withAlpha(bg, 0xF5))
             m["dark"] = luminance(bg) < 0.4
         }
@@ -116,6 +125,11 @@ object RfwSkins {
         (m["ink"] as? Long)?.let { m.putIfAbsent("hair", withAlpha(it, 0x40)) }
         m.putIfAbsent("onAccent", 0xFFFFFFFFL)
         m.putIfAbsent("chipOnText", m["onAccent"])
+        m["glass"]?.let { m.putIfAbsent("panelGlass", it) }
+        m.putIfAbsent("glassMaterial", "blur")
+        m.putIfAbsent("panelMaterial", m["glassMaterial"])
+        m.putIfAbsent("glassBlur", 24.0)
+        m.putIfAbsent("panelBlur", 26.0)
     }
 
     /**
@@ -151,6 +165,73 @@ object RfwSkins {
         m["glyphA"] = tone(s.coerceIn(0.45, 0.85), 0.30)
         m["glyphB"] = accent
         m["line"] = 0x14000000L
+    }
+
+    /**
+     * 通透（深色动态取色沉浸式）：
+     * - 优先贴合海报下缘色相（让主视觉底部零接缝融进画布），下缘偏黑/无彩时回退到海报主色，
+     *   避免深色衣物把紫/红/青等浓烈氛围拉回纯黑；
+     * - 整体维持深影院沉浸明度（对比度 > 14:1），并输出 bgGlow 氛围光晕与高透玻璃着色。
+     * - 黑白 / 低饱和海报保持干净深石板灰，不硬染色。
+     */
+    private fun applyDarkDynamic(m: MutableMap<String, Any?>, colors: List<Long>) {
+        val primary = colors.getOrNull(0) ?: RfwImmersive.DEFAULT_COLORS[0]
+        val edgeBg = colors.getOrNull(2) ?: RfwImmersive.DEFAULT_COLORS[2]
+        val accentRaw = colors.getOrNull(3) ?: RfwImmersive.DEFAULT_COLORS[3]
+        val (ph, ps, _) = toHsl(primary)
+        val (eh, es, _) = toHsl(edgeBg)
+        val (ah, as0, _) = toHsl(accentRaw)
+
+        val gray = ps < 0.12 && es < 0.12
+        val useEdge = !gray && es >= 0.18
+        val bgHue = when {
+            gray -> 215.0
+            useEdge -> eh
+            else -> ph
+        }
+        val bgSat = when {
+            gray -> 0.08
+            useEdge -> max(es, ps * 0.72).coerceIn(0.24, 0.56)
+            else -> (ps * 0.72).coerceIn(0.24, 0.54)
+        }
+        val glowHue = if (gray) 215.0 else ph
+        val glowSat = if (gray) 0.10 else (ps * 0.80).coerceIn(0.28, 0.62)
+
+        val bg = withLuminance(bgHue, bgSat, 0.017)
+        val accent = if (gray) 0xFF7AC8FFL else withLuminance(ah, as0.coerceIn(0.52, 0.88), 0.50)
+        val glassTone = withLuminance(bgHue, (bgSat * 0.55).coerceIn(0.08, 0.32), 0.038)
+        val panelTone = withLuminance(bgHue, (bgSat * 0.50).coerceIn(0.08, 0.30), 0.028)
+
+        m["bg"] = bg
+        m["bgGlow"] = withAlpha(withLuminance(glowHue, glowSat, 0.052), 0x7A)
+        m["card"] = withLuminance(bgHue, (bgSat * 0.65).coerceIn(0.08, 0.34), 0.042)
+        m["skeleton"] = withLuminance(bgHue, (bgSat * 0.55).coerceIn(0.06, 0.28), 0.030)
+        m["ink"] = 0xFFF7F9FCL
+        m["ink2"] = 0xDBEBF0F7L
+        m["ink3"] = 0x9ECFD8E3L
+        m["accent"] = accent
+        m["onAccent"] = 0xFF0A0D12L
+        m["star"] = 0xFFFFCA58L
+        m["heroTop"] = 0x36000000L
+        m["heroMid"] = withAlpha(bg, 0x99)
+        m["heroDeep"] = withAlpha(bg, 0xE6)
+        m["heroLeft"] = withAlpha(bg, 0xCC)
+        m["heroLeftMid"] = withAlpha(bg, 0x6B)
+        m["bar"] = withAlpha(bg, 0xEB)
+        m["glass"] = withAlpha(glassTone, 0x24)
+        m["panelGlass"] = withAlpha(panelTone, 0x85)
+        m["glassBorder"] = 0x66FFFFFFL
+        m["tile"] = 0x1CFFFFFFL
+        m["tileBorder"] = 0x2EFFFFFFL
+        m["line"] = 0x1FFFFFFFL
+        m["scrim"] = 0x59000000L
+        m["shadow"] = 0x4D000000L
+        m["dotOff"] = 0x54FFFFFFL
+        m["accentSoft"] = 0x22FFFFFFL
+        m["groupLabel"] = 0xDCE6EFF7L
+        m["groupLabelBg"] = 0x1CFFFFFFL
+        m["glyphA"] = if (gray) 0xFF63D4E3L else withLuminance(ah, as0.coerceIn(0.55, 0.88), 0.56)
+        m["glyphB"] = if (gray) 0xFF2E95D6L else withLuminance(ph, ps.coerceIn(0.45, 0.85), 0.24)
     }
 
     // ------------------------------------------------------------ 纯 Kotlin 的颜色计算（单测里也能跑）

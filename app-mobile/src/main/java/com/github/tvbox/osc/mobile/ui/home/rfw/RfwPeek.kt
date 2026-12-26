@@ -77,11 +77,7 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import androidx.compose.ui.graphics.painter.Painter
 import com.github.tvbox.osc.mobile.ui.image.rememberPicModelFade
-import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.HazeColorEffect
-import dev.chrisbanes.haze.blur.hazeBlur
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -96,7 +92,7 @@ import kotlin.math.roundToInt
  */
 
 /** 宿主动作：轮播点开、轮播翻页同步取色、主题色占位 */
-class RfwPeekHost(
+data class RfwPeekHost(
     val onOpenRecommend: (Int) -> Unit = {},
     val onImmersivePage: (Int) -> Unit = {},
     /** surfaceContainerHigh，T4Image 的加载占位色 */
@@ -104,6 +100,8 @@ class RfwPeekHost(
     val onSurfaceVariant: Color = Color(0xFF49454F),
     /** PeekGlass 的背景模糊来源；为空时只画着色和描边 */
     val hazeState: HazeState? = null,
+    /** 画布底色：Haze 采样边缘或透明区时的兜底底色 */
+    val canvasColor: Color = Color.Unspecified,
     val homeVisible: Boolean = true,
     val allowTrailerPreview: Boolean = false,
 )
@@ -339,8 +337,11 @@ internal fun T4ImageView(
 // ============================================================ PeekGlass
 
 /**
- * _PeekGlass：ClipRRect + BackdropFilter(blur sigma) + 着色 + 1px 描边。
- * 背景模糊走 Haze（RenderEffect），sigma 换算成等效半径。
+ * _PeekGlass：真实玻璃容器。
+ * - 默认 material: "blur"（经典实时磨砂 + 1px 描边）；
+ * - material: "clear" / "liquid"（Android 13+ 走 Haze AGSL 光学折射 + 色散 + 菲涅尔高光 + 双点焦散描边，
+ *   低版本自动退化为真磨砂 + 凸面顶光与双点焦散描边）；
+ * - material: "surface"（不采样 Haze，仅绘制通透玻璃质感面与双点焦散描边，适合列表行内胶囊）。
  */
 @Composable
 internal fun PeekGlass(e: RfwElement, modifier: Modifier) {
@@ -348,24 +349,24 @@ internal fun PeekGlass(e: RfwElement, modifier: Modifier) {
     val radius = (e.double("radius") ?: 18.0).toFloat()
     val tint = RfwArgs.color(e.args["tintColor"]) ?: Color(0x55FFFFFF)
     val borderColor = RfwArgs.color(e.args["borderColor"]) ?: Color(0x66FFFFFF)
-    val corners = RCorners.circular(radius)
-    val shape = RfwRRectShape(corners)
+    val material = rfwGlassMaterialOf(e.string("material"))
+    val refraction = e.double("refraction")?.toFloat()
+    val elevation = e.double("elevation")?.toFloat()
     val host = LocalRfwPeekHost.current
-    val density = LocalDensity.current.density
-    val haze = host.hazeState
-    var m = modifier.clip(shape)
-    if (haze != null && blur > 0f) {
-        m = m.hazeBlur(
-            input = HazeInput.Backdrop(haze),
-            style = HazeBlurStyle {
-                blurRadius(blurRadiusDpForSigma(blur, density).dp)
-                colorEffects(listOf(HazeColorEffect.tint(Color.Transparent)))
-            },
-        )
-    }
-    val decoration = RDecoration(color = tint, corners = corners, border = RBorder(RSide(borderColor, 1f), RSide(borderColor, 1f), RSide(borderColor, 1f), RSide(borderColor, 1f)))
+    val glassModifier = modifier.rfwGlassSurface(
+        material = material,
+        radiusDp = radius,
+        blurSigma = blur,
+        tint = tint,
+        borderColor = borderColor,
+        hazeState = host.hazeState,
+        canvasColor = host.canvasColor,
+        static = LocalRfwStatic.current,
+        refractionOverride = refraction,
+        elevationDp = elevation,
+    )
     // DecoratedBox 不加 padding（和 Container 不同），子节点贴边
-    FProxy(m.rfwDecoration(decoration), slot(e.child()))
+    FProxy(glassModifier, slot(e.child()))
 }
 
 // ============================================================ Immersive
@@ -536,6 +537,7 @@ internal fun PeekCarousel(e: RfwElement, modifier: Modifier) {
     val indicatorInset = (e.double("indicatorInset") ?: 24.0).toFloat()
     val indicatorBottom = (e.double("indicatorBottom") ?: 14.0).toFloat()
     val bleed = style == "bleed"
+    val plainSlide = style == "slide"
     val host = LocalRfwPeekHost.current
     val onImmersive = rememberUpdatedState(host.onImmersivePage)
     val onOpen = rememberUpdatedState(host.onOpenRecommend)
@@ -552,16 +554,30 @@ internal fun PeekCarousel(e: RfwElement, modifier: Modifier) {
     fun actual(page: Int): Int = ((page % count) + count) % count
     val static = LocalRfwStatic.current
 
-    // 停稳以后才算换页：通知宿主取色、标记当前页都在这里。
-    // 之前一拖过半就换页取色，整棵主题树在手指底下重算，既掉帧又不跟手。
-    // 这个函数体里不读任何随滚动变化的状态，拖动时轮播本身不会重组。
+    // 通栏：手指拖动时离开的那页几乎跟手（走 80%），自动翻页时保持镜头感（走 30% 并淡出）。
+    // 停稳时它已经完全透明，切换系数不会有任何跳动。
+    val dragged by pager.interactionSource.collectIsDraggedAsState()
+    var userSwipe by remember { mutableStateOf(false) }
+    LaunchedEffect(dragged) { if (dragged) userSwipe = true }
+    LaunchedEffect(pager) {
+        snapshotFlow { !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < 0.001f }
+            .collect { idle -> if (idle) userSwipe = false }
+    }
+
+    // 拖动过程中不重算主题树以保 120Hz 跟手；松手进入吸附或自动翻页时立刻同步动态取色，
+    // 让底色与吸附动画并行过渡，比等停稳再变快一倍且绝不在手指下掉帧。
     var settled by remember { mutableIntStateOf(0) }
-    LaunchedEffect(pager, count) {
-        snapshotFlow { pager.settledPage }.collect { page ->
-            val a = actual(page)
-            if (a != settled) {
-                settled = a
-                if (syncPalette) onImmersive.value(a)
+    var lastImmersive by remember { mutableIntStateOf(0) }
+    val currentDragged = rememberUpdatedState(dragged)
+    LaunchedEffect(pager, count, syncPalette) {
+        snapshotFlow { Triple(currentDragged.value, pager.targetPage, pager.settledPage) }.collect { (isDragging, target, settledPage) ->
+            val settledActual = actual(settledPage)
+            if (settledActual != settled) settled = settledActual
+            if (!syncPalette || isDragging) return@collect
+            val next = actual(target)
+            if (next != lastImmersive) {
+                lastImmersive = next
+                onImmersive.value(next)
             }
         }
     }
@@ -621,16 +637,6 @@ internal fun PeekCarousel(e: RfwElement, modifier: Modifier) {
         snapPositionalThreshold = 0.35f,
     )
 
-    // 通栏：手指拖动时离开的那页几乎跟手（走 80%），自动翻页时保持镜头感（走 30% 并淡出）。
-    // 停稳时它已经完全透明，切换系数不会有任何跳动。
-    val dragged by pager.interactionSource.collectIsDraggedAsState()
-    var userSwipe by remember { mutableStateOf(false) }
-    LaunchedEffect(dragged) { if (dragged) userSwipe = true }
-    LaunchedEffect(pager) {
-        snapshotFlow { !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < 0.001f }
-            .collect { idle -> if (idle) userSwipe = false }
-    }
-
     val density = LocalDensity.current
     androidx.compose.foundation.layout.BoxWithConstraints(viewportModifier, propagateMinConstraints = true) {
         val w = constraints.maxWidth.takeIf { it != INF } ?: 0
@@ -682,7 +688,18 @@ internal fun PeekCarousel(e: RfwElement, modifier: Modifier) {
                         LocalRfwPageActive provides (a == settled),
                         LocalRfwTrailerPreview provides preview.takeIf { page == idlePage },
                     ) {
-                        if (bleed) {
+                        if (plainSlide) {
+                            // 全幅 1:1 平推：不淡出、不变暗、不滞后，离开与进入页均保持清晰跟手
+                            Layout(
+                                content = { RfwNode(children[a]) },
+                                modifier = Modifier.fillMaxSize(),
+                            ) { ms, c ->
+                                val pw = c.maxWidth
+                                val ph = c.maxHeight
+                                val p = ms.firstOrNull()?.measure(Constraints.fixed(pw, ph))
+                                layout(pw, ph) { p?.place(0, 0) }
+                            }
+                        } else if (bleed) {
                             // 通栏：页与页之间没有缝，离开的一页慢移 + 淡出、进来的一页正常滑入压在上面
                             Layout(
                                 content = { RfwNode(children[a]) },

@@ -3,6 +3,7 @@ package com.github.tvbox.osc.mobile.ui.home.rfw
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
@@ -14,13 +15,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,18 +29,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.HazeColorEffect
-import dev.chrisbanes.haze.blur.hazeBlur
 
 /**
  * PeekMorph（壳子扩展）：原地变形的液态玻璃块，不弹窗、和主题界面同一层。
@@ -91,8 +84,14 @@ internal fun PeekMorph(e: RfwElement, modifier: Modifier) {
     val radius = (e.double("radius") ?: 22.0).toFloat()
     val expandedRadius = (e.double("expandedRadius") ?: 28.0).toFloat()
     val tint = RfwArgs.color(e.args["tintColor"]) ?: Color(0xC7FFFFFF)
+    val expandedTint = RfwArgs.color(e.args["expandedTintColor"]) ?: tint
     val borderColor = RfwArgs.color(e.args["borderColor"]) ?: Color(0x80FFFFFF)
     val blur = (e.double("blur") ?: 24.0).toFloat()
+    val expandedBlur = (e.double("expandedBlur") ?: maxOf(blur, 24.0f)).toFloat()
+    val collapsedMaterial = rfwGlassMaterialOf(e.string("material"))
+    val expandedMaterial = e.string("expandedMaterial")?.let(::rfwGlassMaterialOf) ?: collapsedMaterial
+    val refraction = e.double("refraction")?.toFloat()
+    val elevation = e.double("elevation")?.toFloat()
     val scrim = RfwArgs.color(e.args["scrimColor"]) ?: Color(0x1F000000)
     val stiffness = (e.double("stiffness") ?: 420.0).toFloat().coerceIn(50f, 3000f)
     val damping = (e.double("damping") ?: 0.72).toFloat().coerceIn(0.2f, 1.5f)
@@ -110,6 +109,9 @@ internal fun PeekMorph(e: RfwElement, modifier: Modifier) {
         spring(dampingRatio = damping, stiffness = stiffness),
         label = "morphCorner",
     )
+    val activeTint by animateColorAsState(if (open) expandedTint else tint, tween(240), label = "morphTint")
+    val activeBlur by animateFloatAsState(if (open) expandedBlur else blur, tween(240), label = "morphBlur")
+    val activeMaterial = if (open) expandedMaterial else collapsedMaterial
     // 果冻：开合瞬间横向鼓一下、纵向压一下，再弹回
     val wobble = remember { Animatable(0f) }
     var settled by remember { mutableStateOf(false) }
@@ -128,18 +130,7 @@ internal fun PeekMorph(e: RfwElement, modifier: Modifier) {
         label = "morphChrome",
     )
     val host = LocalRfwPeekHost.current
-    val density = LocalDensity.current.density
-    val haze = host.hazeState
-    val shape = RoundedCornerShape(corner.coerceAtLeast(0f).dp)
-    val glass = if (haze != null && blur > 0f) {
-        Modifier.hazeBlur(
-            input = HazeInput.Backdrop(haze),
-            style = HazeBlurStyle {
-                blurRadius(blurRadiusDpForSigma(blur, density).dp)
-                colorEffects(listOf(HazeColorEffect.tint(Color.Transparent)))
-            },
-        )
-    } else Modifier
+    val visible = open || !hideWhenCollapsed || chromeAlpha > 0.001f
 
     Box(modifier.fillMaxSize()) {
         if (scrimAlpha > 0.001f) {
@@ -151,50 +142,60 @@ internal fun PeekMorph(e: RfwElement, modifier: Modifier) {
                     .pointerInput(Unit) { detectTapGestures { dismiss() } },
             )
         }
-        Box(
-            Modifier
-                .align(align)
-                .padding(
-                    start = (pad.left + view.left).dp,
-                    top = (pad.top + if (top) view.top else 0f).dp,
-                    end = (pad.right + view.right).dp,
-                    bottom = (pad.bottom + if (!top) view.bottom else 0f).dp,
-                )
-                .graphicsLayer {
-                    val w = wobble.value
-                    scaleX = 1f + 0.035f * w
-                    scaleY = 1f - 0.045f * w
-                    transformOrigin = origin
-                    alpha = chromeAlpha
-                }
-                .clip(shape)
-                .then(glass)
-                .background(tint, shape)
-                .border(1.dp, borderColor, shape)
-                // 面板上的空白处吃掉点击，别穿到遮罩把自己关了
-                .pointerInput(open) { if (open) detectTapGestures { } },
-        ) {
-            AnimatedContent(
-                targetState = open,
-                contentAlignment = align,
-                transitionSpec = {
-                    val sizeSpring = spring(dampingRatio = damping, stiffness = stiffness, visibilityThreshold = IntSize.VisibilityThreshold)
-                    if (targetState) {
-                        (fadeIn(tween(220, delayMillis = 70)) + scaleIn(tween(320, delayMillis = 40), initialScale = 0.92f, transformOrigin = origin))
-                            .togetherWith(fadeOut(tween(90)))
-                            .using(SizeTransform(clip = false) { _, _ -> sizeSpring })
-                    } else {
-                        fadeIn(tween(200, delayMillis = 90))
-                            .togetherWith(fadeOut(tween(110)))
-                            .using(SizeTransform(clip = false) { _, _ -> sizeSpring })
+        if (visible) {
+            Box(
+                Modifier
+                    .align(align)
+                    .padding(
+                        start = (pad.left + view.left).dp,
+                        top = (pad.top + if (top) view.top else 0f).dp,
+                        end = (pad.right + view.right).dp,
+                        bottom = (pad.bottom + if (!top) view.bottom else 0f).dp,
+                    )
+                    .graphicsLayer {
+                        val w = wobble.value
+                        scaleX = 1f + 0.035f * w
+                        scaleY = 1f - 0.045f * w
+                        transformOrigin = origin
+                        alpha = chromeAlpha
                     }
-                },
-                label = "morph",
-            ) { expandedNow ->
-                if (expandedNow) {
-                    Box(if (fillWidth) Modifier.fillMaxWidth() else Modifier) { RfwNode(expanded) }
-                } else {
-                    RfwNode(collapsed)
+                    .rfwGlassSurface(
+                        material = activeMaterial,
+                        radiusDp = corner,
+                        blurSigma = activeBlur,
+                        tint = activeTint,
+                        borderColor = borderColor,
+                        hazeState = host.hazeState,
+                        canvasColor = host.canvasColor,
+                        static = static,
+                        refractionOverride = refraction,
+                        elevationDp = elevation,
+                    )
+                    // 面板上的空白处吃掉点击，别穿到遮罩把自己关了
+                    .pointerInput(open) { if (open) detectTapGestures { } },
+            ) {
+                AnimatedContent(
+                    targetState = open,
+                    contentAlignment = align,
+                    transitionSpec = {
+                        val sizeSpring = spring(dampingRatio = damping, stiffness = stiffness, visibilityThreshold = IntSize.VisibilityThreshold)
+                        if (targetState) {
+                            (fadeIn(tween(220, delayMillis = 70)) + scaleIn(tween(320, delayMillis = 40), initialScale = 0.92f, transformOrigin = origin))
+                                .togetherWith(fadeOut(tween(90)))
+                                .using(SizeTransform(clip = false) { _, _ -> sizeSpring })
+                        } else {
+                            fadeIn(tween(200, delayMillis = 90))
+                                .togetherWith(fadeOut(tween(110)))
+                                .using(SizeTransform(clip = false) { _, _ -> sizeSpring })
+                        }
+                    },
+                    label = "morph",
+                ) { expandedNow ->
+                    if (expandedNow) {
+                        Box(if (fillWidth) Modifier.fillMaxWidth() else Modifier) { RfwNode(expanded) }
+                    } else {
+                        RfwNode(collapsed)
+                    }
                 }
             }
         }

@@ -102,7 +102,24 @@ jobs:
           chmod +x sealer/gradlew
           APK=$(find koreplay/app-mobile/build/outputs/apk -name '*.apk' | head -n 1)
           echo "host apk: $APK"
-          for bundle in sdk-repo/plugins/*/build/distribution/*.unsigned.zip; do
+          # 本体只出 arm64 包，签发也只签 arm64；未签包原件照常发布供手动安装。
+          mkdir -p sealer-input
+          python3 - <<'PYEOF'
+          import json, zipfile
+          from pathlib import Path
+          for bundle in sorted(Path("sdk-repo/plugins").glob("*/build/distribution/*.unsigned.zip")):
+              out = Path("sealer-input") / bundle.name
+              with zipfile.ZipFile(bundle) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+                  for item in src.infolist():
+                      data = src.read(item.filename)
+                      if item.filename == "plugin-request.json":
+                          spec = json.loads(data)
+                          spec["abis"] = [abi for abi in spec.get("abis", []) if abi == "arm64-v8a"] or ["arm64-v8a"]
+                          data = json.dumps(spec, ensure_ascii=False, indent=2).encode()
+                      dst.writestr(item.filename, data)
+              print("sealer input", out)
+          PYEOF
+          for bundle in sealer-input/*.unsigned.zip; do
             echo "sealing $bundle"
             (cd sealer && ./gradlew sealPlugin --no-daemon "-PunsignedBundle=$GITHUB_WORKSPACE/$bundle" "-PhostApk=$GITHUB_WORKSPACE/$APK" "-PsigningProperties=$GITHUB_WORKSPACE/koreplay/keystore.properties") 2>&1 | tee -a "$GITHUB_WORKSPACE/build-plugins.log"
           done

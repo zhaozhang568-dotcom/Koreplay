@@ -113,6 +113,8 @@ fun SettingsScreen(
         .collectAsStateWithLifecycle()
     var cacheSize by remember { mutableStateOf<String?>(null) }
     var showDisclaimer by remember { mutableStateOf(false) }
+    var showKeepAlive by remember { mutableStateOf(false) }
+    var keepAliveVersion by remember { mutableStateOf(0) }
     var showDoh by remember { mutableStateOf(false) }
     var dohVersion by remember { mutableStateOf(0) }
     var aiKeyVersion by remember { mutableStateOf(0) }
@@ -263,12 +265,14 @@ fun SettingsScreen(
                     value = "本地备份 · WebDAV", onClick = onBackupSync)
                 SettingsRow(icon = Icons.Rounded.Download, iconColor = SettingsTint.Blue, title = "下载与缓存",
                     value = "手动下载 · 离线播放", onClick = onDownloads)
-                SettingsRow(icon = Icons.Rounded.Shield, iconColor = SettingsTint.Green, title = "防杀进程 · 忽略电池优化",
-                    value = if (com.github.tvbox.osc.mobile.data.keepalive.KeepAlive.isIgnoringBatteryOptimizations(context))
-                        "已忽略 · 播放/音乐/下载前台保活" else "未忽略 · 点此授权防杀",
-                    onClick = { com.github.tvbox.osc.mobile.data.keepalive.KeepAlive.requestIgnoreBatteryOptimizations(context) })
+                SettingsRow(icon = Icons.Rounded.Shield, iconColor = SettingsTint.Green, title = "防杀进程",
+                    value = remember(keepAliveVersion) {
+                        if (com.github.tvbox.osc.mobile.data.keepalive.KeepAlive.isIgnoringBatteryOptimizations(context))
+                            "已忽略电池优化" else "未忽略 · 点此授权"
+                    },
+                    onClick = { keepAliveVersion++; showKeepAlive = true })
                 SettingsRow(icon = Icons.Rounded.Shield, iconColor = SettingsTint.Teal, title = "OPPO 后台设置",
-                    value = "允许完全后台 · 自启动 · 锁最近任务",
+                    value = "完全后台 · 自启动",
                     onClick = { com.github.tvbox.osc.mobile.data.keepalive.KeepAlive.openOppoBackgroundSettings(context) })
                 SettingsRow(icon = Icons.Rounded.CleaningServices, iconColor = SettingsTint.Teal, title = "存储与缓存",
                     value = cacheSize ?: "计算中…",
@@ -342,6 +346,45 @@ fun SettingsScreen(
         }
     }
 
+    if (showKeepAlive) {
+        val ignoring = com.github.tvbox.osc.mobile.data.keepalive.KeepAlive
+            .isIgnoringBatteryOptimizations(context)
+        AlertDialog(
+            onDismissRequest = { showKeepAlive = false; keepAliveVersion++ },
+            title = { Text("防杀进程") },
+            text = {
+                Text(
+                    if (ignoring) {
+                        "已忽略电池优化，授权已开好，不用再点授权。\n\n" +
+                            "播放、听歌、下载或有音频输出时，影视车会拉前台服务保活，切后台不被杀；停播后自动释放。\n\n" +
+                            "如果还是被杀，是 OPPO 后台管理在强杀，还需去 OPPO 后台设置里开「允许完全后台行为」和「自启动」，并在最近任务里锁定影视车。"
+                    } else {
+                        "还没忽略电池优化，系统可能在后台杀掉影视车。\n\n" +
+                            "点「去授权」允许忽略电池优化后，播放、听歌、下载或有音频输出时会前台保活。\n\n" +
+                            "OPPO 还需另外开「允许完全后台行为」和「自启动」，并锁定最近任务。"
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showKeepAlive = false
+                    keepAliveVersion++
+                    if (ignoring) {
+                        com.github.tvbox.osc.mobile.data.keepalive.KeepAlive
+                            .openOppoBackgroundSettings(context)
+                    } else {
+                        com.github.tvbox.osc.mobile.data.keepalive.KeepAlive
+                            .requestIgnoreBatteryOptimizations(context)
+                    }
+                }) { Text(if (ignoring) "去 OPPO 后台设置" else "去授权") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showKeepAlive = false; keepAliveVersion++ }) {
+                    Text("知道了")
+                }
+            },
+        )
+    }
     if (showDisclaimer) {
         DisclaimerDialog(onDismiss = { showDisclaimer = false })
     }

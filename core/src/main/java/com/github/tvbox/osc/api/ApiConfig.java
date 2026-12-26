@@ -2053,8 +2053,8 @@ public class ApiConfig {
         copy.setKey(source.getKey()); copy.setName(source.getName());
         copy.setApi(runtime ? runtimeLocalPath(source.getApi()) : snapshotLocalPath(source.getApi()));
         copy.setType(source.getType()); copy.setSearchable(source.isSearchable() ? 1 : 0);
-        copy.setQuickSearch(1); copy.setPush(source.isPush() ? 1 : 0); copy.setIndexs(source.getIndexs());
-        copy.setChangeable(source.getChangeable()); copy.setFilterable(source.getFilterable());
+        copy.setQuickSearch(source.isQuickSearch() ? 1 : 0); copy.setPush(source.isPush() ? 1 : 0); copy.setIndexs(source.getIndexs());
+        copy.setChangeable(source.isChangeable() ? 1 : 0); copy.setFilterable(source.getFilterable());
         copy.setPlayerUrl(source.getPlayerUrl());
         copy.setExt(runtime ? runtimeLocalPath(source.getExt()) : snapshotLocalPath(source.getExt()));
         copy.setJar(runtime ? runtimeLocalPath(source.getJar()) : snapshotLocalPath(source.getJar()));

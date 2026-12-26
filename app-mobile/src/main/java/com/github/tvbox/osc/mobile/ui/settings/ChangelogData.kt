@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("短剧模式注入源不能用修复", "2026-12-27", "注入保留/本地py自动注入的站源在短剧模式里不能用已修：根因是本地脚本登记与sources.json以前根本不存category、自动注入时category又被写死成本地注入，短剧归类只认category/genre=短剧或名字带[短]，注入的短剧源因此在短剧入口认不到、选不了；手动归类按名字匹配还被[本地]前缀挡住。现在本地脚本登记时识别短剧类（文件名/站源名带短剧标记、脚本声明category/genre=短剧、或实现dramaReview/dramaInfo/dramaActor短剧协议方法）并保存category=短剧，sources.json与自动注入都保留该category（[本地]标记改走genre），普通影视脚本不误进短剧；短剧归类同时把注入快照纳入识别（同key当前接口版没带category时用快照补），旧注入快照靠站源名/脚本文件名短剧标记兜底认回、不用重新注入，手动归类与去重按去掉[本地]前缀的名字匹配。注入的短剧源在短剧入口能选、能进详情播放，刷新一次自定义本地站源可把旧登记的category补齐"),
         Entry("接口验证锁切本地解不开修复", "2026-12-27", "切换到本地自定义站源后设置被锁、切回影视车接口也解不开已修：根因叠加——验证请求走带当前接口代理/hosts/DoH的默认客户端，切过本地接口后验证被污染永远失败；切本地聚合时接口行列表被整表清空，影视车登录接口行没了切不回去；且每15秒轮询复验、每次进设置都验证会卡app。现在验证只验登录生成的影视车接口本身且走干净直连（无代理、系统DNS），当前是本地/自定义接口时设置不锁也不触发验证；验证成功一次即持久记住，之后进设置直接解锁不再反复验证，当前影视车站源已拉取加载成功也记为通过（已锁用户装新版自动解锁，不用清数据重登）；未记住时只异步验一次不阻塞界面，失败不轮询、点锁定横幅手动重试；切换接口不再清空接口行列表"),
         Entry("短剧快照复制编译错误修复", "2026-12-26", "短剧源跨接口快照复制时直接读SourceBean私有字段changeable导致正式版编译失败（该字段只有isChangeable()布尔getter与setChangeable(int)），改按布尔值转换保存；顺带快速搜索标记不再写死开启、按原站源保留。全仓审计SourceBean四个布尔型字段（searchable/quickSearch/push/changeable）的直接字段访问与getX误用，Java/Kotlin都查过，只此一处真误用，其余均为正确isX()/setX(int)或其它类的同名属性"),
         Entry("注入保留编译错误修复", "2026-12-26", "站源注入保留快照复制时误用不存在的getChangeable()导致正式版编译失败，改按SourceBean实际的isChangeable()布尔值转换保存；顺带快速搜索标记不再写死开启、按原站源保留"),

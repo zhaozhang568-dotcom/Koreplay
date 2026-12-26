@@ -54,7 +54,32 @@ object ShortDramaRepository {
     private fun scope() = Hawk.get(HawkConfig.API_URL, "").trim().ifEmpty { "__default__" }
     private fun scoped(key: String) = "short_drama_${key}_${NodeJsApiStore.md5(scope())}"
 
-    private fun currentSources(): List<SourceBean> = ApiConfig.get().sourceBeanList.filter { it.hide != 1 }
+    /** 本地注入源名字带 [本地] 前缀，归类/去重/手动匹配都按去掉前缀的名字认，
+     *  否则在本地接口手动归类过的源注入到别的接口后名字对不上、像没归类。 */
+    private fun normalizedName(name: String): String =
+        name.trim().removePrefix("[本地]").trim()
+
+    private fun currentSources(): List<SourceBean> {
+        val current = ApiConfig.get().sourceBeanList.filter { it.hide != 1 }
+        // 注入源必须参与短剧归类：同 key 当前接口自带版优先时表里是接口版、可能没带
+        // category/genre，注入快照里有；接口还没解析/注入没进表时快照也要能认。
+        val injected = runCatching { ApiConfig.get().injectedSources }.getOrDefault(emptyList())
+            .filter { it.hide != 1 }
+        if (injected.isEmpty()) return current
+        val injectedByKey = injected.associateBy { it.key }
+        val merged = current.map { source ->
+            val snap = injectedByKey[source.key]
+            if (snap != null && source.category.isBlank() && source.genre.isBlank() &&
+                (snap.category.isNotBlank() || snap.genre.isNotBlank())
+            ) {
+                copySource(source) { it }.apply {
+                    setCategory(snap.category); setGenre(snap.genre)
+                }
+            } else source
+        }
+        val keys = merged.map { it.key }.toSet()
+        return merged + injected.filter { it.key !in keys }
+    }
 
     // 短剧源不能只认当前接口：切到自定义站源等不含短剧源的接口后，当前接口站源表里没有
     // 之前添加好的短剧源，sources() 就为空、首页「短剧」变灰像被清掉。把识别到的短剧源
@@ -122,13 +147,19 @@ object ShortDramaRepository {
     fun allSources(): List<SourceBean> {
         val current = currentSources()
         val keys = current.map { it.key }.toSet()
-        val names = current.map { it.name.trim() }.toSet()
-        return current + persistedSources().filter { it.key !in keys && it.name.trim() !in names }
+        val names = current.map { normalizedName(it.name) }.toSet()
+        return current + persistedSources().filter { it.key !in keys && normalizedName(it.name) !in names }
     }
     private val dramaTags = setOf("短剧", "shortdrama", "short_drama")
     fun isAutomatic(source: SourceBean): Boolean =
         source.category.trim().lowercase() in dramaTags || source.genre.trim().lowercase() in dramaTags ||
-            source.name.contains("[短]")
+            source.name.contains("[短]") ||
+            // 旧注入快照 category 被写成本地注入、本地 sources.json 以前也不写 category，
+            // 靠站源名/脚本文件名里的短剧标记兜底认回（非短剧源不会带这种标记）
+            normalizedName(source.name).contains("短剧") ||
+            source.api.lowercase().let {
+                it.contains("shortdrama") || it.contains("short_drama") || it.contains("短剧")
+            }
     // 手动短剧分类不能只按接口地址分桶：更新/刷新接口后 API_URL 变化（影视车接口重生成、切自定义站源），
     // 旧分桶读不到就像被清掉要重新添加。改全局持久化，并合并旧分桶数据迁移；同时存站源名，
     // 接口刷新导致 key 变化时仍能认回。
@@ -148,16 +179,19 @@ object ShortDramaRepository {
         Hawk.put(scoped("assignments"), ArrayList(keys.sorted()))
     }
     fun isManual(source: SourceBean): Boolean =
-        manualKeys().let { it.contains(source.key) || it.contains("name:${source.name.trim()}") }
+        manualKeys().let {
+            it.contains(source.key) || it.contains("name:${source.name.trim()}") ||
+                it.contains("name:${normalizedName(source.name)}")
+        }
     fun isShortDramaSource(source: SourceBean): Boolean = isAutomatic(source) || isManual(source)
     fun sources(): List<SourceBean> {
         val current = currentSources().filter(::isShortDramaSource)
         // 当前接口识别到的短剧源立即快照，之后切接口/刷新接口/同版本覆盖都不丢
         rememberSources(current)
         val keys = current.map { it.key }.toSet()
-        val names = current.map { it.name.trim() }.toSet()
+        val names = current.map { normalizedName(it.name) }.toSet()
         val retained = persistedSources().filter {
-            it.key !in keys && it.name.trim() !in names && isShortDramaSource(it)
+            it.key !in keys && normalizedName(it.name) !in names && isShortDramaSource(it)
         }
         return current + retained
     }
@@ -176,12 +210,19 @@ object ShortDramaRepository {
     fun setManual(source: SourceBean, enabled: Boolean) {
         if (isAutomatic(source)) return
         val keys = manualKeys()
-        if (enabled) { keys.add(source.key); keys.add("name:${source.name.trim()}") }
-        else { keys.remove(source.key); keys.remove("name:${source.name.trim()}") }
+        if (enabled) {
+            keys.add(source.key); keys.add("name:${source.name.trim()}")
+            keys.add("name:${normalizedName(source.name)}")
+        } else {
+            keys.remove(source.key); keys.remove("name:${source.name.trim()}")
+            keys.remove("name:${normalizedName(source.name)}")
+        }
         saveManualKeys(keys)
         // 手动加入即快照完整定义跨接口保留；取消则同步删快照，避免切接口后又复活
         if (enabled) rememberSources(listOf(source))
-        else savePersistedSources(persistedSources().filter { it.key != source.key && it.name.trim() != source.name.trim() })
+        else savePersistedSources(persistedSources().filter {
+            it.key != source.key && normalizedName(it.name) != normalizedName(source.name)
+        })
         _sourceRevision.update { it + 1 }
         _revision.update { it + 1 }
     }

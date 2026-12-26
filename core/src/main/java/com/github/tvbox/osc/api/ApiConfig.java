@@ -2099,6 +2099,14 @@ public class ApiConfig {
         return injectedSource(key) != null;
     }
 
+    /** 注入快照完整定义（快照地址版，不拉起本机服务器）：短剧归类等需要认注入源 category/genre 时用，
+     *  同 key 当前接口自带站源优先时站源表里是接口版、可能没带 category，快照里有。 */
+    public List<SourceBean> getInjectedSources() {
+        List<SourceBean> list = new ArrayList<>();
+        for (SourceBean bean : injectedSources()) list.add(copyInjectedSource(bean, false));
+        return list;
+    }
+
     private java.util.Set<String> injectedExcludedKeys() {
         try {
             String[] arr = gson.fromJson(Hawk.get(INJECTED_EXCLUDED_KEY, "[]"), String[].class);

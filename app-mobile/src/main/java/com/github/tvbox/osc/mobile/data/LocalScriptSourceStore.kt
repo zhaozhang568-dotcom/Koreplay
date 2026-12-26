@@ -39,6 +39,8 @@ object LocalScriptSourceStore {
         val ext: String? = null,
         val header: String? = null,
         val sourceId: String? = null,
+        val category: String? = null,
+        val genre: String? = null,
     )
 
     data class SyncResult(
@@ -57,8 +59,43 @@ object LocalScriptSourceStore {
      * 名字带 [本地] 标记可辨识且能按标签筛选；用户取消过注入的不会被刷新复活
      * （ApiConfig 排除名单），手动长按再注入可恢复。只注入本地脚本，HTTP 源不自动注入。
      */
+    private val dramaDecl = Regex("""(?i)(category|genre)["']?\s*[:=]\s*["'](短剧|short_?drama)["']""")
+
+    /**
+     * 本地脚本是否短剧类：文件名/站源名带短剧标记、脚本声明 category/genre=短剧，
+     * 或实现短剧协议扩展方法（dramaReview/dramaInfo/dramaActor）。只认正信号，
+     * 普通影视脚本不会被误判进短剧。读文件上限 512KB，读不到返回 false。
+     */
+    fun isShortDramaScript(record: Record): Boolean {
+        val label = (record.name + " " + File(record.path).name).lowercase()
+        if (label.contains("短剧") || label.contains("shortdrama") || label.contains("short_drama")) return true
+        if (record.path.isBlank()) return false
+        val text = runCatching {
+            File(record.path).inputStream().use { input ->
+                val buf = ByteArray(512 * 1024)
+                var total = 0
+                while (total < buf.size) {
+                    val n = input.read(buf, total, buf.size - total)
+                    if (n <= 0) break
+                    total += n
+                }
+                String(buf, 0, total, Charsets.UTF_8)
+            }
+        }.getOrDefault("")
+        if (text.isEmpty()) return false
+        return dramaDecl.containsMatchIn(text) ||
+            text.contains("dramaReview") || text.contains("dramaInfo") || text.contains("dramaActor")
+    }
+
+    /** 给本地脚本记录补 category：短剧类写「短剧」，其余保留原值不乱改。 */
+    fun withDetectedCategory(record: Record): Record =
+        if (record.path.isNotBlank() && isShortDramaScript(record) && record.category != "短剧") {
+            record.copy(category = "短剧")
+        } else record
+
     fun autoInjectLocalScripts(list: List<Record> = records()) {
-        list.filter { it.path.isNotBlank() }.forEach { record ->
+        // 注入前现补短剧 category：旧记录/导入覆盖的记录没存 category 也能认
+        list.filter { it.path.isNotBlank() }.map(::withDetectedCategory).forEach { record ->
             val bean = SourceBean().apply {
                 setKey(record.key)
                 setName(if (record.name.startsWith("[本地]")) record.name else "[本地]" + record.name)
@@ -66,7 +103,14 @@ object LocalScriptSourceStore {
                 setApi(record.apiUrl ?: (LocalConfig.toApi(File(record.path)) ?: record.path))
                 setExt(record.ext.orEmpty()); setHeader(record.header.orEmpty())
                 setSearchable(1); setQuickSearch(1); setChangeable(1); setFilterable(1)
-                setCategory("本地注入")
+                // 短剧类本地脚本注入时必须保留 category=短剧，否则短剧模式认不到注入源；
+                // [本地] 标记走 genre 保留标签筛选，非短剧仍 category=本地注入。
+                val cat = record.category?.trim().orEmpty()
+                if (cat.isNotEmpty() && cat != "本地注入") {
+                    setCategory(cat); setGenre(record.genre?.trim()?.ifEmpty { "本地注入" } ?: "本地注入")
+                } else {
+                    setCategory("本地注入"); setGenre(record.genre.orEmpty())
+                }
             }
             runCatching { ApiConfig.get().injectSourceBean(bean, true) }
         }
@@ -149,7 +193,13 @@ object LocalScriptSourceStore {
         }
 
         val catalog = File(directory, LocalConfigSources.SCRIPT_CATALOG_NAME)
-        val needRebuild = added > 0 || removed > 0 || pathsRemapped ||
+        // 已登记脚本补短剧 category（旧记录没有 category 字段，注入后短剧模式认不到）
+        for (i in kept.indices) kept[i] = withDetectedCategory(kept[i])
+        val categoryChanged = kept != records().map { record ->
+            val migrated = migratedPaths[canonicalPathOf(File(record.path))]
+            if (migrated != null && record.path != migrated) record.copy(path = migrated) else record
+        } && kept.any { it.category == "短剧" }
+        val needRebuild = added > 0 || removed > 0 || pathsRemapped || categoryChanged ||
             (kept.isNotEmpty() && !catalog.isFile)
         if (needRebuild) {
             val persisted = runCatching {
@@ -465,7 +515,7 @@ object LocalScriptSourceStore {
             key = "${baseKey}_$keySuffix"
             keySuffix++
         }
-        return Record(
+        val record = Record(
             id = id,
             name = file.nameWithoutExtension,
             key = key,
@@ -473,6 +523,7 @@ object LocalScriptSourceStore {
             type = type,
             sourceId = sourceId,
         )
+        return withDetectedCategory(record)
     }
 
     private fun rebuildAggregate(items: List<Record>, directory: File = managedDirectory()) {
@@ -488,6 +539,8 @@ object LocalScriptSourceStore {
             )
             addFlexibleProperty(site, "ext", item.ext)
             addFlexibleProperty(site, "header", item.header)
+            item.category?.trim()?.takeIf { it.isNotEmpty() }?.let { site.addProperty("category", it) }
+            item.genre?.trim()?.takeIf { it.isNotEmpty() }?.let { site.addProperty("genre", it) }
             site.addProperty("searchable", 1)
             site.addProperty("quickSearch", 1)
             site.addProperty("changeable", 1)

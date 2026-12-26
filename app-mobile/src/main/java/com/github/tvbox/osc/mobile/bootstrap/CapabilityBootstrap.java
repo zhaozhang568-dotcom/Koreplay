@@ -1065,11 +1065,15 @@ public final class CapabilityBootstrap {
     }
 
     /** Self-contained release: builtin plugin packages embedded in the APK are installed on
-     *  first launch and refreshed whenever the embedded copy changes (host update). */
+     *  first launch and refreshed whenever the embedded copy changes (host update).
+     *  A plugin the user explicitly uninstalled stays uninstalled: it is not extracted again
+     *  on restart (and therefore never reappears in plugin management or update prompts)
+     *  until the user reinstalls it from the market or a local file. */
     private static void extractBuiltinPlugins(Context context, ZipFile apk, String abi) throws Exception {
         String prefix = "assets/koreplay/builtin/";
         String suffix = "-" + abi + ".koreplugin";
         File dir = new File(context.getNoBackupFilesDir(), "plugins");
+        Set<String> removed = PluginPackageInstaller.removedPluginIds(context);
         Enumeration<? extends ZipEntry> entries = apk.entries();
         while (entries.hasMoreElements()) {
             ZipEntry entry = entries.nextElement();
@@ -1077,14 +1081,74 @@ public final class CapabilityBootstrap {
             if (entry.isDirectory() || !name.startsWith(prefix) || !name.endsWith(suffix)) continue;
             String fileName = name.substring(prefix.length());
             if (fileName.contains("/")) continue;
+            String id = fileName.substring(0, fileName.length() - suffix.length());
+            if (removed.contains(id)) continue;
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create plugin storage");
+            // An unsigned package the user installed for the same id wins over the embedded copy.
+            File[] unsigned = dir.listFiles((directory, fileName2) ->
+                    fileName2.startsWith(id + "-") && fileName2.endsWith(".unsigned.zip"));
+            if (unsigned != null && unsigned.length > 0) continue;
             File target = new File(dir, fileName);
             byte[] embedded;
             try (InputStream stream = apk.getInputStream(entry)) { embedded = readAll(stream); }
-            if (target.isFile() && target.length() == embedded.length
-                    && hash(target).equals(hex(sha(embedded)))) continue;
+            if (target.isFile()) {
+                if (target.length() == embedded.length
+                        && hash(target).equals(hex(sha(embedded)))) continue;
+                // Never downgrade a newer package the user installed from the market back to the
+                // embedded copy; that would resurrect the "upgrade available" prompt every launch.
+                int[] installedVersion = pluginVersion(target);
+                int[] embeddedVersion = pluginVersion(embedded);
+                if (installedVersion != null && embeddedVersion != null
+                        && compareVersions(installedVersion, embeddedVersion) > 0) continue;
+            }
             atomicWrite(target, new ByteArrayInputStream(embedded));
         }
+    }
+
+    /** pluginVersion from a package's plugin.json, or null when unreadable. */
+    private static int[] pluginVersion(File packageFile) {
+        try (ZipFile zip = new ZipFile(packageFile)) {
+            ZipEntry manifest = zip.getEntry("plugin.json");
+            if (manifest == null) return null;
+            try (InputStream stream = zip.getInputStream(manifest)) {
+                return parseVersion(new JSONObject(new String(readAll(stream), StandardCharsets.UTF_8))
+                        .optString("pluginVersion"));
+            }
+        } catch (Exception unreadable) {
+            return null;
+        }
+    }
+
+    private static int[] pluginVersion(byte[] packageBytes) {
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(packageBytes))) {
+            ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                if ("plugin.json".equals(entry.getName())) {
+                    return parseVersion(new JSONObject(new String(readAll(zip), StandardCharsets.UTF_8))
+                            .optString("pluginVersion"));
+                }
+            }
+        } catch (Exception unreadable) {
+            return null;
+        }
+        return null;
+    }
+
+    private static int[] parseVersion(String version) {
+        if (version == null || !version.matches("[0-9]+(\\.[0-9]+){0,3}")) return null;
+        String[] parts = version.split("\\.");
+        int[] parsed = new int[parts.length];
+        for (int i = 0; i < parts.length; i++) parsed[i] = Integer.parseInt(parts[i]);
+        return parsed;
+    }
+
+    private static int compareVersions(int[] left, int[] right) {
+        for (int i = 0; i < Math.max(left.length, right.length); i++) {
+            int a = i < left.length ? left[i] : 0;
+            int b = i < right.length ? right[i] : 0;
+            if (a != b) return Integer.compare(a, b);
+        }
+        return 0;
     }
     private static void atomicWrite(File target, InputStream stream) throws IOException {        File temporary = File.createTempFile("install-", ".tmp", target.getParentFile());
         try {

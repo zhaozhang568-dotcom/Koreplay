@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.github.tvbox.osc.mobile.bootstrap.StartupFailure
+import com.github.tvbox.osc.mobile.plugins.PluginPackageInstaller
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -149,6 +150,8 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
                 .setNegativeButton("取消", null).setPositiveButton("清除并重启") { _, _ ->
                     File(noBackupFilesDir, "capabilities/plugin-v2").listFiles()?.forEach { it.deleteRecursively() }
                     File(noBackupFilesDir, "plugins").listFiles()?.filter { it.name.endsWith(".koreplugin") || it.name.endsWith(".token") }?.forEach { it.delete() }
+                    // 恢复入口：清掉「已卸载」标记，重启后内嵌插件全部重新释放装回。
+                    PluginPackageInstaller.clearRemovedPlugins(this)
                     android.os.Process.killProcess(android.os.Process.myPid())
                 }.show()
         }

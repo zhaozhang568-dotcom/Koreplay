@@ -74,14 +74,45 @@ object PluginPackageInstaller {
 
     fun installedIds(context: Context): Set<String> = installedPlugins(context).mapTo(mutableSetOf()) { it.id }
 
+    /**
+     * 用户主动卸载过的插件编号。内嵌插件包随本体打包、启动时会释放到插件目录，
+     * 不记这笔账的话卸载后重启就被自动装回来（计算器就是这样，还连带反复提示升级）。
+     * 手动/市场重新安装同一插件时清掉标记；启动失败页「清除旧插件并重启」清全部标记恢复内嵌。
+     */
+    @JvmStatic
+    fun removedPluginIds(context: Context): Set<String> =
+        context.getSharedPreferences(REMOVED_PREFS, Context.MODE_PRIVATE)
+            .getStringSet(REMOVED_KEY, emptySet())?.toSet() ?: emptySet()
+
+    @JvmStatic
+    fun clearRemovedPlugins(context: Context) {
+        context.getSharedPreferences(REMOVED_PREFS, Context.MODE_PRIVATE)
+            .edit().remove(REMOVED_KEY).commit()
+    }
+
+    private fun markRemoved(context: Context, id: String) {
+        val prefs = context.getSharedPreferences(REMOVED_PREFS, Context.MODE_PRIVATE)
+        // commit 同步落盘：卸载完立刻杀进程/重启也不能丢标记，否则内嵌包又被释放回来。
+        prefs.edit().putStringSet(REMOVED_KEY, removedPluginIds(context) + id).commit()
+    }
+
+    private fun clearRemoved(context: Context, id: String) {
+        val removed = removedPluginIds(context)
+        if (id !in removed) return
+        context.getSharedPreferences(REMOVED_PREFS, Context.MODE_PRIVATE)
+            .edit().putStringSet(REMOVED_KEY, removed - id).commit()
+    }
+
     @Synchronized
     fun uninstall(context: Context, id: String): Boolean {
         require(id.matches(Regex("[a-z][a-z0-9-]{0,39}"))) { "插件编号无效" }
         val files = File(context.noBackupFilesDir, "plugins").listFiles { file ->
             file.isFile && file.name.startsWith("$id-") &&
                 (file.name.endsWith(".koreplugin") || file.name.endsWith(".unsigned.zip"))
-        } ?: return true
-        return files.all { it.delete() }
+        }
+        val removed = files?.all { it.delete() } ?: true
+        if (removed) markRemoved(context, id)
+        return removed
     }
 
     @Synchronized
@@ -113,6 +144,7 @@ object PluginPackageInstaller {
                 val abi = pickAbi(request)
                 val destination = File(root, "$id-$abi.unsigned.zip")
                 Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                clearRemoved(context, id)
                 android.util.Log.i("PluginInstaller", "Installed unsigned $id ($abi)")
                 return InstalledPlugin(
                     id, abi, request.optString("pluginVersion", "未知"), destination,
@@ -144,6 +176,7 @@ object PluginPackageInstaller {
             val abi = manifest.getJSONArray("abis").getString(0)
             val destination = File(root, "$id-$abi.koreplugin")
             Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            clearRemoved(context, id)
             android.util.Log.i("PluginInstaller", "Installed $id ($abi)")
             return InstalledPlugin(
                 id, abi, manifest.optString("pluginVersion", "未知"), destination,
@@ -298,6 +331,8 @@ object PluginPackageInstaller {
     private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
+    private const val REMOVED_PREFS = "plugin-removed"
+    private const val REMOVED_KEY = "ids"
     internal const val MAX_PACKAGE_SIZE = 256L * 1024 * 1024
     private const val MAX_MANIFEST_SIZE = 8 * 1024 * 1024
     private const val MAX_SIGNATURE_SIZE = 64 * 1024

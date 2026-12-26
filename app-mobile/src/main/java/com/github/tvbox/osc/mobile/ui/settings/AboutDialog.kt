@@ -146,7 +146,7 @@ internal fun AboutDialog(
             tags = listOf("第三方服务"),
         )
         Text(
-            "© 2026 劈卡",
+            "© 2027 尘醉流年",
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             textAlign = TextAlign.Center,

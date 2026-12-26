@@ -52,8 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-private const val ProjectUrl = "https://github.com/ingriddaleusag-dotcom/Koreplay"
-private const val SiteUrl = "https://ingriddaleusag-dotcom.github.io/Koreplay-site"
+private const val ProjectUrl = "https://github.com/zhaozhang568-dotcom/Koreplay"
+private const val SiteUrl = "https://github.com/zhaozhang568-dotcom/Koreplay"
 
 /*
  * 关于：应用图标 + 名字 + 版本做头图，下面是一组链接卡片（官网、源码）、开源协议卡片和两条提醒，
@@ -198,7 +198,15 @@ private fun AboutHero(version: String) {
                 .background(scheme.primary.copy(alpha = 0.10f))
                 .padding(horizontal = 10.dp, vertical = 3.dp),
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "基于 Koreplay 二次开发",
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(4.dp))
         Text(
             "面向 Android 手机与平板的原生媒体播放器",
             fontSize = 12.5.sp,

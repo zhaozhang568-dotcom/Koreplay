@@ -2175,7 +2175,7 @@ public class ApiConfig {
         return removed;
     }
 
-    /** 删站源时清注入快照与排除名单（文件进 .deleted 后重新放回还能自动注入）。 */
+    /** 删站源时清注入快照与排除名单（本地脚本文件由删除入口直接删，重新放回还能自动注入）。 */
     public synchronized void clearInjectedSource(String key) {
         if (key == null || key.isEmpty()) return;
         List<SourceBean> list = injectedSources();

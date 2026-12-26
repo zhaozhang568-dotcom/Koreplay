@@ -983,7 +983,16 @@ private fun CustomSourcesManagerDialog(
                 onDismissRequest = { deleting = null },
                 containerColor = scheme.surface,
                 title = { Text("删除自定义站源", color = scheme.onSurface) },
-                text = { Text("确定删除“${record.name}”吗？", color = scheme.onSurfaceVariant) },
+                text = {
+                    Text(
+                        if (record.path.isNotBlank()) {
+                            "确定删除“${record.name}”吗？本地脚本文件将被直接删除，不可恢复。"
+                        } else {
+                            "确定删除“${record.name}”吗？"
+                        },
+                        color = scheme.onSurfaceVariant,
+                    )
+                },
                 confirmButton = {
                     TextButton(onClick = {
                         onDelete(record) { ok ->

@@ -301,7 +301,7 @@ object LocalScriptSourceStore {
         val current = records()
         val target = current.firstOrNull { it.id == id } ?: return false
         val merged = current.filterNot { it.id == id }
-        // 删除走 .deleted 回收不删文件（deleteManagedScriptFile），注入快照一并清掉不复活
+        // 用户明确删除单个本地脚本：直接删文件（deleteManagedScriptFile），注入快照/排除名单一并清掉，刷新不复活
         runCatching { ApiConfig.get().clearInjectedSource(target.key) }
         deleteManagedScriptFile(target, merged, directory)
         if (merged.isEmpty()) {
@@ -523,9 +523,11 @@ object LocalScriptSourceStore {
     }
 
     /**
-     * 用户明确删除单个站源时，也不直接删文件：移进目录内 .deleted/ 回收区
-     * （不参与刷新扫描、不会被重新登记），误删可去该文件夹找回；
-     * 移动失败就原地保留，宁可下次刷新重新登记也不丢文件。
+     * 用户明确长按删除单个本地脚本并确认后，直接永久删除该 .py/.js 文件本身，
+     * 不进 .deleted 回收区、不可恢复（确认弹窗已写明）。只删登记路径指向的
+     * 这一个文件：不在受管目录内、或还有其他登记共用同一路径时不删。
+     * 自动路径（删聚合接口 deleteAll、刷新同步、取消注入、覆盖安装）不走这里，
+     * 永不自动删文件，只清登记/注入。
      */
     private fun deleteManagedScriptFile(target: Record, remaining: List<Record>, directory: File) {
         if (target.path.isBlank()) return
@@ -534,19 +536,7 @@ object LocalScriptSourceStore {
         if (!isInside(canonical, canonicalPathOf(directory))) return
         if (remaining.any { it.path.isNotBlank() && canonicalPathOf(File(it.path)) == canonical }) return
         if (!file.isFile) return
-        runCatching {
-            val trash = File(directory, ".deleted").apply { mkdirs() }
-            var dest = File(trash, file.name)
-            if (dest.exists()) {
-                val stamp = System.currentTimeMillis()
-                dest = File(trash, file.nameWithoutExtension + "-" + stamp + "." + file.extension)
-            }
-            if (!file.renameTo(dest)) {
-                file.copyTo(dest, overwrite = false)
-                // 复制成功才移除原位置；复制失败抛错走外层保留原文件
-                file.delete()
-            }
-        }
+        runCatching { file.delete() }
     }
 
     private fun canonicalPathOf(file: File): String = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }

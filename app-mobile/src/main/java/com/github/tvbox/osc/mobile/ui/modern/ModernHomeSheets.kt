@@ -264,7 +264,7 @@ internal fun ModernSiteSheet(
         val message = buildString {
             append("确定删除「${target.name}」吗？")
             if (isLocalScript) {
-                append("\n本地脚本文件移到 .deleted 回收区，不直接删文件，可去该文件夹找回。")
+                append("\n本地脚本文件将被直接删除，不可恢复。")
             } else {
                 append("\n此操作不可恢复。")
             }
@@ -287,7 +287,7 @@ internal fun ModernSiteSheet(
                     LocalScriptSourceStore.deleteRecordByKey(target.key)
                     ApiConfig.get().removeSource(target.key)
                     removedKeys = removedKeys + target.key
-                    Toast.makeText(context, "已删除，脚本在 .deleted 回收区", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "已删除，脚本文件已直接删除", Toast.LENGTH_SHORT).show()
                 }
             },
         )

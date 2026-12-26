@@ -127,15 +127,18 @@ private fun DanmakuShellGroup() {
     }
 }
 
-/** 影视车弹幕没有 /health，直接探测一次搜索请求，HTTP 通即算可用 */
+/** 按 LogVar 协议探测：/api/v2/search/anime 返回 success/animes 才算可用，避免假阳性 */
 private suspend fun pingShell(base: String): Boolean = withContext(Dispatchers.IO) {
     if (base.isBlank()) return@withContext false
     try {
-        val connection = URL("${base.trimEnd('/')}/search?source=爱&key=test").openConnection() as HttpURLConnection
+        val connection = URL("${base.trimEnd('/')}/api/v2/search/anime?keyword=test").openConnection() as HttpURLConnection
         connection.connectTimeout = 5000
-        connection.readTimeout = 5000
+        connection.readTimeout = 8000
         connection.requestMethod = "GET"
-        val ok = connection.responseCode in 200..499
+        val ok = connection.responseCode == 200 &&
+            connection.inputStream.bufferedReader().readText().let {
+                it.contains("\"success\"") || it.contains("\"animes\"")
+            }
         connection.disconnect()
         ok
     } catch (e: Exception) {

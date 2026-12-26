@@ -1,5 +1,6 @@
 package com.github.tvbox.osc.mobile.ui.settings
 
+import com.github.tvbox.osc.api.DanmakuApi
 import com.orhanobut.hawk.Hawk
 
 /**
@@ -19,11 +20,21 @@ object DanmakuServiceConfig {
         set(value) {
             val normalized = value.trim().trimEnd('/')
             if (normalized.isEmpty()) Hawk.delete(KEY_DANMAKU_SHELL_BASE) else Hawk.put(KEY_DANMAKU_SHELL_BASE, normalized)
+            DanmakuApi.setCustomApi(normalized.ifEmpty { LogvarSources.load().firstOrNull()?.url.orEmpty() })
         }
 
-    /** 实际使用的影视车弹幕地址：填了优先用填的，没填回退 LogVar 列表第一个 */
+    /**
+     * 实际使用的影视车弹幕地址：填了优先用填的，没填回退 LogVar 列表第一个。
+     * 播放页自动匹配走 DanmakuApi（只认 DANMU_API 自定义接口），手动搜索走
+     * LogVar 列表——两处都不读本框，所以这里把生效地址同步进 DanmakuApi，
+     * 否则填了 LogVar 地址检测通、播放页却不加载（旧版已填的也在此迁移）。
+     */
     val danmakuShellBase: String
-        get() = danmakuShellBaseFilled.ifEmpty { LogvarSources.load().firstOrNull()?.url.orEmpty() }
+        get() {
+            val effective = danmakuShellBaseFilled.ifEmpty { LogvarSources.load().firstOrNull()?.url.orEmpty() }
+            if (effective.isNotEmpty()) DanmakuApi.setCustomApi(effective)
+            return effective
+        }
 
     val danmakuShellAvailable: Boolean get() = danmakuShellBase.isNotEmpty()
 }

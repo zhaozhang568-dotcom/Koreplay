@@ -240,9 +240,13 @@ internal object ShellDanmakuApi {
 
 internal object DanmakuSearchApi {
 
-    /** 用户自建接口（仅 LogVar 型） */
-    fun sources(): List<DanmakuApiSource> =
-        LogvarSources.load().map { DanmakuApiSource(it.id, it.name, it.url) }
+    /** 用户自建接口（仅 LogVar 型）；影视车弹幕框填的地址优先排第一 */
+    fun sources(): List<DanmakuApiSource> {
+        val filled = com.github.tvbox.osc.mobile.ui.settings.DanmakuServiceConfig.danmakuShellBaseFilled
+        val list = LogvarSources.load().map { DanmakuApiSource(it.id, it.name, it.url) }
+        return if (filled.isEmpty()) list
+        else listOf(DanmakuApiSource("yingshiche", "影视车弹幕", filled)) + list.filter { it.url != filled }
+    }
 
     /** GET {base}/api/v2/search/anime?keyword=…（dandanplay v2 协议） */
     suspend fun search(source: DanmakuApiSource, keyword: String): List<DanmakuSearchItem> =
@@ -430,8 +434,10 @@ internal fun DanmakuSearchSheet(
         }
     }
 
-    // 壳子源：服务地址配了才有这个 tab，tab/单字源/结果走记忆态
-    val shellAvailable = com.github.tvbox.osc.mobile.ui.settings.DanmakuServiceConfig.danmakuShellAvailable
+    // 影视车弹幕框填的是 LogVar 地址（/api/v2 协议），不是壳子源的
+    // /search?source=&key= 协议；再开壳子源 tab 手动搜索必然失败，
+    // 故不开此 tab，地址已并入下方自定义 LogVar 列表优先搜索。
+    val shellAvailable = false
     var apiTab by remember { mutableStateOf(apiAvailable && DanmakuSearchMemory.apiTab) }
     var shellTab by remember {
         mutableStateOf(!apiTab && shellAvailable && DanmakuSearchMemory.shellTab)

@@ -446,6 +446,10 @@ public class DanmakuApi {
     }
 
     private static String getApiUrl() {
+        // 影视车弹幕框（danmaku_shell_base）填的 LogVar 地址最优先：
+        // 播放页自动匹配只走这里，不读设置页那个框，不优先就填了也不加载。
+        String shell = Hawk.get("danmaku_shell_base", "");
+        if (!TextUtils.isEmpty(shell) && !TextUtils.isEmpty(shell.trim())) return shell.trim();
         String custom = Hawk.get(HawkConfig.DANMU_API, "");
         if (!TextUtils.isEmpty(custom)) return custom.trim();
         return ApiConfig.get().getDanmaku().trim();

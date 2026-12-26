@@ -1,0 +1,9 @@
+{
+  "pluginId": "proxy",
+  "pluginVersion": "0.1.0",
+  "title": "代理",
+  "description": "HTTP/SOCKS5 代理配置管理、连通测试与启用切换，自己选择装不装。",
+  "requires": ["ui"],
+  "capabilities": ["proxy.config", "proxy.test"],
+  "abis": ["arm64-v8a", "armeabi-v7a"]
+}

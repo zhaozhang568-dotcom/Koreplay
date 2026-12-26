@@ -44,8 +44,17 @@ internal class MarketRepository(private val context: Context) {
     private val cache = File(context.noBackupFilesDir, "market/catalog.json")
     private val cacheLock = Any()
     private val network = MarketNetwork()
-    // 影视车自己的插件市场为默认源；用户在市场配置里改过地址则以用户填写的为准。
-    val sourceUrl: String get() = preferences.getString("source", DEFAULT_MARKET_SOURCE).orEmpty()
+    // 浏览插件市场直接用影视车自己的市场，地址预填好，不需要用户自己填写；
+    // 旧版本保存的空白或官方 Koreplay 市场地址自动迁移覆盖为影视车官网清单。
+    val sourceUrl: String get() {
+        val saved = preferences.getString("source", DEFAULT_MARKET_SOURCE).orEmpty().trim()
+        if (saved.isNotBlank() && !isOfficialMarketSource(saved)) return saved
+        if (saved != DEFAULT_MARKET_SOURCE) {
+            preferences.edit().putString("source", DEFAULT_MARKET_SOURCE).putLong("checkedAt", 0).apply()
+            synchronized(cacheLock) { cache.delete() }
+        }
+        return DEFAULT_MARKET_SOURCE
+    }
     val proxyPrefix: String get() = preferences.getString("proxy", "").orEmpty()
     val checkedAt: Long get() = preferences.getLong("checkedAt", 0)
     val homeUpdateNoticesEnabled: Boolean get() = preferences.getBoolean("homeNotices", true)
@@ -60,9 +69,11 @@ internal class MarketRepository(private val context: Context) {
     }
 
     fun saveSource(source: String, prefix: String) = synchronized(cacheLock) {
-        if (source.isNotBlank()) marketDownloadAddress(source, prefix)
-        val changed = source != sourceUrl
-        preferences.edit().putString("source", source).putString("proxy", prefix).putLong("checkedAt", 0).commit()
+        // 留空或填官方地址都直接落到影视车自己的市场，不需要用户自己填写。
+        val effective = source.trim().takeIf { it.isNotBlank() && !isOfficialMarketSource(it) } ?: DEFAULT_MARKET_SOURCE
+        marketDownloadAddress(effective, prefix)
+        val changed = effective != sourceUrl
+        preferences.edit().putString("source", effective).putString("proxy", prefix).putLong("checkedAt", 0).commit()
         if (changed) cache.delete()
         Unit
     }
@@ -202,6 +213,11 @@ internal class MarketRepository(private val context: Context) {
         context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
         return true
+    }
+
+    private fun isOfficialMarketSource(source: String): Boolean {
+        val value = source.lowercase()
+        return "ingriddaleusag-dotcom" in value || "koreplay-site" in value
     }
 
     companion object {

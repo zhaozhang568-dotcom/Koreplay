@@ -118,6 +118,13 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         mMpv.setOptionString("demuxer-max-bytes", "64MiB");
         mMpv.setOptionString("demuxer-max-back-bytes", "32MiB");
         // 内置字幕渲染；外挂字幕由上层后续单独接 sub-add
+        // 音频输出显式声明：不写死时个别机型默认 ao 选错/初始化失败会
+        // 有画面没声音（Emby MKV 的 DTS/AC3 5.1 尤其明显）；声道 auto-safe
+        // 按设备能力下混，5.1 音轨在手机扬声器/耳机上也能出声。
+        mMpv.setOptionString("ao", "audiotrack,opensles");
+        mMpv.setOptionString("audio-channels", "auto-safe");
+        mMpv.setOptionString("ad-lavc-downmix", "yes");
+        mMpv.setOptionString("aid", "auto");
         mMpv.setOptionString("sub-auto", "fuzzy");
         mMpv.setOptionString("subs-fallback", "yes");
     }

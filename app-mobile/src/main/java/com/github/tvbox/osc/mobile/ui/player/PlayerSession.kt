@@ -174,8 +174,24 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         private set
     var engine by mutableIntStateOf(Hawk.get<Int>(HawkConfig.PLAY_TYPE, 2))
         private set
-    /** 已为哪一集因 Emby 音轨标记切过 MPV：同集手动切回/失败换内核不再强切。 */
-    private var mpvForcedTitle: String? = null
+    /**
+     * Emby 音轨强切 MPV 的抑制请求号：手动切内核/失败自动换内核时记下
+     * 当前 requestId，内部重播（copy 同号）不再强切免得来回抢；下次
+     * 重新点播是新 requestId，照样强切。此前按片名只强切一次，失败
+     * 自动切回 EXO 后同集再播永远不再强切，《魔女》就这样一直没声音。
+     */
+    private var mpvSuppressRequestId: Int = -1
+
+    /** Emby 直连地址形态（标记被推送源解析剥掉/历史旧地址时兜底识别）。 */
+    private fun isEmbyStreamUrl(url: String): Boolean {
+        val u = url.lowercase()
+        val embyPath = (u.contains("/videos/") || u.contains("%2fvideos%2f")) &&
+            u.contains("stream") && (u.contains("api_key") || u.contains("mediasourceid"))
+        if (!embyPath) return false
+        // MP4/WebM/MOV 多为 AAC，EXO 能解不强切；其余容器按 AC3/DTS 处理
+        return !(u.contains("stream.mp4") || u.contains("stream.webm") ||
+            u.contains("stream.mov") || u.contains("stream.m4v"))
+    }
     /** 当前地址的解析器名，空 = 直连 */
     var parseFrom by mutableStateOf("")
         private set
@@ -592,16 +608,19 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
 
     /** 起播：同一个 videoView 反复换地址，不新建实例 */
     fun play(request: PlayRequest) {
-        // Emby 默认音轨是 DTS/TrueHD/AC3/EAC3 等 EXO 解不了的编码时，地址带
-        // yingshiche_mpv=1 标记（经节点中继时是编码后的 %3D）：只把这一集
-        // 切到 MPV 本地解码才有声音，不写 Hawk、不改默认内核设置；
-        // 同集只强切一次，用户手动切回或失败自动换内核不再抢。
-        if (engine == 2 && mpvForcedTitle != request.title &&
-            (request.url.contains("yingshiche_mpv=1") || request.url.contains("yingshiche_mpv%3D1"))
-        ) {
+        // Emby 音轨是 DTS/TrueHD/AC3/EAC3 等 EXO 解不了的编码时，地址带
+        // yingshiche_mpv=1 标记（经节点中继时是编码后的 %3D/%253D）：切到
+        // MPV 本地解码才有声音，不写 Hawk、不改默认内核设置。标记被推送源
+        // 解析剥掉或从历史旧地址进来时，按 Emby 直连地址形态兜底识别。
+        // 当前内核不管 EXO 还是 IJK 都强切；手动切回/失败换内核只抑制
+        // 本次请求（内部重播同 requestId），重新点播照样强切。
+        val mpvMarked = request.url.contains("yingshiche_mpv=1") ||
+            request.url.contains("yingshiche_mpv%3D1", ignoreCase = true) ||
+            request.url.contains("yingshiche_mpv%253D1", ignoreCase = true) ||
+            isEmbyStreamUrl(request.url)
+        if (engine != 3 && mpvMarked && request.requestId != mpvSuppressRequestId) {
             engine = 3
-            mpvForcedTitle = request.title
-            toast("Emby 音轨 EXO 解不了，已切 MPV 播放（不改默认内核）")
+            toast("Emby 音轨已切 MPV 播放（不改默认内核）")
         }
         val capability = if (engine == 1) "ijk" else "media3"
         if (engine != 3 && !com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability(capability)) {
@@ -1061,6 +1080,8 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         triedEngines.clear()
         Hawk.put(HawkConfig.PLAY_TYPE, type)
         val current = request ?: return
+        // 用户手动切的内核本次请求内不被 Emby 强切抢回去
+        mpvSuppressRequestId = current.requestId
         val position = videoView.currentPosition.coerceAtLeast(0L)
         liveRecoveryAttempted = false
         if (refreshLivePlayback()) return
@@ -2362,6 +2383,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         mpvRecoveryStage = 2
         triedEngines.add(3)
         engine = 2
+        mpvSuppressRequestId = current.requestId
         toast("MPV 播不了，已自动切 EXO")
         message = ""
         val position = videoView.currentPosition.coerceAtLeast(0L)
@@ -2387,6 +2409,8 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         val fromName = when (engine) { 1 -> "IJK"; 3 -> "MPV"; else -> "EXO" }
         val toName = when (next) { 1 -> "IJK"; 3 -> "MPV"; else -> "EXO" }
         engine = next
+        // 失败换内核的内部重播不再被 Emby 强切抢回 MPV 来回循环
+        if (next != 3) mpvSuppressRequestId = current.requestId
         toast("$fromName 播不了，已自动切 $toName")
         message = ""
         val position = videoView.currentPosition.coerceAtLeast(0L)

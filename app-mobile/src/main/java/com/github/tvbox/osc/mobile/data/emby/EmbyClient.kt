@@ -283,23 +283,23 @@ object EmbyClient {
                 .substringBefore(',').trim().lowercase()
             val ext = if (container.isNotBlank()) ".$container" else ""
 
-            // 默认音轨（IsDefault 优先，否则第一条音频轨）EXO 能不能解
+            // 任一音轨 EXO 解不了就切 MPV：只看默认轨会漏——服务器标的默认轨
+            // 与播放器实际选的轨（语言偏好/轨道记忆）未必一致，《魔女》就是
+            // 标记没带上或带上了没生效、EXO 静默跳过音轨还是没声音。
+            // MKV/TS 等容器几乎必带 AC3/DTS，编码报告再说是 AAC 也一并切，
+            // MPV 全都能解；MP4/WebM 的 AAC 仍走 EXO 不拖 4K。
             val streams = src.optJSONArray("MediaStreams")
-            var audioCodec = ""
-            var fallbackCodec = ""
+            val audioCodecs = mutableListOf<String>()
             if (streams != null) {
                 for (i in 0 until streams.length()) {
                     val st = streams.optJSONObject(i) ?: continue
                     if (!st.optString("Type").equals("Audio", ignoreCase = true)) continue
-                    if (fallbackCodec.isBlank()) fallbackCodec = st.optString("Codec").lowercase()
-                    if (st.optBoolean("IsDefault", false)) {
-                        audioCodec = st.optString("Codec").lowercase()
-                        break
-                    }
+                    audioCodecs += st.optString("Codec").lowercase()
                 }
             }
-            if (audioCodec.isBlank()) audioCodec = fallbackCodec
-            val needMpv = audioCodec !in EXO_AUDIO
+            val riskyContainer = container in setOf("mkv", "ts", "m2ts", "avi", "wmv", "flv", "mpg", "mpeg")
+            val needMpv = riskyContainer || audioCodecs.isEmpty() ||
+                audioCodecs.any { it !in EXO_AUDIO }
 
             val url = "${base()}/Videos/${item.id}/stream$ext" +
                 "?Static=true&MediaSourceId=${enc(msId)}" +

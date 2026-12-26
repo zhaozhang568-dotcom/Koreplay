@@ -1770,7 +1770,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         adoptedSeamlessToken = null
         clearSubtitleOutput()
         backgroundPlayback = false
-        KeepAlive.release(appContext, KeepAlive.Reason.VIDEO)
+        KeepAlive.release(appContext, KeepAlive.Reason.VIDEO, immediate = true)
         BackgroundPlaybackService.disable(appContext, this)
         runCatching { appContext.unregisterReceiver(noisyReceiver) }
         resetSegments()

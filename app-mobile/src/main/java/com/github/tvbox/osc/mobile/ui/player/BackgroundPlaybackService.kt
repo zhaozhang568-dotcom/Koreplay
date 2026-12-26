@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -120,6 +121,7 @@ internal class BackgroundServiceStateMachine {
 
 internal class BackgroundPlaybackService : Service() {
     private lateinit var mediaSession: MediaSessionCompat
+    private var wakeLock: PowerManager.WakeLock? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val refresh = Runnable { refreshNotification() }
 
@@ -130,6 +132,11 @@ internal class BackgroundPlaybackService : Service() {
             lifecycle.onServiceCreated()
         }
         createNotificationChannel()
+        // 后台听视频此前没有唤醒锁：熄屏后 CPU 睡下、进程更容易被回收。
+        // 播放中持锁（刷新循环续期），暂停/销毁释放。
+        wakeLock = (getSystemService(Context.POWER_SERVICE) as? PowerManager)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Yingshiche:BackgroundPlayback")
+            ?.apply { setReferenceCounted(false) }
         mediaSession = MediaSessionCompat(this, "KoreplayPlayback").apply {
             setFlags(
                 MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or
@@ -175,8 +182,20 @@ internal class BackgroundPlaybackService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /** 划掉最近任务：正在后台播放就重申前台不跟着死，没在播才停。 */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (activePlayer()?.playing == true) {
+            promoteToForeground()
+            refreshNotification()
+        } else {
+            stopIfIdle()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
         if (::mediaSession.isInitialized) {
             mediaSession.isActive = false
             mediaSession.release()
@@ -247,6 +266,11 @@ internal class BackgroundPlaybackService : Service() {
         val inFg = synchronized(stateLock) { lifecycle.inForeground }
         if (!inFg) return
         val player = activePlayer() ?: return
+        if (player.playing) {
+            runCatching { wakeLock?.acquire(15 * 60_000L) }
+        } else {
+            runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        }
         val actions = PlaybackStateCompat.ACTION_PLAY or
             PlaybackStateCompat.ACTION_PAUSE or
             PlaybackStateCompat.ACTION_PLAY_PAUSE or
@@ -300,6 +324,8 @@ internal class BackgroundPlaybackService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(playing)
             .addAction(android.R.drawable.ic_media_previous, if (player?.live == true) "上一台" else "上一集", actionIntent(ACTION_PREVIOUS, 1))
             .addAction(

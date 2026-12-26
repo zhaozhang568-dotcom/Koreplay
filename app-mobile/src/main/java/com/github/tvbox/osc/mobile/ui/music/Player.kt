@@ -188,7 +188,7 @@ internal object Player {
             runCatching { exo?.pause() }
             playing = false
             preparing = false
-            appContext?.let { KeepAlive.release(it, KeepAlive.Reason.MUSIC) }
+            appContext?.let { KeepAlive.release(it, KeepAlive.Reason.MUSIC, immediate = true) }
             onStateChanged?.invoke()
         }
     }

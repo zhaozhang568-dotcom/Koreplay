@@ -1,6 +1,7 @@
 package com.github.tvbox.osc.mobile.data.keepalive
 
 import android.app.Activity
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -13,6 +14,7 @@ import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -20,28 +22,64 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.github.tvbox.osc.mobile.MainActivity
 import com.github.tvbox.osc.mobile.ui.music.MusicPlaybackService
 
 /**
- * 防杀进程保活：播放 / 音乐 / 下载进行时拉起前台服务（低优先级通知 + 部分唤醒锁；
+ * 防杀进程保活：播放 / 音乐 / 下载进行时拉起前台服务（低重要级可见通知 + 唤醒锁 + WiFi 锁；
  * 音乐时保活通知挂 MusicPlaybackService 的 MediaSession，系统媒体控制只认一个 session），
- * 全部结束自动停。另监听本应用的音频输出（AudioManager 播放配置）：只要有声音在出
- * 就保活，停声后延迟释放（切歌/切集/缓冲间隙不误放）。各品牌 ROM 的后台管理仍可能强杀，
+ * 服务心跳周期性重申前台状态，划掉最近任务也重拉。暂停/出错/播完不立刻释放：
+ * 视频与音乐留 10 分钟宽限（切后台被系统暂停、切歌切集、自动换源间隙都不误放，
+ * 宽限期通知改「已暂停 · 保活中」且放开唤醒/WiFi 锁省电），明确停止/退出才立即释放。
+ * 另监听本应用的音频输出（AudioManager 播放配置）：只要有声音在出就保活，停声后延迟释放。
+ * 服务已在跑时只刷新通知，不再反复 startForegroundService（后台重复启动会被系统限制/记账）。
+ * 各品牌 ROM 的后台管理仍可能强杀，
  * 需配合设置页的通用引导：开通知权限（前台通知挂得住）、忽略电池优化、
  * 并在手机自带的后台/自启动管理里放行影视车、锁定最近任务。
  */
 object KeepAlive {
-    enum class Reason(val label: String) {
-        VIDEO("视频播放中"),
-        MUSIC("音乐播放中"),
-        AUDIO("音频输出中"),
-        DOWNLOAD("下载中"),
+    enum class Reason(val label: String, val pausedLabel: String) {
+        VIDEO("视频播放中", "视频已暂停 · 保活中"),
+        MUSIC("音乐播放中", "音乐已暂停 · 保活中"),
+        AUDIO("音频输出中", "音频已暂停 · 保活中"),
+        DOWNLOAD("下载中", "下载中"),
     }
 
     private val active = mutableSetOf<Reason>()
+
+    // 待释放宽限：暂停/出错/播完先挂起，宽限内恢复播放自动取消；到期才真正释放。
+    private val pendingReleases = mutableMapOf<Reason, Runnable>()
+
+    // 上次发给服务的通知状态：没变化就不重复启动/刷新前台服务。
+    private var lastState: State? = null
+
+    /** 保活服务要展示/执行的状态：通知文案、FGS 类型、是否挂音乐 session、是否持锁。 */
+    data class State(
+        val label: String,
+        val type: String,
+        val music: Boolean,
+        val holdLocks: Boolean,
+    )
+
+    @Synchronized
+    fun currentState(): State? {
+        if (active.isEmpty()) return null
+        val label = active.joinToString(" · ") { reason ->
+            if (reason in pendingReleases) reason.pausedLabel else reason.label
+        }
+        val type = if (active == setOf(Reason.DOWNLOAD)) "dataSync" else "mediaPlayback"
+        val holdLocks = active.any { it !in pendingReleases }
+        return State(label, type, Reason.MUSIC in active, holdLocks)
+    }
+
+    /** 服务被系统销毁（进程还在）时清掉已发状态，下次 acquire 重新启动服务。 */
+    @Synchronized
+    fun onServiceDestroyed() {
+        lastState = null
+    }
 
     // 当前前台 Activity（MobileRoot 绑定）：首次播放时用它弹系统通知权限请求。
     // 保活的调用方拿的都是 applicationContext，弹不了权限框，故单独绑定。
@@ -82,7 +120,6 @@ object KeepAlive {
     // ---- 音频输出监听：有声保活、无声释放 ----
     private val mainHandler = Handler(Looper.getMainLooper())
     private var audioWatchStarted = false
-    private var pendingAudioRelease: Runnable? = null
 
     /**
      * 注册音频播放监听（幂等，应用启动时调一次）。只认本应用 UID 且状态为
@@ -127,60 +164,112 @@ object KeepAlive {
             (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.isMusicActive == true
         }.getOrDefault(false))
         if (sounding) {
-            pendingAudioRelease?.let { mainHandler.removeCallbacks(it) }
-            pendingAudioRelease = null
             acquire(context, Reason.AUDIO)
-        } else if (Reason.AUDIO in active && pendingAudioRelease == null) {
-            // 停声后延迟 8 秒再释放：切歌/切集/缓冲的短暂无声不误放保活
-            val release = Runnable {
-                pendingAudioRelease = null
-                release(context, Reason.AUDIO)
-            }
-            pendingAudioRelease = release
-            mainHandler.postDelayed(release, AUDIO_RELEASE_DELAY_MS)
+        } else {
+            // 停声后走 release 的宽限（8 秒）：切歌/切集/缓冲的短暂无声不误放保活
+            release(context, Reason.AUDIO)
         }
     }
-
-    private const val AUDIO_RELEASE_DELAY_MS = 8_000L
 
     /** AudioPlaybackConfiguration.PLAYER_STATE_STARTED（隐藏常量，反射比较用）。 */
     private const val PLAYER_STATE_STARTED = 2
 
     @Synchronized
     fun acquire(context: Context, reason: Reason) {
+        // 宽限期内恢复播放：取消待释放
+        pendingReleases.remove(reason)?.let { mainHandler.removeCallbacks(it) }
         active.add(reason)
         // 首次播放请求通知权限（下载不弹，避免没播放先被打扰）
         if (reason != Reason.DOWNLOAD) maybeRequestNotificationPermission(context)
         val ctx = context.applicationContext
         // 兜底：任何一次保活都顺带确保音频监听已注册（启动时已注册则直接返回）
         if (reason != Reason.AUDIO) startAudioWatch(ctx)
-        val label = active.joinToString(" · ") { it.label }
-        val type = if (active == setOf(Reason.DOWNLOAD)) "dataSync" else "mediaPlayback"
         // 音乐保活对接系统媒体控制：已在跑的音乐 MediaSession 刷新一遍状态，
         // 保活通知再挂同一 token，系统媒体面板/锁屏控制不断档、不出两个 session 打架。
         if (Reason.MUSIC in active) {
             runCatching { MusicPlaybackService.refreshIfRunning() }
         }
-        runCatching {
-            ContextCompat.startForegroundService(
-                ctx,
-                Intent(ctx, KeepAliveService::class.java)
-                    .putExtra(KeepAliveService.EXTRA_LABEL, label)
-                    .putExtra(KeepAliveService.EXTRA_TYPE, type)
-                    .putExtra(KeepAliveService.EXTRA_MUSIC, Reason.MUSIC in active),
-            )
+        refreshService(ctx)
+    }
+
+    /**
+     * 释放一个保活原因。默认走宽限（视频/音乐 10 分钟、音频 8 秒、下载立即）：
+     * 切后台被系统暂停、缓冲/换源/切集间隙都不立刻放掉前台服务，进程不被杀、
+     * 回前台能接着播；宽限内 acquire 同一原因自动取消。明确停止/退出传 immediate=true。
+     */
+    @Synchronized
+    fun release(context: Context, reason: Reason, immediate: Boolean = false) {
+        if (reason !in active) return
+        val ctx = context.applicationContext
+        if (!immediate && reason !in pendingReleases) {
+            val graceMs = when (reason) {
+                Reason.VIDEO, Reason.MUSIC -> PAUSED_GRACE_MS
+                Reason.AUDIO -> AUDIO_GRACE_MS
+                Reason.DOWNLOAD -> 0L
+            }
+            if (graceMs > 0) {
+                val task = Runnable {
+                    synchronized(this@KeepAlive) {
+                        pendingReleases.remove(reason)
+                        removeReason(ctx, reason)
+                    }
+                }
+                pendingReleases[reason] = task
+                mainHandler.postDelayed(task, graceMs)
+                // 通知改「已暂停 · 保活中」并放开唤醒/WiFi 锁
+                refreshService(ctx)
+                return
+            }
+            // 下载无宽限：立即释放
+            removeReason(ctx, reason)
+            return
+        }
+        if (immediate) {
+            pendingReleases.remove(reason)?.let { mainHandler.removeCallbacks(it) }
+            removeReason(ctx, reason)
+        }
+        // 非 immediate 且已在宽限中：保持原到期时间，不重复刷新
+    }
+
+    private const val PAUSED_GRACE_MS = 10 * 60_000L
+    private const val AUDIO_GRACE_MS = 8_000L
+
+    @Synchronized
+    private fun removeReason(context: Context, reason: Reason) {
+        active.remove(reason)
+        if (active.isEmpty()) {
+            lastState = null
+            if (!KeepAliveService.stopIfRunning()) {
+                runCatching {
+                    context.stopService(Intent(context, KeepAliveService::class.java))
+                }
+            }
+        } else {
+            refreshService(context)
         }
     }
 
+    /**
+     * 把当前状态同步给保活服务：状态没变且服务在跑就什么都不做；
+     * 服务在跑只刷新通知（不反复 startForegroundService，后台重复启动
+     * 会被 Android 12+ 限制拦截、也容易被各品牌后台管理记账强杀）；
+     * 服务没跑才真正启动，启动失败清掉已发状态等下次 acquire 重试。
+     */
     @Synchronized
-    fun release(context: Context, reason: Reason) {
-        active.remove(reason)
-        val ctx = context.applicationContext
-        if (active.isEmpty()) {
-            runCatching { ctx.stopService(Intent(ctx, KeepAliveService::class.java)) }
-        } else {
-            acquire(ctx, active.first())
-        }
+    private fun refreshService(context: Context) {
+        val state = currentState() ?: return
+        if (state == lastState && KeepAliveService.isRunning()) return
+        lastState = state
+        if (KeepAliveService.refreshIfRunning()) return
+        val started = runCatching {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, KeepAliveService::class.java),
+            )
+        }.onFailure {
+            Log.w("KeepAlive", "startForegroundService failed", it)
+        }.isSuccess
+        if (!started) lastState = null
     }
 
     fun isIgnoringBatteryOptimizations(context: Context): Boolean = runCatching {
@@ -316,45 +405,116 @@ object KeepAlive {
 
 class KeepAliveService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private val handler = Handler(Looper.getMainLooper())
+
+    // 心跳：周期性重申前台状态与锁。个别 ROM 会把久未刷新的前台服务降级/杀掉，
+    // 重申 startForeground 能把优先级顶回去；状态已空（宽限到期等）则自己停。
+    private val heartbeat = object : Runnable {
+        override fun run() {
+            if (KeepAlive.currentState() == null) {
+                stopSelf()
+                return
+            }
+            promote()
+            handler.postDelayed(this, HEARTBEAT_MS)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         KeepAlive.startAudioWatch(this)
-        getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "影视车保活", NotificationManager.IMPORTANCE_MIN)
+        val nm = getSystemService(NotificationManager::class.java)
+        // 旧渠道是 IMPORTANCE_MIN（通知被压到最底、部分 ROM 当无通知前台服务杀），
+        // 渠道重要级建好后改不了，必须换新渠道并删旧的。
+        nm?.deleteNotificationChannel(OLD_CHANNEL_ID)
+        nm?.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "影视车保活", NotificationManager.IMPORTANCE_LOW)
                 .apply { setShowBadge(false) },
         )
         wakeLock = (getSystemService(Context.POWER_SERVICE) as? PowerManager)
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Yingshiche:KeepAlive")
             ?.apply { setReferenceCounted(false) }
+        wifiLock = (applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
+            ?.createWifiLock(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL
+                },
+                "Yingshiche:KeepAlive",
+            )
+            ?.apply { setReferenceCounted(false) }
+        handler.postDelayed(heartbeat, HEARTBEAT_MS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val label = intent?.getStringExtra(EXTRA_LABEL) ?: "运行中"
-        val type = intent?.getStringExtra(EXTRA_TYPE) ?: "mediaPlayback"
+        promote()
+        return START_STICKY
+    }
+
+    /** 划掉最近任务：只要还有保活原因就重申前台并约一次闹钟重拉，不跟着任务一起死。 */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (KeepAlive.currentState() != null) {
+            promote()
+            runCatching {
+                val restart = PendingIntent.getService(
+                    this, RESTART_REQUEST,
+                    Intent(this, KeepAliveService::class.java).setAction(ACTION_RESTART),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                getSystemService(AlarmManager::class.java)?.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    System.currentTimeMillis() + RESTART_DELAY_MS,
+                    restart,
+                )
+            }
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        releaseLocks()
+        if (instance === this) instance = null
+        KeepAlive.onServiceDestroyed()
+        super.onDestroy()
+    }
+
+    /** 按 KeepAlive 当前状态刷新前台通知与锁；状态已空则停自己。 */
+    internal fun promote() {
+        val state = KeepAlive.currentState()
+        if (state == null) {
+            stopSelf()
+            return
+        }
         val open = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val isMusic = intent?.getBooleanExtra(EXTRA_MUSIC, false) == true
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("影视车")
-            .setContentText(label)
+            .setContentText(state.label)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setCategory(
-                if (type == "mediaPlayback") NotificationCompat.CATEGORY_TRANSPORT
+                if (state.type == "mediaPlayback") NotificationCompat.CATEGORY_TRANSPORT
                 else NotificationCompat.CATEGORY_SERVICE
             )
         // 音乐时挂音乐 MediaSession：系统把保活通知也认作媒体播放通知，
         // 媒体面板/锁屏的播放暂停切歌走同一 session，不被当普通后台服务杀。
-        if (isMusic) {
+        if (state.music) {
             MusicPlaybackService.sessionToken()?.let { token ->
                 builder.setStyle(
                     androidx.media.app.NotificationCompat.MediaStyle()
@@ -363,9 +523,11 @@ class KeepAliveService : Service() {
             }
         }
         val notification = builder.build()
-        runCatching {
+        // 类型对不上（个别 ROM/版本）时逐级降级重试，不因一次失败就 stopSelf 裸奔；
+        // 全失败也留着服务等心跳重试，进程里还有播放本体要保。
+        val promoted = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val fgsType = if (type == "dataSync") {
+                val fgsType = if (state.type == "dataSync") {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
                 } else {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
@@ -374,23 +536,69 @@ class KeepAliveService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
-        }.onFailure { stopSelf(); return START_NOT_STICKY }
-        runCatching { if (wakeLock?.isHeld != true) wakeLock?.acquire() }
-        return START_STICKY
+        }.recoverCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID, notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                )
+            } else {
+                throw it
+            }
+        }.recoverCatching {
+            @Suppress("DEPRECATION")
+            startForeground(NOTIFICATION_ID, notification)
+        }.onFailure {
+            Log.w("KeepAlive", "startForeground failed, heartbeat will retry", it)
+        }.isSuccess
+        if (state.holdLocks) {
+            // 唤醒锁带超时、心跳续期：服务异常残留也不会永久耗电
+            runCatching { wakeLock?.acquire(LOCK_TIMEOUT_MS) }
+            runCatching { if (wifiLock?.isHeld != true) wifiLock?.acquire() }
+        } else {
+            // 暂停宽限期：通知还在保进程，锁放开省电
+            releaseLocks()
+        }
+        if (!promoted) {
+            // 前台没挂上时至少把通知发出去占位，心跳会继续重试 startForeground
+            runCatching {
+                getSystemService(NotificationManager::class.java)
+                    ?.notify(NOTIFICATION_ID, notification)
+            }
+        }
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    override fun onDestroy() {
+    private fun releaseLocks() {
         runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
-        super.onDestroy()
+        runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
     }
 
     companion object {
-        const val EXTRA_LABEL = "keepalive.label"
-        const val EXTRA_TYPE = "keepalive.type"
-        const val EXTRA_MUSIC = "keepalive.music"
-        private const val CHANNEL_ID = "yingshiche_keepalive"
+        private const val OLD_CHANNEL_ID = "yingshiche_keepalive"
+        private const val CHANNEL_ID = "yingshiche_keepalive_v2"
         private const val NOTIFICATION_ID = 19072
+        private const val ACTION_RESTART = "keepalive.restart"
+        private const val RESTART_REQUEST = 19074
+        private const val RESTART_DELAY_MS = 3_000L
+        private const val HEARTBEAT_MS = 30_000L
+        private const val LOCK_TIMEOUT_MS = 15 * 60_000L
+
+        @Volatile
+        private var instance: KeepAliveService? = null
+
+        fun isRunning(): Boolean = instance != null
+
+        /** 服务在跑就直接刷新（主线程执行），返回 false 表示没在跑、需真正启动。 */
+        fun refreshIfRunning(): Boolean {
+            val running = instance ?: return false
+            running.handler.post { running.promote() }
+            return true
+        }
+
+        fun stopIfRunning(): Boolean {
+            val running = instance ?: return false
+            running.handler.post { running.stopSelf() }
+            return true
+        }
     }
 }

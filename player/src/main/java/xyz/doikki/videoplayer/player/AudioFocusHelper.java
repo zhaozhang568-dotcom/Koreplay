@@ -1,6 +1,8 @@
 package xyz.doikki.videoplayer.player;
 
 import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
@@ -43,16 +45,34 @@ final class AudioFocusHelper {
 
     private static FocusRequester systemFocusRequester(Context context) {
         final AudioManager manager = (AudioManager) context.getApplicationContext().getSystemService(Context.AUDIO_SERVICE);
+        final Handler handler = new Handler(Looper.getMainLooper());
         return new FocusRequester() {
+            // 现代 AudioFocusRequest（minSdk 26）：声明媒体用途+接受延迟获得焦点，
+            // 系统/厂商后台管理明确知道本应用正在播放媒体（旧 STREAM_MUSIC 接口
+            // 不带用途声明，部分 ROM 不认作媒体播放、更容易杀后台）。
+            private AudioFocusRequest focusRequest;
+
             @Override
             public int request(AudioManager.OnAudioFocusChangeListener listener) {
-                return manager == null ? AudioManager.AUDIOFOCUS_REQUEST_FAILED
-                        : manager.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+                if (manager == null) return AudioManager.AUDIOFOCUS_REQUEST_FAILED;
+                focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                                .build())
+                        .setAcceptsDelayedFocusGain(true)
+                        .setWillPauseWhenDucked(false)
+                        .setOnAudioFocusChangeListener(listener, handler)
+                        .build();
+                return manager.requestAudioFocus(focusRequest);
             }
 
             @Override
             public void abandon(AudioManager.OnAudioFocusChangeListener listener) {
-                if (manager != null) manager.abandonAudioFocus(listener);
+                if (manager != null && focusRequest != null) {
+                    manager.abandonAudioFocusRequest(focusRequest);
+                }
+                focusRequest = null;
             }
         };
     }

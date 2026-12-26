@@ -11,6 +11,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.net.Uri
@@ -35,6 +37,10 @@ import com.github.tvbox.osc.mobile.ui.music.MusicPlaybackService
  * 视频与音乐留 10 分钟宽限（切后台被系统暂停、切歌切集、自动换源间隙都不误放，
  * 宽限期通知改「已暂停 · 保活中」且放开唤醒/WiFi 锁省电），明确停止/退出才立即释放。
  * 另监听本应用的音频输出（AudioManager 播放配置）：只要有声音在出就保活，停声后延迟释放。
+ * 音频焦点：视频（AudioFocusHelper 现代 AudioFocusRequest）与音乐（ExoPlayer
+ * handleAudioFocus）各自持有；只有音频输出、没有视频/音乐原因时（听书等其它
+ * 出声路径）由这里补持 AUDIOFOCUS_GAIN，避免同应用双重请求把播放器焦点顶掉。
+ * 厂商白名单无法自加：保活通知带「后台放行」按钮一键跳品牌后台管理/电池优化。
  * 服务已在跑时只刷新通知，不再反复 startForegroundService（后台重复启动会被系统限制/记账）。
  * 各品牌 ROM 的后台管理仍可能强杀，
  * 需配合设置页的通用引导：开通知权限（前台通知挂得住）、忽略电池优化、
@@ -174,6 +180,46 @@ object KeepAlive {
     /** AudioPlaybackConfiguration.PLAYER_STATE_STARTED（隐藏常量，反射比较用）。 */
     private const val PLAYER_STATE_STARTED = 2
 
+    // ---- 音频焦点补持：仅 AUDIO 原因时 ----
+    private var focusRequest: AudioFocusRequest? = null
+    private var focusHeld = false
+
+    /**
+     * 同步音频焦点持有状态。视频/音乐播放器自己持有焦点时这里绝不重复请求
+     * （同应用第二个请求会把播放器的焦点顶成 LOSS、直接暂停）；
+     * 只有「有声音在出」但没有视频/音乐原因时才补持，停声/宽限即放弃。
+     */
+    @Synchronized
+    private fun syncAudioFocus(context: Context) {
+        val shouldHold = Reason.AUDIO in active && Reason.AUDIO !in pendingReleases &&
+            Reason.VIDEO !in active && Reason.MUSIC !in active
+        if (shouldHold == focusHeld) return
+        val am = context.applicationContext
+            .getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        if (shouldHold) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAcceptsDelayedFocusGain(true)
+                .setWillPauseWhenDucked(false)
+                .setOnAudioFocusChangeListener({ /* 延迟获得/丢失不动作，出声监听管保活 */ }, mainHandler)
+                .build()
+            focusRequest = request
+            focusHeld = runCatching { am.requestAudioFocus(request) }
+                .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED) !=
+                AudioManager.AUDIOFOCUS_REQUEST_FAILED
+            if (!focusHeld) focusRequest = null
+        } else {
+            focusRequest?.let { runCatching { am.abandonAudioFocusRequest(it) } }
+            focusRequest = null
+            focusHeld = false
+        }
+    }
+
     @Synchronized
     fun acquire(context: Context, reason: Reason) {
         // 宽限期内恢复播放：取消待释放
@@ -189,6 +235,7 @@ object KeepAlive {
         if (Reason.MUSIC in active) {
             runCatching { MusicPlaybackService.refreshIfRunning() }
         }
+        syncAudioFocus(ctx)
         refreshService(ctx)
     }
 
@@ -216,6 +263,7 @@ object KeepAlive {
                 }
                 pendingReleases[reason] = task
                 mainHandler.postDelayed(task, graceMs)
+                syncAudioFocus(ctx)
                 // 通知改「已暂停 · 保活中」并放开唤醒/WiFi 锁
                 refreshService(ctx)
                 return
@@ -237,6 +285,7 @@ object KeepAlive {
     @Synchronized
     private fun removeReason(context: Context, reason: Reason) {
         active.remove(reason)
+        syncAudioFocus(context)
         if (active.isEmpty()) {
             lastState = null
             if (!KeepAliveService.stopIfRunning()) {
@@ -450,6 +499,14 @@ class KeepAliveService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_BACKGROUND) {
+            // 先电池优化授权（没授权时），已授权则跳品牌后台/自启动管理放行
+            if (!KeepAlive.isIgnoringBatteryOptimizations(this)) {
+                KeepAlive.requestIgnoreBatteryOptimizations(this)
+            } else {
+                KeepAlive.openBackgroundSettings(this)
+            }
+        }
         promote()
         return START_STICKY
     }
@@ -497,7 +554,15 @@ class KeepAliveService : Service() {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        // 厂商白名单自加不了：通知带「后台放行」一键跳品牌后台管理，
+        // 还没忽略电池优化时先跳电池优化授权（一步到位，见 onStartCommand）。
+        val backgroundAction = PendingIntent.getService(
+            this, BACKGROUND_REQUEST,
+            Intent(this, KeepAliveService::class.java).setAction(ACTION_BACKGROUND),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .addAction(android.R.drawable.ic_menu_manage, "后台放行", backgroundAction)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("影视车")
             .setContentText(state.label)
@@ -578,6 +643,8 @@ class KeepAliveService : Service() {
         private const val CHANNEL_ID = "yingshiche_keepalive_v2"
         private const val NOTIFICATION_ID = 19072
         private const val ACTION_RESTART = "keepalive.restart"
+        private const val ACTION_BACKGROUND = "keepalive.background"
+        private const val BACKGROUND_REQUEST = 19075
         private const val RESTART_REQUEST = 19074
         private const val RESTART_DELAY_MS = 3_000L
         private const val HEARTBEAT_MS = 30_000L

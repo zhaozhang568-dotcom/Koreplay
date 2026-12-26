@@ -483,11 +483,12 @@ private fun SponsorsDialog(onDismiss: () -> Unit) {
                 val entries = root.optJSONArray("entries")
                 val sb = StringBuilder()
                 root.optString("description").takeIf { it.isNotBlank() }?.let { sb.append(it).append("\n\n") }
-                if (entries == null || entries.length() == 0) {
-                    sb.append(root.optString("note").ifBlank { "赞助榜刚开张，名单陆续更新中。" })
+                val count = entries?.length() ?: 0
+                if (count == 0) {
+                    sb.append(root.optString("note").ifBlank { "虚位以待，等你来上榜。" }).append("\n\n")
                 } else {
-                    for (i in 0 until entries.length()) {
-                        val e = entries.optJSONObject(i) ?: continue
+                    for (i in 0 until count) {
+                        val e = entries!!.optJSONObject(i) ?: continue
                         val name = e.optString("name").ifBlank { "热心朋友" }
                         val amount = e.optString("amount")
                         val msg = e.optString("message")
@@ -496,6 +497,10 @@ private fun SponsorsDialog(onDismiss: () -> Unit) {
                         if (msg.isNotBlank()) sb.append("\n    ").append(msg)
                         sb.append("\n")
                     }
+                }
+                // 前三名没满时虚位以待占位（与官网一致）
+                for (i in count until 3) {
+                    sb.append("${i + 1}. 虚位以待 · 等你来上榜\n")
                 }
                 root.optString("updatedAt").takeIf { it.isNotBlank() }?.let { sb.append("\n名单更新于 ").append(it) }
                 sb.toString().trim()

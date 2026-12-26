@@ -3,6 +3,11 @@ package com.github.tvbox.osc.mobile.ui.ai
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -58,6 +63,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -183,9 +192,35 @@ fun AiChatScreen(
         }
     }
 
+    // 上滑滚动时顶部「邀请陪看/AI字幕」自动收缩隐藏（整区动画收起、下方内容顺势占满，不挤压变形）；
+    // 下滑或滑回顶部自动恢复。只观察手势方向不消费滚动，聊天列表与AI修py展开区都生效。
+    var topCollapsed by remember { mutableStateOf(false) }
+    val topCollapseConnection = remember {
+        object : NestedScrollConnection {
+            var distance = 0f
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (available.y > 0f && consumed.y == 0f) {
+                    // 已滑回顶部还在下拉：恢复顶部
+                    topCollapsed = false
+                    distance = 0f
+                } else if (consumed.y != 0f) {
+                    if (distance * consumed.y < 0f) distance = 0f
+                    distance += consumed.y
+                    if (kotlin.math.abs(distance) > 48f) {
+                        topCollapsed = distance < 0f
+                        distance = 0f
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
     Column(
         Modifier
             .fillMaxSize()
+            .nestedScroll(topCollapseConnection)
             .statusBarsPadding()
             .padding(horizontal = 16.dp),
     ) {
@@ -210,6 +245,13 @@ fun AiChatScreen(
             AiKeySettingsSection(onSaved = { showKeySettings = false })
         }
         var companionOn by remember { mutableStateOf(companionEnabled()) }
+        var aiSubtitleOn by remember { mutableStateOf(AiSubtitlePrefs.enabled) }
+        AnimatedVisibility(
+            visible = !topCollapsed,
+            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+        ) {
+        Column {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -223,7 +265,6 @@ fun AiChatScreen(
                 onCheckedChange = { companionOn = it; setCompanionEnabled(it) },
             )
         }
-        var aiSubtitleOn by remember { mutableStateOf(AiSubtitlePrefs.enabled) }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -245,10 +286,12 @@ fun AiChatScreen(
                 onCheckedChange = { aiSubtitleOn = it; AiSubtitlePrefs.enabled = it },
             )
         }
+        }
+        }
         var fixPyExpanded by remember { mutableStateOf(false) }
         AiFixPySection(
             expanded = fixPyExpanded,
-            onExpandedChange = { fixPyExpanded = it },
+            onExpandedChange = { fixPyExpanded = it; if (!it) topCollapsed = false },
             modifier = if (fixPyExpanded) Modifier.weight(1f) else Modifier,
         )
         if (!fixPyExpanded) {

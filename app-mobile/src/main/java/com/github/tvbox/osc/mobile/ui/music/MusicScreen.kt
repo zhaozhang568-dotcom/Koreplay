@@ -621,7 +621,7 @@ private fun SourceNameMarquee(name: String) {
             shift.snapTo(0f)
         }
     }
-    Box(Modifier.width(92.dp).clip(RoundedCornerShape(50))) {
+    Box(Modifier.width(60.dp).clip(RoundedCornerShape(50))) {
         Text(
             if (scroll) "$name   •   $name" else name,
             color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
@@ -649,14 +649,17 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
         ) {
             // 视频式顶栏：左大标题 + 右平台胶囊
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(titles[tab], color = TextMain, fontSize = 34.sp, fontWeight = FontWeight.Black,
-                    modifier = Modifier.weight(1f))
+                // 标题保底横排：固定宽度+单行不换行，避免被右侧胶囊挤成竖排重叠
+                Text(titles[tab], color = TextMain, fontSize = 32.sp, fontWeight = FontWeight.Black,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
+                    modifier = Modifier.width(72.dp))
+                Spacer(Modifier.weight(1f))
                 // 当前音源胶囊：实时流动显示已选音源名，背景跟随所选平台柔和变色；点它仍进设置导入
                 val capsuleBg by animateColorAsState(platformColor(MusicState.platform), tween(450), label = "sourceCapsuleBg")
                 Row(Modifier.shadow(6.dp, RoundedCornerShape(50)).clip(RoundedCornerShape(50))
                     .background(capsuleBg)
                     .clickable { tab = 1 }
-                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                    .padding(horizontal = 10.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     PlatformBadge(MusicState.platform)
                     Spacer(Modifier.width(6.dp))
@@ -664,7 +667,7 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
                         MusicState.sources.firstOrNull { it.id == MusicState.currentSourceId }?.name ?: "导入音源"
                     )
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 Row(Modifier.shadow(6.dp, RoundedCornerShape(50)).clip(RoundedCornerShape(50))
                     .background(capsuleBg.copy(alpha = 0.38f))
                     .clickable {
@@ -672,7 +675,7 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
                         MusicState.platform = Search.platforms[(idx + 1) % Search.platforms.size].first
                         MusicState.viewMode = "home"
                         MusicState.loadChart()
-                    }.padding(horizontal = 12.dp, vertical = 9.dp),
+                    }.padding(horizontal = 10.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     PlatformBadge(MusicState.platform, 24.dp)
                     Spacer(Modifier.width(7.dp))

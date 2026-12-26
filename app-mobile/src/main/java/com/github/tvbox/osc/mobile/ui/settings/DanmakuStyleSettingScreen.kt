@@ -84,10 +84,10 @@ private fun DanmakuShellGroup() {
     }
     DisposableEffect(Unit) { onDispose { save() } }
 
-    SettingsGroup("影视车弹幕", footer = "弹幕优先级：此处填写的影视车弹幕地址最优先（支持 LogVar，可填本地 Node.js 自建 http://127.0.0.1:9321）；此处留空则用接口自带弹幕地址，接口也没有再回退下方「LogVar 弹幕地址」列表的第一个，三处都没有则不启用弹幕服务。") {
+    SettingsGroup("影视车弹幕", footer = "弹幕优先级（播放自动加载与手动搜索一致）：① 此处填写的影视车弹幕地址（支持 LogVar，可填本地 Node.js 自建 http://127.0.0.1:9321）→ ② 接口自带弹幕地址 → ③ 下方新建「LogVar 弹幕地址」列表的第一个。前一处有就用前一处；三处都没有则不启用弹幕服务。") {
         SettingsRow(
             title = "影视车弹幕地址",
-            subtitle = "支持 LogVar，填写后最优先；留空依次用接口自带、下方列表第一个",
+            subtitle = "优先级①影视车填的 → ②接口自带 → ③下方新建第一个",
             icon = Icons.Rounded.Subtitles,
             iconColor = SettingsTint.Pink,
             trailing = {

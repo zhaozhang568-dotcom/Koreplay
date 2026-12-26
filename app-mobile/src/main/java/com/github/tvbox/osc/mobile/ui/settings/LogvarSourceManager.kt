@@ -41,7 +41,7 @@ internal fun LogvarSourceManager(onChanged: () -> Unit = {}) {
 
     SettingsGroup(
         title = "LogVar 弹幕地址",
-        footer = "填写 LogVar 服务的根地址，可添加多个，不限数量。保存后在弹幕搜索的「自定义」中勾选接口；自动匹配使用列表中的第一个地址。",
+        footer = "填写 LogVar 服务的根地址，可添加多个，不限数量。弹幕优先级：① 上方影视车弹幕框填的 → ② 接口自带 → ③ 本列表第一个；前两处都没有时自动匹配才用本列表第一个。保存后也可在弹幕搜索的「自定义」中勾选接口。",
         action = "添加地址",
         onAction = { editing = null; editorOpen = true },
     ) {

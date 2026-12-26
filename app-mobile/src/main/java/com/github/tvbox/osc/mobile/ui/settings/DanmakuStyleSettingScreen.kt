@@ -69,7 +69,7 @@ private fun DanmakuShellGroup() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
-    var value by rememberSaveable { mutableStateOf(DanmakuServiceConfig.danmakuShellBase) }
+    var value by rememberSaveable { mutableStateOf(DanmakuServiceConfig.danmakuShellBaseFilled) }
     var testing by remember { mutableStateOf(false) }
     val latest by rememberUpdatedState(value)
 
@@ -79,15 +79,15 @@ private fun DanmakuShellGroup() {
             Toast.makeText(context, "服务地址要以 http:// 或 https:// 开头", Toast.LENGTH_SHORT).show()
             return false
         }
-        DanmakuServiceConfig.danmakuShellBase = text
+        DanmakuServiceConfig.danmakuShellBaseFilled = text
         return true
     }
     DisposableEffect(Unit) { onDispose { save() } }
 
-    SettingsGroup("影视车弹幕", footer = "影视车自己的弹幕服务，默认走本机 LogVar（http://127.0.0.1:9321）。下方「LogVar 弹幕地址」可再添加其他地址。") {
+    SettingsGroup("影视车弹幕", footer = "影视车自己的弹幕服务，支持 LogVar 地址且优先使用此处填写的；不填写就自动调取下方「LogVar 弹幕地址」列表的第一个。") {
         SettingsRow(
             title = "影视车弹幕地址",
-            subtitle = "默认本机 LogVar，可改成自己的弹幕服务地址",
+            subtitle = "支持 LogVar，填写后优先使用；留空用下方列表第一个",
             icon = Icons.Rounded.Subtitles,
             iconColor = SettingsTint.Pink,
             trailing = {
@@ -111,7 +111,7 @@ private fun DanmakuShellGroup() {
                     Spacer(Modifier.width(8.dp))
                     Text("测试中…", fontSize = 12.sp, color = scheme.onSurfaceVariant)
                 } else {
-                    SettingsTopAction("测试连接", enabled = value.isNotBlank(), onClick = {
+                    SettingsTopAction("测试连接", enabled = value.isNotBlank() || DanmakuServiceConfig.danmakuShellBase.isNotBlank(), onClick = {
                         if (save()) {
                             testing = true
                             scope.launch {

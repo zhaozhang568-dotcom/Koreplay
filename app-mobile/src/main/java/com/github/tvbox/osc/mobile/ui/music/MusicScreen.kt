@@ -591,6 +591,21 @@ private fun platformColor(code: String): Color = when (code) {
     else -> Color(0xFF5A5A60)
 }
 
+/** 平台文字徽标（参考只音平台标识做法）：白圆底 + 平台色首字，不用假 logo 图片。 */
+@Composable
+private fun PlatformBadge(code: String, size: Dp = 22.dp) {
+    val label = when (code) {
+        "kw" -> "酷"; "tx" -> "Q"; "wy" -> "云"; "kg" -> "K"; "qs" -> "汽"; "mg" -> "咪"
+        else -> "♪"
+    }
+    Box(
+        Modifier.size(size).clip(CircleShape).background(Color.White),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = platformColor(code), fontSize = 12.sp, fontWeight = FontWeight.Black, maxLines = 1)
+    }
+}
+
 /** 当前音源名流动显示：短名静止，长名跑马灯循环滚动（双份拼接无缝）。 */
 @Composable
 private fun SourceNameMarquee(name: String) {
@@ -643,24 +658,24 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
                     .clickable { tab = 1 }
                     .padding(horizontal = 12.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Download, "导入音源", tint = Color.White, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(5.dp))
+                    PlatformBadge(MusicState.platform)
+                    Spacer(Modifier.width(6.dp))
                     SourceNameMarquee(
                         MusicState.sources.firstOrNull { it.id == MusicState.currentSourceId }?.name ?: "导入音源"
                     )
                 }
                 Spacer(Modifier.width(10.dp))
                 Row(Modifier.shadow(6.dp, RoundedCornerShape(50)).clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.16f))
+                    .background(capsuleBg.copy(alpha = 0.38f))
                     .clickable {
                         val idx = Search.platforms.indexOfFirst { it.first == MusicState.platform }
                         MusicState.platform = Search.platforms[(idx + 1) % Search.platforms.size].first
                         MusicState.viewMode = "home"
                         MusicState.loadChart()
-                    }.padding(horizontal = 16.dp, vertical = 11.dp),
+                    }.padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(capsuleBg))
-                    Spacer(Modifier.width(8.dp))
+                    PlatformBadge(MusicState.platform, 24.dp)
+                    Spacer(Modifier.width(7.dp))
                     Text(platShort[MusicState.platform] ?: "酷我", color = TextMain, fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold)
                     Text("  ⌄", color = Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)

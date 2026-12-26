@@ -561,7 +561,7 @@ private suspend fun verifyInternalApi(url: String): Boolean = withContext(Dispat
                 .build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@use false
-                val body = response.body?.string().orEmpty()
+                val body = response.body()?.string().orEmpty()
                 if (body.isBlank()) return@use false
                 val decoded = com.github.tvbox.osc.api.ApiConfig.FindResult(body, null)
                 val json = org.json.JSONObject(decoded)

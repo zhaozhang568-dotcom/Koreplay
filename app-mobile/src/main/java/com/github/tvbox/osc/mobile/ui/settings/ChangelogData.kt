@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("影视车弹幕改自己的", "2026-12-26", "弹幕外观页「壳子弹幕（作者非公开版）」改成影视车弹幕，去掉作者非公开说法，默认地址填本机 LogVar http://127.0.0.1:9321"),
         Entry("影视车首页轮播贴顶", "2026-12-26", "首页赤焰影院主题轮播贴到屏幕顶，不再留一整条状态栏黑边；吸顶分类栏自带状态栏高度与底色，滚动时不和状态栏图标叠"),
         Entry("影视车官网主页", "2026-12-26", "关于页官网主页换成影视车官网 https://yingshiche.pages.dev/ ，项目主页仍指向影视车仓库"),
         Entry("影视车关于页链接", "2026-12-26", "关于页顶部版本下加「基于 Koreplay 二次开发」，官网主页与项目主页都换成影视车自己的仓库地址"),

@@ -1,7 +1,9 @@
 package com.github.tvbox.osc.mobile.ui.settings
 
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -64,6 +66,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import com.github.tvbox.osc.mobile.ui.wallpaper.BaseThemeOverlay
 import com.github.tvbox.osc.mobile.ui.theme.ThemeState
 import com.github.tvbox.osc.mobile.ui.wallpaper.hasValidWallpaper
@@ -125,6 +129,39 @@ fun SettingsScreen(
     val tmdbConfigured = remember { com.github.tvbox.osc.mobile.tmdb.TmdbApi.isConfigured }
     var installedPluginCount by remember { mutableStateOf<Int?>(null) }
 
+    // 接口验证锁：登录生成的「影视车」接口直连拉取成功（绕缓存、解析出站源）才解锁设置页；
+    // 拉取不成功设置页所有功能锁定，点击弹内部使用提示，只有「退出登录」可点。
+    // 本进程已验证通过的账号先解锁显示，后台复验失败再锁；锁定期间每 15 秒自动复验，恢复自动解锁。
+    var settingsUnlocked by remember {
+        mutableStateOf(SettingsLockState.verifiedUrl.isNotBlank() && SettingsLockState.verifiedUrl == InternalAuth.loginUrl())
+    }
+    var settingsChecking by remember { mutableStateOf(!settingsUnlocked) }
+    var showSettingsLock by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val url = InternalAuth.loginUrl()
+            if (url.isBlank()) {
+                settingsUnlocked = false
+                settingsChecking = false
+                break
+            }
+            if (!settingsUnlocked) settingsChecking = true
+            val ok = verifyInternalApi(url)
+            settingsChecking = false
+            if (ok) {
+                SettingsLockState.verifiedUrl = url
+                settingsUnlocked = true
+                break
+            }
+            SettingsLockState.verifiedUrl = ""
+            settingsUnlocked = false
+            kotlinx.coroutines.delay(15_000)
+        }
+    }
+    fun guard(action: () -> Unit): () -> Unit = {
+        if (settingsUnlocked) action() else showSettingsLock = true
+    }
+
     LaunchedEffect(Unit) {
         // 和「存储与缓存」页同一份统计（同样的目录归类、同样的单位换算），两边数字对得上
         cacheSize = runCatching {
@@ -153,7 +190,7 @@ fun SettingsScreen(
                 iconColor = entry.iconColor,
                 title = entry.title,
                 value = runCatching { entry.value() }.getOrNull(),
-                onClick = { onExtensionEntry(entry) },
+                onClick = guard { onExtensionEntry(entry) },
                 divider = before || index < entries.lastIndex,
             )
         }
@@ -197,19 +234,38 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 4.dp).weight(1f),
             )
             com.github.tvbox.osc.mobile.ui.ai.AiMascot(
-                Modifier.size(40.dp).clickable { showMascotSign = true },
+                Modifier.size(40.dp).clickable { if (settingsUnlocked) showMascotSign = true else showSettingsLock = true },
             )
+        }
+
+        if (!settingsUnlocked) {
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(scheme.errorContainer)
+                    .clickable { showSettingsLock = true }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    if (settingsChecking) "正在验证接口，验证通过后解锁设置…"
+                    else "接口验证未通过，设置已锁定（仅退出登录可用）",
+                    fontSize = 13.sp,
+                    color = scheme.onErrorContainer,
+                )
+            }
         }
 
         val contentGroups: @Composable () -> Unit = {
             SettingsGroup("内容源") {
                 ExtensionRows("内容源", before = true)
-                SettingsRow(icon = Icons.Rounded.Link, iconColor = SettingsTint.Blue, title = "接口配置", onClick = onEditApi)
-                SettingsRow(icon = Icons.Rounded.LiveTv, iconColor = SettingsTint.Red, title = "直播配置", onClick = onLiveConfig)
-                SettingsRow(icon = Icons.Rounded.VideoLibrary, iconColor = SettingsTint.Orange, title = "短剧源归类", onClick = onShortDramaSources)
+                SettingsRow(icon = Icons.Rounded.Link, iconColor = SettingsTint.Blue, title = "接口配置", onClick = guard(onEditApi))
+                SettingsRow(icon = Icons.Rounded.LiveTv, iconColor = SettingsTint.Red, title = "直播配置", onClick = guard(onLiveConfig))
+                SettingsRow(icon = Icons.Rounded.VideoLibrary, iconColor = SettingsTint.Orange, title = "短剧源归类", onClick = guard(onShortDramaSources))
                 SettingsRow(icon = Icons.Rounded.Movie, iconColor = SettingsTint.Teal, title = "TMDB 配置",
                     value = if (tmdbConfigured) "已配置" else "未配置",
-                    onClick = onTmdbConfig,
+                    onClick = guard(onTmdbConfig),
                     divider = hasTrailing("内容源"),
                 )
                 ExtensionRows("内容源", before = false)
@@ -217,10 +273,10 @@ fun SettingsScreen(
 
             SettingsGroup("播放") {
                 ExtensionRows("播放", before = true)
-                SettingsRow(icon = Icons.Rounded.SmartDisplay, iconColor = SettingsTint.Green, title = "播放设置", value = playbackSubtitle(), onClick = onPlaybackSetting)
+                SettingsRow(icon = Icons.Rounded.SmartDisplay, iconColor = SettingsTint.Green, title = "播放设置", value = playbackSubtitle(), onClick = guard(onPlaybackSetting))
                 SettingsRow(icon = Icons.Rounded.Subtitles, iconColor = SettingsTint.Pink, title = "弹幕外观",
                     value = remember(danmakuStyleVersion) { com.github.tvbox.osc.mobile.ui.danmaku.danmakuStyleSubtitle() },
-                    onClick = onDanmakuStyleSetting,
+                    onClick = guard(onDanmakuStyleSetting),
                     divider = hasTrailing("播放"),
                 )
                 ExtensionRows("播放", before = false)
@@ -229,9 +285,9 @@ fun SettingsScreen(
         val otherGroups: @Composable () -> Unit = {
             SettingsGroup("个性化") {
                 ExtensionRows("个性化", before = true)
-                SettingsRow(icon = Icons.Rounded.Palette, iconColor = SettingsTint.Purple, title = "主题与外观", value = themeSubtitle(themeConfig), onClick = onThemeSetting)
+                SettingsRow(icon = Icons.Rounded.Palette, iconColor = SettingsTint.Purple, title = "主题与外观", value = themeSubtitle(themeConfig), onClick = guard(onThemeSetting))
                 SettingsRow(icon = Icons.Rounded.DashboardCustomize, iconColor = SettingsTint.Pink, title = "首页DIY",
-                    onClick = onRfwTheme,
+                    onClick = guard(onRfwTheme),
                 )
                 SettingsRow(icon = Icons.Rounded.ViewWeek, iconColor = SettingsTint.Teal, title = "底部导航栏",
                     value = if (themeConfig.navigation.enabled) {
@@ -239,9 +295,9 @@ fun SettingsScreen(
                     } else {
                         "跟随主题"
                     },
-                    onClick = onNavigationSetting,
+                    onClick = guard(onNavigationSetting),
                 )
-                SettingsRow(icon = Icons.Rounded.Wallpaper, iconColor = SettingsTint.Indigo, title = "壁纸背景", value = wallpaperSubtitle(wallpaperState), onClick = onWallpaperSetting,
+                SettingsRow(icon = Icons.Rounded.Wallpaper, iconColor = SettingsTint.Indigo, title = "壁纸背景", value = wallpaperSubtitle(wallpaperState), onClick = guard(onWallpaperSetting),
                     divider = hasTrailing("个性化"),
                 )
                 ExtensionRows("个性化", before = false)
@@ -255,18 +311,18 @@ fun SettingsScreen(
                         else if (com.github.tvbox.osc.mobile.data.AiAssistant.hasBuiltinKey()) "内置 Key · " + com.github.tvbox.osc.mobile.data.AiAssistant.model()
                         else "未填 Key"
                     },
-                    onClick = onAi)
+                    onClick = guard(onAi))
                 SettingsRow(icon = Icons.Rounded.Dns, iconColor = SettingsTint.Cyan, title = "DoH 切换",
                     value = remember(dohVersion) {
                         com.github.tvbox.osc.util.OkGoHelper.DOH_PROVIDER_NAMES[
                             com.github.tvbox.osc.util.OkGoHelper.dohChoice()
                         ]
                     },
-                    onClick = { showDoh = true })
+                    onClick = guard { showDoh = true })
                 SettingsRow(icon = Icons.Rounded.Backup, iconColor = SettingsTint.Blue, title = "备份与同步",
-                    value = "本地备份 · WebDAV", onClick = onBackupSync)
+                    value = "本地备份 · WebDAV", onClick = guard(onBackupSync))
                 SettingsRow(icon = Icons.Rounded.Download, iconColor = SettingsTint.Blue, title = "下载与缓存",
-                    value = "手动下载 · 离线播放", onClick = onDownloads)
+                    value = "手动下载 · 离线播放", onClick = guard(onDownloads))
                 SettingsRow(icon = Icons.Rounded.Shield, iconColor = SettingsTint.Green, title = "防杀进程",
                     value = remember(keepAliveVersion) {
                         val ka = com.github.tvbox.osc.mobile.data.keepalive.KeepAlive
@@ -276,17 +332,17 @@ fun SettingsScreen(
                             else -> "通知与电池优化已开"
                         }
                     },
-                    onClick = { keepAliveVersion++; showKeepAlive = true })
+                    onClick = guard { keepAliveVersion++; showKeepAlive = true })
                 SettingsRow(icon = Icons.Rounded.Shield, iconColor = SettingsTint.Teal, title = "后台运行设置",
                     value = "自启动 · 后台放行",
-                    onClick = { com.github.tvbox.osc.mobile.data.keepalive.KeepAlive.openBackgroundSettings(context) })
+                    onClick = guard { com.github.tvbox.osc.mobile.data.keepalive.KeepAlive.openBackgroundSettings(context) })
                 SettingsRow(icon = Icons.Rounded.CleaningServices, iconColor = SettingsTint.Teal, title = "存储与缓存",
                     value = cacheSize ?: "计算中…",
-                    onClick = onCacheManage,
+                    onClick = guard(onCacheManage),
                 )
                 SettingsRow(icon = Icons.Rounded.BugReport, iconColor = SettingsTint.Red, title = "日志与诊断",
                     value = "崩溃日志 · 问题排查",
-                    onClick = onLogSettings,
+                    onClick = guard(onLogSettings),
                     divider = hasTrailing("服务与存储"),
                 )
                 ExtensionRows("服务与存储", before = false)
@@ -301,7 +357,7 @@ fun SettingsScreen(
                             iconColor = entry.iconColor,
                             title = entry.title,
                             value = runCatching { entry.value() }.getOrNull(),
-                            onClick = { onExtensionEntry(entry) },
+                            onClick = guard { onExtensionEntry(entry) },
                             divider = index < entries.lastIndex,
                         )
                     }
@@ -313,17 +369,17 @@ fun SettingsScreen(
                 ExtensionRows("其他", before = true)
                 SettingsRow(icon = Icons.Rounded.Tune, iconColor = SettingsTint.Green, title = "插件管理",
                     value = installedPluginCount?.let { "$it 个已安装 · 独立更新" } ?: "读取中…",
-                    onClick = onPluginManager,
+                    onClick = guard(onPluginManager),
                 )
                 SettingsRow(icon = Icons.Rounded.History, iconColor = SettingsTint.Cyan, title = "更新日志",
                     value = "v${versionName(context)}",
-                    onClick = onChangelog,
+                    onClick = guard(onChangelog),
                 )
                 SettingsRow(icon = Icons.Rounded.Favorite, iconColor = SettingsTint.Red, title = "赞助榜",
                     value = "感谢支持影视车的朋友",
-                    onClick = onSponsors,
+                    onClick = guard(onSponsors),
                 )
-                SettingsRow(icon = Icons.Rounded.Gavel, iconColor = SettingsTint.Brown, title = "免责声明", onClick = { showDisclaimer = true })
+                SettingsRow(icon = Icons.Rounded.Gavel, iconColor = SettingsTint.Brown, title = "免责声明", onClick = guard { showDisclaimer = true })
                 SettingsRow(icon = Icons.Rounded.Logout, iconColor = SettingsTint.Red, title = "退出登录",
                     value = InternalAuth.savedUser().ifBlank { null },
                     onClick = {
@@ -333,7 +389,7 @@ fun SettingsScreen(
                 )
                 SettingsRow(icon = Icons.Rounded.Info, iconColor = SettingsTint.Blue, title = "关于影视车",
                     value = "v${versionName(context)}",
-                    onClick = onAbout,
+                    onClick = guard(onAbout),
                     divider = hasTrailing("其他"),
                 )
                 ExtensionRows("其他", before = false)
@@ -356,6 +412,21 @@ fun SettingsScreen(
         }
     }
 
+    if (showSettingsLock) {
+        AlertDialog(
+            onDismissRequest = { showSettingsLock = false },
+            title = { Text("提示") },
+            text = {
+                Text(
+                    "本软件仅供影视车内部使用，如果您是付费用户，请检查你的账号资料。" +
+                        (if (settingsChecking) "\n\n接口正在验证中，验证通过后自动解锁设置。" else ""),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showSettingsLock = false }) { Text("知道了") }
+            },
+        )
+    }
     if (showKeepAlive) {
         val ka = com.github.tvbox.osc.mobile.data.keepalive.KeepAlive
         val notificationsOn = ka.areNotificationsEnabled(context)
@@ -463,3 +534,43 @@ private fun DohDialog(onDismiss: () -> Unit) {
 }
 
 
+
+
+/** 本进程内已验证通过的登录接口地址：重进设置页先解锁，后台复验失败再锁。 */
+private object SettingsLockState {
+    @Volatile var verifiedUrl: String = ""
+}
+
+/**
+ * 直连拉取登录生成的接口验证账号：绕过 ApiConfig 的缓存兜底（拉取失败吃缓存也算成功，不能拿来验证），
+ * 响应经 FindResult 解密后能解析出站源（sites）或接口集合（urls）才算拉取成功。
+ * 网络抖动重试 3 次，避免正常账号因一时断网被锁。
+ */
+private suspend fun verifyInternalApi(url: String): Boolean = withContext(Dispatchers.IO) {
+    repeat(3) { attempt ->
+        val ok = runCatching {
+            val base = com.github.tvbox.osc.util.OkGoHelper.getDefaultClient()
+                ?: com.github.catvod.net.OkHttp.client()
+            val client = base.newBuilder()
+                .connectTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            val request = okhttp3.Request.Builder()
+                .url(url)
+                .header("Cache-Control", "no-cache")
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use false
+                val body = response.body?.string().orEmpty()
+                if (body.isBlank()) return@use false
+                val decoded = com.github.tvbox.osc.api.ApiConfig.FindResult(body, null)
+                val json = org.json.JSONObject(decoded)
+                (json.optJSONArray("sites")?.length() ?: 0) > 0 ||
+                    (json.optJSONArray("urls")?.length() ?: 0) > 0
+            }
+        }.getOrDefault(false)
+        if (ok) return@withContext true
+        if (attempt < 2) kotlinx.coroutines.delay(800)
+    }
+    false
+}

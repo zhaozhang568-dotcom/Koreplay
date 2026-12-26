@@ -10,6 +10,8 @@ import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.github.tvbox.osc.api.ApiConfig
+import com.github.tvbox.osc.bean.SourceBean
 import com.github.tvbox.osc.mobile.ui.local.LocalConfig
 import com.github.tvbox.osc.util.LocalConfigSources
 import com.github.tvbox.osc.util.MD5
@@ -46,6 +48,28 @@ object LocalScriptSourceStore {
         val total: Int = 0,
     ) {
         val changed: Boolean get() = added > 0 || removed > 0
+    }
+
+
+    /**
+     * 本地 py/js 自动注入当前接口：以后新写的/AI修py保存的脚本刷新登记后，
+     * 不用切到自定义站源接口，在当前接口（影视车接口等）首页/搜索/详情/播放就能用。
+     * 名字带 [本地] 标记可辨识且能按标签筛选；用户取消过注入的不会被刷新复活
+     * （ApiConfig 排除名单），手动长按再注入可恢复。只注入本地脚本，HTTP 源不自动注入。
+     */
+    fun autoInjectLocalScripts(list: List<Record> = records()) {
+        list.filter { it.path.isNotBlank() }.forEach { record ->
+            val bean = SourceBean().apply {
+                setKey(record.key)
+                setName(if (record.name.startsWith("[本地]")) record.name else "[本地]" + record.name)
+                setType(record.siteType ?: 3)
+                setApi(record.apiUrl ?: (LocalConfig.toApi(File(record.path)) ?: record.path))
+                setExt(record.ext.orEmpty()); setHeader(record.header.orEmpty())
+                setSearchable(1); setQuickSearch(1); setChangeable(1); setFilterable(1)
+                setCategory("本地注入")
+            }
+            runCatching { ApiConfig.get().injectSourceBean(bean, true) }
+        }
     }
 
     fun aggregateApi(): String = LocalConfigSources.SCRIPT_CATALOG_URL
@@ -141,6 +165,7 @@ object LocalScriptSourceStore {
                 return SyncResult(readable = false, total = current.size)
             }
         }
+        autoInjectLocalScripts(kept)
         return SyncResult(readable = true, added = added, removed = removed, total = kept.size)
     }
 
@@ -213,6 +238,7 @@ object LocalScriptSourceStore {
             saveRecords(merged)
             rebuildAggregate(merged, directory)
         }
+        if (imported > 0) autoInjectLocalScripts(merged)
         return imported
     }
 
@@ -266,6 +292,7 @@ object LocalScriptSourceStore {
         )
         saveRecords(merged)
         rebuildAggregate(merged)
+        autoInjectLocalScripts(merged)
         return true
     }
 
@@ -274,6 +301,8 @@ object LocalScriptSourceStore {
         val current = records()
         val target = current.firstOrNull { it.id == id } ?: return false
         val merged = current.filterNot { it.id == id }
+        // 删除走 .deleted 回收不删文件（deleteManagedScriptFile），注入快照一并清掉不复活
+        runCatching { ApiConfig.get().clearInjectedSource(target.key) }
         deleteManagedScriptFile(target, merged, directory)
         if (merged.isEmpty()) {
             Hawk.put(STORAGE_KEY, "[]")
@@ -368,6 +397,7 @@ object LocalScriptSourceStore {
         val directory = managedDirectory()
         val catalog = File(directory, LocalConfigSources.SCRIPT_CATALOG_NAME)
         val changed = records().isNotEmpty() || catalog.isFile
+        records().forEach { runCatching { ApiConfig.get().clearInjectedSource(it.key) } }
         Hawk.put(STORAGE_KEY, "[]")
         runCatching { catalog.delete() }
         return changed

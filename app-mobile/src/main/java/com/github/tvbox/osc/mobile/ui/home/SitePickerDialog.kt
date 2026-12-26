@@ -68,6 +68,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import com.github.tvbox.osc.api.ApiConfig
 import com.github.tvbox.osc.mobile.data.LocalScriptSourceStore
 import com.github.tvbox.osc.mobile.data.SiteFilter
 import com.github.tvbox.osc.mobile.data.SiteItem
@@ -96,6 +99,8 @@ fun SitePickerDialog(
     var manageMode by remember(canManage) { mutableStateOf(false) }
     var actionSite by remember { mutableStateOf<SiteItem?>(null) }
     var deletingSite by remember { mutableStateOf<SiteItem?>(null) }
+    var removedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val context = LocalContext.current
 
     val tags = remember(sites) { SiteFilter.tags(sites) }
     // 标签记忆只在它存在于当前接口时才沿用；换接口后旧标签不在新接口里会过滤出
@@ -104,7 +109,7 @@ fun SitePickerDialog(
         val saved = Hawk.get<String>(KEY_TAG, "").orEmpty()
         mutableStateOf(if (saved.isEmpty() || saved in tags) saved else "")
     }
-    val shown = remember(sites, tag, keyword) { SiteFilter.apply(sites, tag, keyword) }
+    val shown = remember(sites, tag, keyword, removedKeys) { SiteFilter.apply(sites, tag, keyword).filter { it.key !in removedKeys } }
     val canDrag = manageMode && keyword.isBlank() && tag.isEmpty()
     val firstSiteKey = sites.firstOrNull()?.key.orEmpty()
 
@@ -278,10 +283,10 @@ fun SitePickerDialog(
                                 )
                             }
                         }
-                    } else if (canManage && shown.isNotEmpty()) {
+                    } else if (shown.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "长按站源可快捷置顶或删除，点右上角进入排序管理",
+                            text = if (canManage) "长按站源可注入保留到所有接口、置顶或删除" else "长按站源可注入保留，切到别的接口也在",
                             fontSize = 11.sp,
                             color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
                             modifier = Modifier.padding(horizontal = 2.dp),
@@ -345,7 +350,24 @@ fun SitePickerDialog(
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        if (!isFirst) {
+                        val injected = ApiConfig.get().isInjectedSource(site.key)
+                        SiteQuickActionRow(
+                            icon = Icons.Rounded.Check,
+                            label = if (injected) "取消注入保留" else "注入保留到所有接口",
+                            tint = scheme.primary,
+                            onClick = {
+                                actionSite = null
+                                if (injected) {
+                                    ApiConfig.get().cancelInjectedSource(site.key)
+                                    if (site.name.startsWith("[本地]")) removedKeys = removedKeys + site.key
+                                    Toast.makeText(context, "已取消注入，切接口不再保留", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val ok = ApiConfig.get().injectSource(site.key)
+                                    Toast.makeText(context, if (ok) "已注入保留，切到别的接口也在" else "注入失败", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        )
+                        if (canManage && !isFirst) {
                             SiteQuickActionRow(
                                 icon = Icons.Rounded.VerticalAlignTop,
                                 label = "置顶到首位",
@@ -356,7 +378,7 @@ fun SitePickerDialog(
                                 },
                             )
                         }
-                        SiteQuickActionRow(
+                        if (canManage) SiteQuickActionRow(
                             icon = Icons.Rounded.Tune,
                             label = "进入排序与管理",
                             tint = scheme.onSurface,
@@ -372,7 +394,7 @@ fun SitePickerDialog(
                             color = scheme.outlineVariant.copy(alpha = 0.4f),
                             modifier = Modifier.padding(vertical = 4.dp),
                         )
-                        SiteQuickActionRow(
+                        if (canManage || LocalScriptSourceStore.isLocalScriptByKey(site.key)) SiteQuickActionRow(
                             icon = Icons.Rounded.DeleteOutline,
                             label = "删除该站源",
                             tint = scheme.error,
@@ -396,7 +418,7 @@ fun SitePickerDialog(
             val detail = buildString {
                 append("确定删除「${target.name}」吗？")
                 if (isLocalScript) {
-                    append("\n本地托管的脚本文件也会一并移除，此操作不可恢复。")
+                    append("\n本地脚本文件移到 .deleted 回收区，不直接删文件，可去该文件夹找回。")
                 } else {
                     append("\n此操作不可恢复。")
                 }
@@ -413,7 +435,15 @@ fun SitePickerDialog(
                     TextButton(
                         onClick = {
                             deletingSite = null
-                            onDelete(target.key)
+                            if (canManage) {
+                                onDelete(target.key)
+                            } else {
+                                // 注入到当前接口的本地脚本：删记录+文件进 .deleted，注入一并清
+                                LocalScriptSourceStore.deleteRecordByKey(target.key)
+                                ApiConfig.get().removeSource(target.key)
+                                removedKeys = removedKeys + target.key
+                                Toast.makeText(context, "已删除，脚本在 .deleted 回收区", Toast.LENGTH_SHORT).show()
+                            }
                         },
                     ) {
                         Text("删除", color = scheme.error)
@@ -475,12 +505,10 @@ private fun SiteList(
                     .background(if (selected) scheme.primaryContainer.copy(alpha = 0.5f) else Color.Transparent)
                     .combinedClickable(
                         onClick = { onPick(site.key) },
-                        onLongClick = if (canManage) {
-                            {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongPress(site)
-                            }
-                        } else null,
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongPress(site)
+                        },
                     )
                     .padding(horizontal = 12.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -569,12 +597,10 @@ private fun SiteGrid(
                     )
                     .combinedClickable(
                         onClick = { onPick(site.key) },
-                        onLongClick = if (canManage) {
-                            {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongPress(site)
-                            }
-                        } else null,
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongPress(site)
+                        },
                     )
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,

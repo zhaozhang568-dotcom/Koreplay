@@ -822,6 +822,7 @@ public class ApiConfig {
             if (firstSite == null || (firstSite.getHide() == 1 && sb.getHide() != 1)) firstSite = sb;
             sourceBeanList.put(siteKey, sb);
         }
+        applyInjectedSources();
         if (sourceBeanList != null && sourceBeanList.size() > 0) {
             String home = Hawk.get(HawkConfig.HOME_API, "");
             SourceBean sh = getSource(home);
@@ -1728,6 +1729,7 @@ public class ApiConfig {
             return false;
         }
         synchronized (this) {
+            clearInjectedSource(key);
             SourceBean removed = sourceBeanList.remove(key);
             if (removed == null) {
                 return false;
@@ -1997,6 +1999,204 @@ public class ApiConfig {
         void fail(int code, String msg);
     }
 
+
+    // ===== 跨接口注入保留（所有站源，不只短剧）=====
+    // 用户长按站源「注入保留」后，完整定义快照全局持久化；每次接口解析完把快照注入
+    // 当前站源表，切接口/刷新/重启后仍在、能进详情选集播放。同 key 当前接口优先，
+    // 注入源只补缺；取消注入删快照不复活。本地 py/js 在接口里加载时 api 已被换成本机
+    // 文件服务器临时地址（http://127.0.0.1:端口/file/...），快照存 clan://localhost/相对
+    // 路径，注入时换当前本机服务器地址（getAddress 拉起服务器、端口以当前为准），
+    // 避免切接口清 Spider 缓存后按旧端口重载脚本失败（列表在、播放起不来）。
+    private static final String INJECTED_SOURCES_KEY = "yingshiche_injected_sources_v1";
+    private static final String INJECTED_EXCLUDED_KEY = "yingshiche_injected_excluded_v1";
+    private static final Pattern LOCAL_FILE_URL = Pattern.compile(
+            "^https?://(?:127\\.0\\.0\\.1|localhost|\\d{1,3}(?:\\.\\d{1,3}){3})(?::\\d+)?/file/(.+)$");
+
+    private static String snapshotLocalPath(String value) {
+        String v = value == null ? "" : value.trim();
+        if (v.isEmpty()) return v;
+        Matcher m = LOCAL_FILE_URL.matcher(v);
+        if (m.matches()) return "clan://localhost/" + m.group(1);
+        if (v.startsWith("file:///storage/emulated/0/")) {
+            return "clan://localhost/" + v.substring("file:///storage/emulated/0/".length());
+        }
+        if (v.startsWith("file://")) {
+            String rel = v.substring("file://".length());
+            while (rel.startsWith("/")) rel = rel.substring(1);
+            return "clan://localhost/" + rel;
+        }
+        String bare = v.startsWith("./") ? v.substring(2) : v;
+        if (!bare.contains("://") && !bare.startsWith("/")
+                && (bare.endsWith(".py") || bare.endsWith(".js"))) {
+            int idx = bare.indexOf("peekpro_sources/");
+            if (idx >= 0) {
+                return "clan://localhost/Yingshiche/peekpro_sources/"
+                        + bare.substring(idx + "peekpro_sources/".length());
+            }
+            return "clan://localhost/Yingshiche/peekpro_sources/"
+                    + bare.substring(bare.lastIndexOf('/') + 1);
+        }
+        return v;
+    }
+
+    private static String runtimeLocalPath(String value) {
+        String v = snapshotLocalPath(value);
+        if (!v.startsWith("clan://localhost/")) return v;
+        String address = "";
+        try { address = ControlManager.get().getAddress(true); } catch (Throwable ignored) {}
+        if (address == null || address.isEmpty()) return v;
+        return address + "file/" + v.substring("clan://localhost/".length());
+    }
+
+    private static SourceBean copyInjectedSource(SourceBean source, boolean runtime) {
+        SourceBean copy = new SourceBean();
+        copy.setKey(source.getKey()); copy.setName(source.getName());
+        copy.setApi(runtime ? runtimeLocalPath(source.getApi()) : snapshotLocalPath(source.getApi()));
+        copy.setType(source.getType()); copy.setSearchable(source.isSearchable() ? 1 : 0);
+        copy.setQuickSearch(1); copy.setPush(source.isPush() ? 1 : 0); copy.setIndexs(source.getIndexs());
+        copy.setChangeable(source.getChangeable()); copy.setFilterable(source.getFilterable());
+        copy.setPlayerUrl(source.getPlayerUrl());
+        copy.setExt(runtime ? runtimeLocalPath(source.getExt()) : snapshotLocalPath(source.getExt()));
+        copy.setJar(runtime ? runtimeLocalPath(source.getJar()) : snapshotLocalPath(source.getJar()));
+        copy.setCategories(source.getCategories() == null ? null : new ArrayList<>(source.getCategories()));
+        copy.setPlayerType(source.getPlayerType()); copy.setTimeout(source.getTimeout());
+        copy.setClickSelector(source.getClickSelector()); copy.setStyle(source.getStyle());
+        copy.setCategory(source.getCategory()); copy.setGenre(source.getGenre());
+        copy.setHide(source.getHide()); copy.setHeader(source.getHeader());
+        return copy;
+    }
+
+    private List<SourceBean> injectedSources() {
+        try {
+            SourceBean[] arr = gson.fromJson(Hawk.get(INJECTED_SOURCES_KEY, "[]"), SourceBean[].class);
+            List<SourceBean> list = new ArrayList<>();
+            if (arr != null) {
+                for (SourceBean bean : arr) {
+                    if (bean != null && !bean.getKey().isEmpty() && !bean.getApi().isEmpty()) {
+                        list.add(copyInjectedSource(bean, false));
+                    }
+                }
+            }
+            return list;
+        } catch (Throwable ignored) {
+            return new ArrayList<>();
+        }
+    }
+
+    private void saveInjectedSources(List<SourceBean> list) {
+        LinkedHashMap<String, SourceBean> merged = new LinkedHashMap<>();
+        for (SourceBean bean : list) merged.put(bean.getKey(), copyInjectedSource(bean, false));
+        Hawk.put(INJECTED_SOURCES_KEY, gson.toJson(new ArrayList<>(merged.values())));
+    }
+
+    private SourceBean injectedSource(String key) {
+        if (key == null || key.isEmpty()) return null;
+        for (SourceBean bean : injectedSources()) {
+            if (key.equals(bean.getKey())) return bean;
+        }
+        return null;
+    }
+
+    private SourceBean runtimeInjectedSource(SourceBean source) {
+        return copyInjectedSource(source, true);
+    }
+
+    public boolean isInjectedSource(String key) {
+        return injectedSource(key) != null;
+    }
+
+    private java.util.Set<String> injectedExcludedKeys() {
+        try {
+            String[] arr = gson.fromJson(Hawk.get(INJECTED_EXCLUDED_KEY, "[]"), String[].class);
+            java.util.Set<String> set = new LinkedHashSet<>();
+            if (arr != null) for (String k : arr) if (k != null && !k.isEmpty()) set.add(k);
+            return set;
+        } catch (Throwable ignored) { return new LinkedHashSet<>(); }
+    }
+
+    private void saveInjectedExcludedKeys(java.util.Set<String> set) {
+        Hawk.put(INJECTED_EXCLUDED_KEY, gson.toJson(new ArrayList<>(set)));
+    }
+
+    /** 注入保留：快照当前站源完整定义，之后所有接口都注入。手动注入清排除名单。 */
+    public synchronized boolean injectSource(String key) {
+        SourceBean source = key == null ? null : sourceBeanList.get(key);
+        if (source == null) source = injectedSource(key);
+        if (source == null || source.getApi().isEmpty()) return false;
+        java.util.Set<String> excluded = injectedExcludedKeys();
+        if (excluded.remove(key)) saveInjectedExcludedKeys(excluded);
+        return injectSourceBean(source, false);
+    }
+
+    /**
+     * 按完整定义注入（本地 py/js 自动注入走这里）：快照持久化并立即注入当前站源表，
+     * 不用切接口。auto=true 时用户取消过注入的 key 不再自动复活。
+     * 当前接口已有同 key 且不是注入副本时当前接口优先，不覆盖。
+     */
+    public synchronized boolean injectSourceBean(SourceBean source, boolean auto) {
+        if (source == null || source.getKey().isEmpty() || source.getApi().isEmpty()) return false;
+        if (auto && injectedExcludedKeys().contains(source.getKey())) return false;
+        List<SourceBean> list = injectedSources();
+        list.removeIf(bean -> source.getKey().equals(bean.getKey()));
+        SourceBean snapshot = copyInjectedSource(source, false);
+        list.add(snapshot);
+        saveInjectedSources(list);
+        SourceBean existing = sourceBeanList.get(source.getKey());
+        boolean existingIsInjectedCopy = existing != null
+                && (existing.getName().startsWith("[本地]")
+                    || snapshotLocalPath(existing.getApi()).equals(snapshot.getApi()));
+        if (existing == null || existingIsInjectedCopy) {
+            sourceBeanList.put(source.getKey(), runtimeInjectedSource(snapshot));
+            searchSourceBeanList = new ArrayList<>();
+        }
+        return true;
+    }
+
+    /**
+     * 取消注入：删快照并记排除名单（本地脚本刷新自动注入也不会复活，手动再注入可恢复）；
+     * 当前表里若是注入副本一并摘掉，当前接口自带的同 key 站源不受影响。
+     */
+    public synchronized boolean cancelInjectedSource(String key) {
+        if (key == null || key.isEmpty()) return false;
+        SourceBean snapshot = injectedSource(key);
+        List<SourceBean> list = injectedSources();
+        boolean removed = list.removeIf(bean -> key.equals(bean.getKey()));
+        if (removed) saveInjectedSources(list);
+        java.util.Set<String> excluded = injectedExcludedKeys();
+        if (excluded.add(key)) saveInjectedExcludedKeys(excluded);
+        SourceBean existing = sourceBeanList.get(key);
+        if (existing != null && snapshot != null
+                && (existing.getName().startsWith("[本地]")
+                    || snapshotLocalPath(existing.getApi()).equals(snapshot.getApi()))) {
+            sourceBeanList.remove(key);
+            searchSourceBeanList = new ArrayList<>();
+            if (mHomeSource != null && key.equals(mHomeSource.getKey())) mHomeSource = null;
+        }
+        return removed;
+    }
+
+    /** 删站源时清注入快照与排除名单（文件进 .deleted 后重新放回还能自动注入）。 */
+    public synchronized void clearInjectedSource(String key) {
+        if (key == null || key.isEmpty()) return;
+        List<SourceBean> list = injectedSources();
+        if (list.removeIf(bean -> key.equals(bean.getKey()))) saveInjectedSources(list);
+        java.util.Set<String> excluded = injectedExcludedKeys();
+        if (excluded.remove(key)) saveInjectedExcludedKeys(excluded);
+    }
+
+    public synchronized boolean removeInjectedSource(String key) {
+        return cancelInjectedSource(key);
+    }
+
+    /** 接口解析完注入快照源（同 key 当前接口优先，只补缺）。 */
+    public synchronized void applyInjectedSources() {
+        for (SourceBean bean : injectedSources()) {
+            if (!sourceBeanList.containsKey(bean.getKey())) {
+                sourceBeanList.put(bean.getKey(), runtimeInjectedSource(bean));
+            }
+        }
+    }
+
     public SourceBean getSource(String key) {
         if (!sourceBeanList.containsKey(key)) {
             if ("push_agent".equals(key) || "push_fallback".equals(key)) {
@@ -2007,7 +2207,8 @@ public class ApiConfig {
                 sourceBean.setPlayerType(-1);
                 return sourceBean;
             }
-            return null;
+            SourceBean injected = injectedSource(key);
+            return injected == null ? null : runtimeInjectedSource(injected);
         }
         return sourceBeanList.get(key);
     }

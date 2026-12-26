@@ -7,6 +7,7 @@ import com.github.tvbox.osc.mobile.data.push.MobilePlayResolver
 import com.github.tvbox.osc.mobile.data.network.awaitTextResponse
 import com.github.tvbox.osc.mobile.node.NodeJsApiStore
 import com.github.tvbox.osc.mobile.node.NodeJsSpiderService
+import com.github.tvbox.osc.server.ControlManager
 import com.github.tvbox.osc.util.HawkConfig
 import com.orhanobut.hawk.Hawk
 import com.google.gson.Gson
@@ -60,21 +61,62 @@ object ShortDramaRepository {
     // 完整定义（key/name/api/ext/jar/type 等）全局快照持久化，当前接口没有时用快照认回，
     // 播放调用也按快照解析（py/js/jar/http 源不依赖当前接口即可起播）。
     private const val SNAPSHOT_KEY = "short_drama_sources_global_v2"
+    // 本地脚本源在自定义接口里加载时，api 已被 clanContentFix 换成本机文件服务器的
+    // http://127.0.0.1:端口/file/... 临时地址。快照若原样存这个地址，切接口清 Spider
+    // 缓存后（或重启直进别的接口、本机服务器还没启动/端口变了）按旧地址重载 .py/.js
+    // 就失败：列表靠快照还在，详情/播放却起不来。快照统一存 clan://localhost/相对路径，
+    // 真正调用时再换成当前本机服务器地址（getAddress 会把服务器拉起来、端口以当前为准）。
+    private val localFileUrl = Regex("""^https?://(?:127\.0\.0\.1|localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?/file/(.+)$""")
+    private fun snapshotLocalPath(value: String): String {
+        val v = value.trim()
+        if (v.isEmpty()) return v
+        localFileUrl.matchEntire(v)?.let { return "clan://localhost/" + it.groupValues[1] }
+        if (v.startsWith("file:///storage/emulated/0/")) return "clan://localhost/" + v.removePrefix("file:///storage/emulated/0/")
+        if (v.startsWith("file://")) return "clan://localhost/" + v.removePrefix("file://").trimStart('/')
+        // 裸文件名/相对路径的本地脚本（hongguo_short_drama.py、./x.js）：按自定义站源目录认
+        val bare = v.removePrefix("./")
+        if (!bare.contains("://") && (bare.endsWith(".py") || bare.endsWith(".js")) && !bare.startsWith("/")) {
+            return if (bare.contains("peekpro_sources/")) "clan://localhost/" + bare.substringAfter("peekpro_sources/").let { "Yingshiche/peekpro_sources/$it" }
+            else "clan://localhost/Yingshiche/peekpro_sources/" + bare.substringAfterLast('/')
+        }
+        return v
+    }
+    private fun runtimeLocalPath(value: String): String {
+        val v = snapshotLocalPath(value)
+        if (!v.startsWith("clan://localhost/")) return v
+        val address = runCatching { ControlManager.get().getAddress(true) }.getOrDefault("")
+        return if (address.isBlank()) v else address + "file/" + v.removePrefix("clan://localhost/")
+    }
+    private fun copySource(source: SourceBean, transform: (String) -> String): SourceBean {
+        val copy = SourceBean()
+        copy.setKey(source.key); copy.setName(source.name); copy.setApi(transform(source.api))
+        copy.setType(source.type); copy.setSearchable(if (source.isSearchable) 1 else 0)
+        copy.setQuickSearch(1); copy.setPush(if (source.isPush) 1 else 0); copy.setIndexs(source.indexs)
+        copy.setChangeable(source.changeable); copy.setFilterable(source.filterable)
+        copy.setPlayerUrl(source.playerUrl); copy.setExt(transform(source.ext)); copy.setJar(transform(source.jar))
+        copy.setCategories(source.categories?.let { ArrayList(it) }); copy.setPlayerType(source.playerType)
+        copy.setTimeout(source.timeout); copy.setClickSelector(source.clickSelector); copy.setStyle(source.style)
+        copy.setCategory(source.category); copy.setGenre(source.genre); copy.setHide(source.hide); copy.setHeader(source.header)
+        return copy
+    }
     private fun persistedSources(): List<SourceBean> = runCatching {
         gson.fromJson(Hawk.get(SNAPSHOT_KEY, "[]"), Array<SourceBean>::class.java)
-            ?.filter { it.key.isNotBlank() && it.api.isNotBlank() && it.hide != 1 }.orEmpty()
+            ?.filter { it.key.isNotBlank() && it.api.isNotBlank() && it.hide != 1 }
+            // 旧快照里存的本机临时地址读时就规范化，之后保存自动写回 clan 相对路径
+            ?.map { copySource(it, ::snapshotLocalPath) }.orEmpty()
     }.getOrDefault(emptyList())
     private fun savePersistedSources(list: List<SourceBean>) {
-        Hawk.put(SNAPSHOT_KEY, gson.toJson(list.distinctBy { it.key }))
+        Hawk.put(SNAPSHOT_KEY, gson.toJson(list.map { copySource(it, ::snapshotLocalPath) }.distinctBy { it.key }))
     }
     private fun rememberSources(list: List<SourceBean>) {
         if (list.isEmpty()) return
         val merged = persistedSources().associateBy { it.key }.toMutableMap()
-        list.forEach { merged[it.key] = it }
+        list.forEach { merged[it.key] = copySource(it, ::snapshotLocalPath) }
         savePersistedSources(merged.values.toList())
     }
     fun resolveSource(sourceKey: String): SourceBean? =
-        ApiConfig.get().getSource(sourceKey) ?: persistedSources().firstOrNull { it.key == sourceKey }
+        ApiConfig.get().getSource(sourceKey)
+            ?: persistedSources().firstOrNull { it.key == sourceKey }?.let { copySource(it, ::runtimeLocalPath) }
 
     /** 当前接口站源 + 跨接口保留的短剧源快照（归类页也能看到并可取消手动归类）。 */
     fun allSources(): List<SourceBean> {
@@ -451,7 +493,11 @@ object ShortDramaRepository {
     }
 
     /** type 3 按 api 后缀分派 jar / js / py，扩展方法都走 callExtension。 */
-    private fun spiderCall(source: SourceBean, method: String, args: Map<String, Any?>): String {
+    private fun spiderCall(rawSource: SourceBean, method: String, args: Map<String, Any?>): String {
+        // 快照源 api 是 clan 相对路径/裸文件名时，换当前本机服务器地址再加载脚本；
+        // 当前接口源已是可加载地址时 runtimeLocalPath 原样返回，不影响原链路
+        val source = copySource(rawSource, ::runtimeLocalPath)
+        ApiConfig.get().setCurrentPlaySourceKey(source.key)
         val spider = ApiConfig.get().getCSP(source)
         if (spider == null || spider is com.github.catvod.crawler.SpiderNull) error("该短剧源未加载成功")
         val result = when (method) {
@@ -470,7 +516,8 @@ object ShortDramaRepository {
         return result?.takeIf { it.isNotBlank() } ?: error("源未返回 $method 数据")
     }
 
-    private suspend fun httpCall(source: SourceBean, method: String, args: Map<String, Any?>): String {
+    private suspend fun httpCall(rawSource: SourceBean, method: String, args: Map<String, Any?>): String {
+        val source = copySource(rawSource, ::runtimeLocalPath)
         val url = HttpUrl.parse(source.api)?.newBuilder() ?: error("接口地址无效")
         when (method) {
             "home" -> url.addQueryParameter("filter", "true")

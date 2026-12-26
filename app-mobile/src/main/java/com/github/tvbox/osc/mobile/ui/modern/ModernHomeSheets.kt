@@ -49,6 +49,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import com.github.tvbox.osc.api.ApiConfig
 import com.github.tvbox.osc.mobile.data.CategoryItem
 import com.github.tvbox.osc.mobile.data.LocalScriptSourceStore
 import com.github.tvbox.osc.mobile.data.SiteFilter
@@ -79,6 +82,8 @@ internal fun ModernSiteSheet(
     var manageMode by remember(canManage) { mutableStateOf(false) }
     var actionSite by remember { mutableStateOf<SiteItem?>(null) }
     var deletingSite by remember { mutableStateOf<SiteItem?>(null) }
+    var removedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val context = LocalContext.current
 
     val tags = remember(sites) { SiteFilter.tags(sites) }
     // 旧接口记下的标签在新接口里不存在时回退「全部」，免得过滤成空白
@@ -86,7 +91,7 @@ internal fun ModernSiteSheet(
         val saved = Hawk.get<String>(KeyTag, "").orEmpty()
         mutableStateOf(if (saved.isEmpty() || saved in tags) saved else "")
     }
-    val shown = remember(sites, tag, keyword) { SiteFilter.apply(sites, tag, keyword) }
+    val shown = remember(sites, tag, keyword, removedKeys) { SiteFilter.apply(sites, tag, keyword).filter { it.key !in removedKeys } }
     val canDrag = manageMode && keyword.isBlank() && tag.isEmpty()
     val firstSiteKey = sites.firstOrNull()?.key.orEmpty()
     val listHeight = com.github.tvbox.osc.mobile.ui.adaptive.adaptiveSheetHeight(0.58f, 0.62f)
@@ -97,8 +102,8 @@ internal fun ModernSiteSheet(
         subtitle = when {
             manageMode && canDrag -> "按住右侧手柄拖动排序，点图标置顶或删除"
             manageMode -> "筛选中暂不支持拖动，仍可置顶或删除"
-            canManage -> "共 ${sites.size} 个 · 长按可置顶或删除"
-            else -> "共 ${sites.size} 个"
+            canManage -> "共 ${sites.size} 个 · 长按可注入保留、置顶或删除"
+            else -> "共 ${sites.size} 个 · 长按可注入保留到所有接口"
         },
         actions = {
             val palette = modernPalette()
@@ -219,7 +224,21 @@ internal fun ModernSiteSheet(
         val isFirst = site.key == firstSiteKey
         ModernSiteActionDialog(
             siteName = site.name,
-            canPin = !isFirst,
+            canPin = canManage && !isFirst,
+            canManage = canManage,
+            injected = ApiConfig.get().isInjectedSource(site.key),
+            isLocalScript = LocalScriptSourceStore.isLocalScriptByKey(site.key),
+            onToggleInject = {
+                actionSite = null
+                if (ApiConfig.get().isInjectedSource(site.key)) {
+                    ApiConfig.get().cancelInjectedSource(site.key)
+                    if (site.name.startsWith("[本地]")) removedKeys = removedKeys + site.key
+                    Toast.makeText(context, "已取消注入，切接口不再保留", Toast.LENGTH_SHORT).show()
+                } else {
+                    val ok = ApiConfig.get().injectSource(site.key)
+                    Toast.makeText(context, if (ok) "已注入保留，切到别的接口也在" else "注入失败", Toast.LENGTH_SHORT).show()
+                }
+            },
             onPin = {
                 actionSite = null
                 onPin(site.key)
@@ -245,7 +264,7 @@ internal fun ModernSiteSheet(
         val message = buildString {
             append("确定删除「${target.name}」吗？")
             if (isLocalScript) {
-                append("\n本地托管的脚本文件也会一并移除，此操作不可恢复。")
+                append("\n本地脚本文件移到 .deleted 回收区，不直接删文件，可去该文件夹找回。")
             } else {
                 append("\n此操作不可恢复。")
             }
@@ -262,7 +281,14 @@ internal fun ModernSiteSheet(
             onDismiss = { deletingSite = null },
             onConfirm = {
                 deletingSite = null
-                onDelete(target.key)
+                if (canManage) {
+                    onDelete(target.key)
+                } else {
+                    LocalScriptSourceStore.deleteRecordByKey(target.key)
+                    ApiConfig.get().removeSource(target.key)
+                    removedKeys = removedKeys + target.key
+                    Toast.makeText(context, "已删除，脚本在 .deleted 回收区", Toast.LENGTH_SHORT).show()
+                }
             },
         )
     }
@@ -272,6 +298,10 @@ internal fun ModernSiteSheet(
 private fun ModernSiteActionDialog(
     siteName: String,
     canPin: Boolean,
+    canManage: Boolean,
+    injected: Boolean,
+    isLocalScript: Boolean,
+    onToggleInject: () -> Unit,
     onPin: () -> Unit,
     onEnterManage: () -> Unit,
     onDelete: () -> Unit,
@@ -296,13 +326,24 @@ private fun ModernSiteActionDialog(
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
                 )
                 Hairline()
+                ModernActionRow(
+                    ModernIcons.Check,
+                    if (injected) "取消注入保留" else "注入保留到所有接口",
+                    palette.accent,
+                    onToggleInject,
+                )
+                Hairline(start = 46.dp)
                 if (canPin) {
                     ModernActionRow(ModernIcons.PinTop, "置顶到首位", palette.accent, onPin)
                     Hairline(start = 46.dp)
                 }
-                ModernActionRow(ModernIcons.Sort, "进入排序与管理", palette.label, onEnterManage)
-                Hairline(start = 46.dp)
-                ModernActionRow(ModernIcons.Trash, "删除该站源", DestructiveRed, onDelete)
+                if (canManage) {
+                    ModernActionRow(ModernIcons.Sort, "进入排序与管理", palette.label, onEnterManage)
+                    Hairline(start = 46.dp)
+                }
+                if (canManage || isLocalScript) {
+                    ModernActionRow(ModernIcons.Trash, "删除该站源", DestructiveRed, onDelete)
+                }
                 Hairline()
                 Box(
                     Modifier
@@ -361,12 +402,10 @@ private fun SiteList(
                         .height(52.dp)
                         .combinedClickable(
                             onClick = { onPick(site.key) },
-                            onLongClick = if (canManage) {
-                                {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onLongPress(site)
-                                }
-                            } else null,
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onLongPress(site)
+                            },
                         )
                         .padding(start = 16.dp, end = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -432,12 +471,10 @@ private fun SiteGrid(
                     .height(58.dp)
                     .modernClick(
                         pressed = 0.96f,
-                        onLongClick = if (canManage) {
-                            {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongPress(site)
-                            }
-                        } else null,
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongPress(site)
+                        },
                         onClick = { onPick(site.key) },
                     )
                     .clip(RoundedCornerShape(12.dp))

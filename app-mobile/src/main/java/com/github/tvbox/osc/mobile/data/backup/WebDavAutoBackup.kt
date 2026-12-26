@@ -37,13 +37,19 @@ internal object WebDavAutoBackup {
     const val MAX_INTERVAL_MINUTES = 365L * 24 * 60
     private const val DEFAULT_INTERVAL_MINUTES = 24L * 60
     private const val JOB_ID = 0x4b504201
+    private const val CATCH_UP_JOB_ID = 0x4b504202
     private const val KEY_ENABLED = "webdav_auto_backup_enabled"
     private const val KEY_INTERVAL = "webdav_auto_backup_interval_minutes"
     private const val KEY_GENERATION = "webdav_auto_backup_generation"
     private const val KEY_ATTEMPT = "webdav_auto_backup_last_attempt_at"
     private const val KEY_SUCCESS = "webdav_auto_backup_last_success_at"
     private const val KEY_ERROR = "webdav_auto_backup_last_error"
+    private const val KEY_FAILURES = "webdav_auto_backup_consecutive_failures"
     private const val EXTRA_GENERATION = "generation"
+    private const val EXTRA_KIND = "kind"
+    private const val KIND_PERIODIC = "periodic"
+    private const val KIND_CATCH_UP = "catch_up"
+    private const val MAX_RETRIES = 6
     private val configurationLock = Any()
 
     val enabled: Boolean get() = Hawk.get(KEY_ENABLED, false)
@@ -109,8 +115,60 @@ internal object WebDavAutoBackup {
             if (previousJob != null) scheduler.schedule(previousJob)
             throw failure
         }
-        if (!enabled) scheduler.cancel(JOB_ID)
+        if (!enabled) {
+            scheduler.cancel(JOB_ID)
+            scheduler.cancel(CATCH_UP_JOB_ID)
+        } else {
+            maybeCatchUpLocked(context, generation)
+        }
     }
+
+    /**
+     * Periodic jobs alone are not reliable: Doze, standby buckets and OEM
+     * battery managers can defer them for days, and a freshly (re)scheduled
+     * periodic job first runs a full interval later. Whenever the app runs
+     * (startup, enabling, saving) and the last success is already older than
+     * the interval, queue a one-off job so the backup catches up promptly.
+     */
+    private fun maybeCatchUpLocked(context: Context, generation: String) {
+        val now = System.currentTimeMillis()
+        val status = readStatus()
+        val intervalMillis = TimeUnit.MINUTES.toMillis(intervalMinutes)
+        val overdue = status.lastSuccessAt == null || now - status.lastSuccessAt >= intervalMillis
+        if (!overdue) return
+        // A very recent failed attempt is already covered by its retry job;
+        // do not queue another upload on every launch.
+        val lastAttempt = status.lastAttemptAt
+        if (lastAttempt != null && now - lastAttempt < TimeUnit.MINUTES.toMillis(30) &&
+            (status.lastSuccessAt == null || lastAttempt > status.lastSuccessAt)
+        ) return
+        val scheduler = scheduler(context)
+        runCatching { savedConnection() }.getOrElse { return }
+        // Replace any deferred one-off job: the app is running now, so this
+        // is the best moment for the system to let the backup through.
+        if (scheduler.getPendingJob(CATCH_UP_JOB_ID) != null) scheduler.cancel(CATCH_UP_JOB_ID)
+        scheduler.schedule(oneOffJobInfo(context, generation, KIND_CATCH_UP, latencyMillis = 0))
+    }
+
+    private fun scheduleRetryLocked(context: Context, generation: String, failures: Int) {
+        if (failures > MAX_RETRIES) return
+        val latencyMinutes = minOf(15L shl (failures - 1).coerceAtLeast(0), 6L * 60)
+        scheduler(context).schedule(
+            oneOffJobInfo(context, generation, KIND_CATCH_UP, TimeUnit.MINUTES.toMillis(latencyMinutes))
+        )
+    }
+
+    private fun oneOffJobInfo(context: Context, generation: String, kind: String, latencyMillis: Long): JobInfo =
+        JobInfo.Builder(CATCH_UP_JOB_ID, ComponentName(context, WebDavBackupJobService::class.java))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setPersisted(true)
+            .setMinimumLatency(latencyMillis)
+            .setBackoffCriteria(TimeUnit.MINUTES.toMillis(15), JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+            .setExtras(PersistableBundle().apply {
+                putString(EXTRA_GENERATION, generation)
+                putString(EXTRA_KIND, kind)
+            })
+            .build()
 
     /** Called through the host bridge after preferences and the database are initialized. */
     @Keep
@@ -118,6 +176,7 @@ internal object WebDavAutoBackup {
     fun reschedule(context: Context) = synchronized(configurationLock) {
         if (!enabled) {
             scheduler(context).cancel(JOB_ID)
+            scheduler(context).cancel(CATCH_UP_JOB_ID)
             return@synchronized
         }
         configure(context, enabled = true, intervalMinutes = intervalMinutes)
@@ -129,19 +188,21 @@ internal object WebDavAutoBackup {
         Hawk.put(KEY_GENERATION, UUID.randomUUID().toString())
         clearStatus()
         scheduler(context).cancel(JOB_ID)
+        scheduler(context).cancel(CATCH_UP_JOB_ID)
     }
 
     private fun clearStatus() {
         Hawk.delete(KEY_ATTEMPT)
         Hawk.delete(KEY_SUCCESS)
         Hawk.delete(KEY_ERROR)
+        Hawk.delete(KEY_FAILURES)
         _status.value = readStatus()
     }
 
     /** A stale or cancelled job must not publish failure over a newer configuration. */
     @Keep
     @JvmStatic
-    suspend fun runScheduled(context: Context, generation: String): Boolean {
+    suspend fun runScheduled(context: Context, generation: String, kind: String = KIND_PERIODIC): Boolean {
         if (!isCurrent(generation)) return false
         val connection = try {
             savedConnection()
@@ -163,6 +224,7 @@ internal object WebDavAutoBackup {
                 validate()
                 Hawk.put(KEY_SUCCESS, System.currentTimeMillis())
                 Hawk.delete(KEY_ERROR)
+                Hawk.delete(KEY_FAILURES)
                 _status.value = readStatus()
             }
             false
@@ -172,9 +234,25 @@ internal object WebDavAutoBackup {
             false
         } catch (_: Exception) {
             if (isCurrent(generation) && sameConnection(connection)) {
-                recordFailure(generation, "自动备份失败，请检查网络、目录权限和 WebDAV 账号；系统将稍后重试")
-                true
-            } else false
+                // Backoff/wantsReschedule do not apply to periodic jobs, so a
+                // failure would otherwise wait a whole extra interval in
+                // silence. Queue our own one-off retry with growing delay.
+                val failures = synchronized(configurationLock) {
+                    val count = Hawk.get(KEY_FAILURES, 0) + 1
+                    Hawk.put(KEY_FAILURES, count)
+                    scheduleRetryLocked(context, generation, count)
+                    count
+                }
+                recordFailure(
+                    generation,
+                    if (failures <= MAX_RETRIES) {
+                        "自动备份失败，请检查网络、目录权限和 WebDAV 账号；稍后会自动重试"
+                    } else {
+                        "自动备份多次失败，请检查网络、目录权限和 WebDAV 账号；下次打开应用会再试"
+                    },
+                )
+            }
+            false
         }
     }
 
@@ -217,7 +295,10 @@ internal object WebDavAutoBackup {
             .setPersisted(true)
             .setPeriodic(interval, flex)
             .setBackoffCriteria(TimeUnit.MINUTES.toMillis(15), JobInfo.BACKOFF_POLICY_EXPONENTIAL)
-            .setExtras(PersistableBundle().apply { putString(EXTRA_GENERATION, generation) })
+            .setExtras(PersistableBundle().apply {
+                putString(EXTRA_GENERATION, generation)
+                putString(EXTRA_KIND, KIND_PERIODIC)
+            })
             .build()
     }
 
@@ -225,7 +306,8 @@ internal object WebDavAutoBackup {
         existing.service == desired.service && existing.isPeriodic && existing.isPersisted &&
         existing.intervalMillis == desired.intervalMillis && existing.flexMillis == desired.flexMillis &&
         existing.networkType == desired.networkType &&
-        existing.extras.getString(EXTRA_GENERATION) == desired.extras.getString(EXTRA_GENERATION)
+        existing.extras.getString(EXTRA_GENERATION) == desired.extras.getString(EXTRA_GENERATION) &&
+        existing.extras.getString(EXTRA_KIND) == desired.extras.getString(EXTRA_KIND)
 
     private class ObsoleteBackup : Exception()
 }

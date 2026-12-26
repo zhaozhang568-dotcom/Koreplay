@@ -27,7 +27,10 @@ class WebDavBackupJobService : JobService() {
         running[params] = scope.launch {
             try {
                 val retry = withContext(Dispatchers.IO) {
-                    runBackup(params.extras.getString("generation").orEmpty())
+                    runBackup(
+                        params.extras.getString("generation").orEmpty(),
+                        params.extras.getString("kind").orEmpty(),
+                    )
                 }
                 jobFinished(params, retry)
             } catch (cancelled: CancellationException) {
@@ -54,12 +57,20 @@ class WebDavBackupJobService : JobService() {
         super.onDestroy()
     }
 
-    private suspend fun runBackup(generation: String): Boolean {
+    private suspend fun runBackup(generation: String, kind: String): Boolean {
         val entry = backupEntry(applicationContext) ?: return false
         return suspendCoroutineUninterceptedOrReturn { continuation ->
             try {
-                entry.getMethod("runScheduled", Context::class.java, String::class.java, Continuation::class.java)
-                    .invoke(null, applicationContext, generation, continuation)
+                try {
+                    entry.getMethod(
+                        "runScheduled",
+                        Context::class.java, String::class.java, String::class.java, Continuation::class.java,
+                    ).invoke(null, applicationContext, generation, kind, continuation)
+                } catch (_: NoSuchMethodException) {
+                    // An older UI plugin only knows the two-argument entry.
+                    entry.getMethod("runScheduled", Context::class.java, String::class.java, Continuation::class.java)
+                        .invoke(null, applicationContext, generation, continuation)
+                }
             } catch (failure: InvocationTargetException) {
                 throw failure.targetException
             }

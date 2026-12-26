@@ -369,12 +369,33 @@ fun WebDavBackupDialog(onDismiss: () -> Unit) {
                 icon = Icons.Rounded.Schedule,
                 onClick = model::saveAutomaticBackup,
             )
-            automaticStatus.lastSuccessAt?.let { at ->
-                Text(
-                    "上次自动备份：${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(at))}",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            val backupTimeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+            Text(
+                automaticStatus.lastSuccessAt?.let { at ->
+                    "上次自动备份成功：${backupTimeFormat.format(Date(at))}"
+                } ?: "尚未自动备份成功",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            automaticStatus.lastAttemptAt
+                ?.takeIf { it != automaticStatus.lastSuccessAt }
+                ?.let { at ->
+                    Text(
+                        "上次自动备份尝试：${backupTimeFormat.format(Date(at))}",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            if (model.automaticBackup) {
+                val intervalMillis = WebDavAutoBackup.intervalMinutes * 60_000L
+                val lastSuccessAt = automaticStatus.lastSuccessAt
+                if (lastSuccessAt == null || System.currentTimeMillis() - lastSuccessAt >= intervalMillis) {
+                    SettingsFormHint(
+                        "已超过备份间隔未成功：打开应用后会自动补备一次，失败也会自动重试；" +
+                            "若仍不备份，请在系统设置里给本应用开后台/自启动放行并忽略电池优化。",
+                        icon = Icons.Rounded.Schedule,
+                    )
+                }
             }
             automaticStatus.lastError?.let { error ->
                 SettingsFormHint("上次自动备份失败：$error", icon = Icons.Rounded.ErrorOutline)

@@ -1315,6 +1315,10 @@ fun MobileRoot() {
                             Tab.Ai -> com.github.tvbox.osc.mobile.ui.ai.AiChatScreen(
                                 onOpenDetail = { item -> openVodItem(item) },
                                 onGoSettings = { tab = Tab.Settings },
+                                onOpenAiSubtitleSettings = {
+                                    navForward = true
+                                    page = Page.AiSubtitle
+                                },
                             )
 
                             Tab.Emby -> com.github.tvbox.osc.mobile.ui.emby.EmbyScreen(

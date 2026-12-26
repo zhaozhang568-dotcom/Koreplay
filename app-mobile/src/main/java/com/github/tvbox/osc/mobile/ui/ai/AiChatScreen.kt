@@ -78,6 +78,7 @@ private data class AiMessage(
 fun AiChatScreen(
     onOpenDetail: (VodItem) -> Unit,
     onGoSettings: () -> Unit,
+    onOpenAiSubtitleSettings: () -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -214,9 +215,17 @@ fun AiChatScreen(
             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(
+                Modifier.weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onOpenAiSubtitleSettings() }
+                    .padding(vertical = 2.dp),
+            ) {
                 Text("AI字幕", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
-                Text("和陪看用同一个智谱API，不用另外填Key；语言等细项在设置-AI字幕", fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                Text("和陪看用同一个智谱API，不用另外填Key；点这里或齿轮设置语言/语音识别/模型/服务器/Key", fontSize = 12.sp, color = scheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onOpenAiSubtitleSettings) {
+                Icon(Icons.Rounded.Settings, contentDescription = "AI字幕详细设置")
             }
             androidx.compose.material3.Switch(
                 checked = aiSubtitleOn,

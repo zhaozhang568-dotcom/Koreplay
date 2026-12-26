@@ -53,7 +53,36 @@ object ShortDramaRepository {
     private fun scope() = Hawk.get(HawkConfig.API_URL, "").trim().ifEmpty { "__default__" }
     private fun scoped(key: String) = "short_drama_${key}_${NodeJsApiStore.md5(scope())}"
 
-    fun allSources(): List<SourceBean> = ApiConfig.get().sourceBeanList.filter { it.hide != 1 }
+    private fun currentSources(): List<SourceBean> = ApiConfig.get().sourceBeanList.filter { it.hide != 1 }
+
+    // 短剧源不能只认当前接口：切到自定义站源等不含短剧源的接口后，当前接口站源表里没有
+    // 之前添加好的短剧源，sources() 就为空、首页「短剧」变灰像被清掉。把识别到的短剧源
+    // 完整定义（key/name/api/ext/jar/type 等）全局快照持久化，当前接口没有时用快照认回，
+    // 播放调用也按快照解析（py/js/jar/http 源不依赖当前接口即可起播）。
+    private const val SNAPSHOT_KEY = "short_drama_sources_global_v2"
+    private fun persistedSources(): List<SourceBean> = runCatching {
+        gson.fromJson(Hawk.get(SNAPSHOT_KEY, "[]"), Array<SourceBean>::class.java)
+            ?.filter { it.key.isNotBlank() && it.api.isNotBlank() && it.hide != 1 }.orEmpty()
+    }.getOrDefault(emptyList())
+    private fun savePersistedSources(list: List<SourceBean>) {
+        Hawk.put(SNAPSHOT_KEY, gson.toJson(list.distinctBy { it.key }))
+    }
+    private fun rememberSources(list: List<SourceBean>) {
+        if (list.isEmpty()) return
+        val merged = persistedSources().associateBy { it.key }.toMutableMap()
+        list.forEach { merged[it.key] = it }
+        savePersistedSources(merged.values.toList())
+    }
+    fun resolveSource(sourceKey: String): SourceBean? =
+        ApiConfig.get().getSource(sourceKey) ?: persistedSources().firstOrNull { it.key == sourceKey }
+
+    /** 当前接口站源 + 跨接口保留的短剧源快照（归类页也能看到并可取消手动归类）。 */
+    fun allSources(): List<SourceBean> {
+        val current = currentSources()
+        val keys = current.map { it.key }.toSet()
+        val names = current.map { it.name.trim() }.toSet()
+        return current + persistedSources().filter { it.key !in keys && it.name.trim() !in names }
+    }
     private val dramaTags = setOf("短剧", "shortdrama", "short_drama")
     fun isAutomatic(source: SourceBean): Boolean =
         source.category.trim().lowercase() in dramaTags || source.genre.trim().lowercase() in dramaTags ||
@@ -61,9 +90,17 @@ object ShortDramaRepository {
     // 手动短剧分类不能只按接口地址分桶：更新/刷新接口后 API_URL 变化（影视车接口重生成、切自定义站源），
     // 旧分桶读不到就像被清掉要重新添加。改全局持久化，并合并旧分桶数据迁移；同时存站源名，
     // 接口刷新导致 key 变化时仍能认回。
-    private fun manualKeys(): MutableSet<String> =
-        (Hawk.get("short_drama_assignments_global", arrayListOf<String>()) +
-            Hawk.get(scoped("assignments"), arrayListOf<String>())).toMutableSet()
+    private fun manualKeys(): MutableSet<String> {
+        val global = Hawk.get("short_drama_assignments_global", arrayListOf<String>())
+        val scopedKeys = Hawk.get(scoped("assignments"), arrayListOf<String>())
+        val merged = (global + scopedKeys).toMutableSet()
+        // 旧分桶只读合并、不写回全局的话，切接口后新分桶读不到又像丢了：发现旧分桶有
+        // 全局没有的，立即迁移写回全局（只在缺失时写，避免每次读都写 Hawk）。
+        if (scopedKeys.any { it !in global }) {
+            Hawk.put("short_drama_assignments_global", ArrayList(merged.sorted()))
+        }
+        return merged
+    }
     private fun saveManualKeys(keys: Set<String>) {
         Hawk.put("short_drama_assignments_global", ArrayList(keys.sorted()))
         Hawk.put(scoped("assignments"), ArrayList(keys.sorted()))
@@ -71,9 +108,21 @@ object ShortDramaRepository {
     fun isManual(source: SourceBean): Boolean =
         manualKeys().let { it.contains(source.key) || it.contains("name:${source.name.trim()}") }
     fun isShortDramaSource(source: SourceBean): Boolean = isAutomatic(source) || isManual(source)
-    fun sources(): List<SourceBean> = allSources().filter(::isShortDramaSource)
+    fun sources(): List<SourceBean> {
+        val current = currentSources().filter(::isShortDramaSource)
+        // 当前接口识别到的短剧源立即快照，之后切接口/刷新接口/同版本覆盖都不丢
+        rememberSources(current)
+        val keys = current.map { it.key }.toSet()
+        val names = current.map { it.name.trim() }.toSet()
+        val retained = persistedSources().filter {
+            it.key !in keys && it.name.trim() !in names && isShortDramaSource(it)
+        }
+        return current + retained
+    }
     fun selectedSource(): SourceBean? {
-        val selected = Hawk.get("short_drama_selected_global", "").ifEmpty { Hawk.get(scoped("selected"), "") }
+        val global = Hawk.get("short_drama_selected_global", "")
+        val selected = global.ifEmpty { Hawk.get(scoped("selected"), "") }
+        if (global.isEmpty() && selected.isNotEmpty()) Hawk.put("short_drama_selected_global", selected)
         return sources().firstOrNull { it.key == selected } ?: sources().firstOrNull()
     }
     fun selectSource(key: String) {
@@ -88,12 +137,17 @@ object ShortDramaRepository {
         if (enabled) { keys.add(source.key); keys.add("name:${source.name.trim()}") }
         else { keys.remove(source.key); keys.remove("name:${source.name.trim()}") }
         saveManualKeys(keys)
+        // 手动加入即快照完整定义跨接口保留；取消则同步删快照，避免切接口后又复活
+        if (enabled) rememberSources(listOf(source))
+        else savePersistedSources(persistedSources().filter { it.key != source.key && it.name.trim() != source.name.trim() })
         _sourceRevision.update { it + 1 }
         _revision.update { it + 1 }
     }
     fun clearManual() {
         Hawk.delete("short_drama_assignments_global")
         Hawk.delete(scoped("assignments"))
+        // 只清手动快照，自动归类（category/genre/[短]）的快照保留
+        savePersistedSources(persistedSources().filter(::isAutomatic))
         _sourceRevision.update { it + 1 }
         _revision.update { it + 1 }
     }
@@ -106,7 +160,7 @@ object ShortDramaRepository {
             DramaCategory(it.text("type_id"), it.text("type_name"), parseStyle(it.opt("style")))
         }.toMutableList()
         if (items.isNotEmpty() && classes.none { it.id == "recommend" }) classes.add(0, DramaCategory("recommend", "推荐"))
-        val declared = ApiConfig.get().getSource(sourceKey)?.categories.orEmpty()
+        val declared = resolveSource(sourceKey)?.categories.orEmpty()
         val filteredClasses = if (declared.isEmpty()) classes else classes.filter { it.id == "recommend" || it.name in declared || it.id in declared }
         val filterJson = json.optJSONObject("filters")
         val filters = filterJson?.keys()?.asSequence()?.associateWith { id ->
@@ -179,14 +233,14 @@ object ShortDramaRepository {
 
     suspend fun play(sourceKey: String, flag: String, id: String): DramaPlay {
         val requestScope = scope()
-        val source = ApiConfig.get().getSource(sourceKey) ?: error("该短剧源已不存在")
+        val source = resolveSource(sourceKey) ?: error("该短剧源已不存在")
         val key = PlayKey(requestScope, sourceKey, sourceIdentity(source),
             if (ApiConfig.isNodeJsSource(source)) NodeJsSpiderService.serverBaseUrl else "", flag, id)
         val result = playRequests.get(key) {
             check(scope() == requestScope) { "接口已切换" }
             val json = if (source.type == 0 || source.type == 1) JSONObject().put("url", id).put("playUrl", source.playerUrl).put("flag", flag)
                 else call(sourceKey, "play", mapOf("id" to id, "flag" to flag), expectedScope = requestScope)
-            check(scope() == requestScope && ApiConfig.get().getSource(sourceKey)?.let(::sourceIdentity) == key.sourceIdentity) { "短剧源已更新，请重试" }
+            check(scope() == requestScope && resolveSource(sourceKey)?.let(::sourceIdentity) == key.sourceIdentity) { "短剧源已更新，请重试" }
             val play = parsePlay(json, source)
             val resolved = MobilePlayResolver.resolve(json, sourceKey, flag, play.url, play.headers)
             play.copy(url = normalizeUrl(resolved.url, source), headers = resolved.headers,
@@ -196,14 +250,14 @@ object ShortDramaRepository {
         }
         currentCoroutineContext().ensureActive()
         check(scope() == requestScope) { "接口已切换" }
-        check(ApiConfig.get().getSource(sourceKey)?.let(::sourceIdentity) == key.sourceIdentity) { "短剧源已更新，请重试" }
+        check(resolveSource(sourceKey)?.let(::sourceIdentity) == key.sourceIdentity) { "短剧源已更新，请重试" }
         return result
     }
 
     /** 后台把后续剧集的播放地址先要下来，切集时不用再等接口。 */
     fun prefetchPlay(sourceKey: String, flag: String, ids: List<String>) {
         val requestScope = scope()
-        val source = ApiConfig.get().getSource(sourceKey) ?: return
+        val source = resolveSource(sourceKey) ?: return
         val identity = sourceIdentity(source)
         ids.distinct().forEach { id ->
             prefetchScope.launch {
@@ -304,7 +358,7 @@ object ShortDramaRepository {
         return optional { comments(sourceKey, ids) }
     }
     suspend fun comments(sourceKey: String, ids: List<String>, page: Int = 1): JSONObject {
-        val source = ApiConfig.get().getSource(sourceKey) ?: error("该短剧源已不存在")
+        val source = resolveSource(sourceKey) ?: error("该短剧源已不存在")
         val sourceId = "${scope()}|$sourceKey"
         val key = "$sourceId|${ids.joinToString("|")}|$page"
         return commentLocks.getOrPut(key) { Mutex() }.withLock {
@@ -382,7 +436,7 @@ object ShortDramaRepository {
 
     /** 各通道统一回原始文本：弹幕可能是 XML，调用方自己决定怎么解。 */
     private suspend fun callRaw(sourceKey: String, method: String, args: Map<String, Any?> = emptyMap(), expectedScope: String? = null): String {
-        val source = ApiConfig.get().getSource(sourceKey) ?: error("该短剧源已不存在，请切换源")
+        val source = resolveSource(sourceKey) ?: error("该短剧源已不存在，请切换源")
         val requestScope = scope()
         check(expectedScope == null || requestScope == expectedScope) { "接口已切换" }
         return withShortDramaRequestTimeout(90_000, method) {
@@ -513,7 +567,7 @@ object ShortDramaRepository {
     )
 
     /** Style declared on the short-drama source itself in the interface config. */
-    fun sourceStyle(sourceKey: String): DramaStyle? = parseStyle(ApiConfig.get().getSource(sourceKey)?.style)
+    fun sourceStyle(sourceKey: String): DramaStyle? = parseStyle(resolveSource(sourceKey)?.style)
 
     /**
      * Same rules as the main home: either a bare "rect"/"oval"/"circle"/"list" or an object like

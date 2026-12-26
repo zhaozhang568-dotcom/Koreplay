@@ -123,7 +123,7 @@ fun ShortDramaSourceAssignments(onBack: () -> Unit) {
                     searchField(Modifier.padding(top = 4.dp))
                     Spacer(Modifier.height(14.dp))
                     AssignmentStats(selected.size, automatic.size, manualCount)
-                    SettingsFootnote("源声明为短剧（category 或 genre）或名称含 [短] 时自动归类，其它源可在右边手动加入；只对当前接口生效。")
+                    SettingsFootnote("源声明为短剧（category 或 genre）或名称含 [短] 时自动归类，其它源可在右边手动加入；跨接口保留，切接口不丢。")
                     if (visibleAutomatic.isNotEmpty()) {
                         SettingsGroupTitle("自动归类 · ${visibleAutomatic.size}")
                         visibleAutomatic.forEachIndexed { index, source ->
@@ -189,7 +189,7 @@ fun ShortDramaSourceAssignments(onBack: () -> Unit) {
             item(key = "summary") {
                 SettingsIntro(
                     "已归类 ${selected.size} 个源（自动 ${automatic.size} · 手动 $manualCount）。" +
-                        "源声明为短剧（category 或 genre）或名称含 [短] 时自动归类，其它源可手动加入；只对当前接口生效。",
+                        "源声明为短剧（category 或 genre）或名称含 [短] 时自动归类，其它源可手动加入；跨接口保留，切接口不丢。",
                 )
             }
             if (visibleAutomatic.isNotEmpty()) {

@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
@@ -67,7 +66,6 @@ import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.mobile.ui.wallpaper.BaseThemeOverlay
 import com.github.tvbox.osc.mobile.ui.theme.ThemeState
 import com.github.tvbox.osc.mobile.ui.wallpaper.hasValidWallpaper
-import com.github.tvbox.osc.mobile.ui.player.aiSubtitleSummary
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -216,13 +214,6 @@ fun SettingsScreen(
             SettingsGroup("播放") {
                 ExtensionRows("播放", before = true)
                 SettingsRow(icon = Icons.Rounded.SmartDisplay, iconColor = SettingsTint.Green, title = "播放设置", value = playbackSubtitle(), onClick = onPlaybackSetting)
-                SettingsRow(
-                    icon = Icons.Rounded.Translate,
-                    iconColor = SettingsTint.Teal,
-                    title = "AI 字幕",
-                    value = aiSubtitleSummary(),
-                    onClick = onAiSubtitleSetting,
-                )
                 SettingsRow(icon = Icons.Rounded.Subtitles, iconColor = SettingsTint.Pink, title = "弹幕外观",
                     value = remember(danmakuStyleVersion) { com.github.tvbox.osc.mobile.ui.danmaku.danmakuStyleSubtitle() },
                     onClick = onDanmakuStyleSetting,

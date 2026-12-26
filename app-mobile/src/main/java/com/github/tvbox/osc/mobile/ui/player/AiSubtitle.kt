@@ -5,6 +5,7 @@ import androidx.media3.common.text.Cue
 import com.github.tvbox.osc.subtitle.SubtitleLoadSuccessResult
 import com.github.tvbox.osc.subtitle.SubtitleLoader
 import com.github.tvbox.osc.subtitle.model.Subtitle
+import com.github.tvbox.osc.mobile.data.AiAssistant
 import com.orhanobut.hawk.Hawk
 import java.io.File
 import java.security.MessageDigest
@@ -111,14 +112,21 @@ internal object AiSubtitlePrefs {
             Hawk.put(KEY_ASR_MODEL, value)
         }
 
-    fun config(): AiSubtitleConfig = AiSubtitleConfig(
-        enabled = enabled,
-        targetLanguage = targetLanguage.trim(),
-        serverUrl = serverUrl.trim(),
-        apiKey = apiKey.trim(),
-        model = model.trim(),
-        sourceLanguage = sourceLanguage.trim(),
-    )
+    fun config(): AiSubtitleConfig {
+        // 与陪看机器人共用同一个智谱 API：服务器/Key/模型留空时自动用智谱，不用另外填 Key。
+        // 填了自己的服务器则用自己的；模型留空或仍是旧默认 gpt-4o-mini 时用智谱模型名。
+        val server = serverUrl.trim()
+        val useZhipu = server.isBlank()
+        return AiSubtitleConfig(
+            enabled = enabled,
+            targetLanguage = targetLanguage.trim(),
+            serverUrl = if (useZhipu) "https://open.bigmodel.cn/api/paas/v4" else server,
+            apiKey = apiKey.trim().ifBlank { AiAssistant.apiKey() },
+            model = model.trim().takeUnless { it.isBlank() || (useZhipu && it == "gpt-4o-mini") }
+                ?: AiAssistant.model(),
+            sourceLanguage = sourceLanguage.trim(),
+        )
+    }
 
     fun speech(): AiSpeechConfig {
         val translation = config()

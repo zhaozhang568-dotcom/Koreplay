@@ -6,7 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
-        Entry("插件市场直接填好", "2026-12-26", "浏览插件市场直接打开影视车自己的插件市场，地址预填官网清单 https://yingshiche.pages.dev/plugins.json ，不需要自己填写；旧版本保存的空白或官方 Koreplay 市场地址自动迁移覆盖"),
+        Entry("AI字幕合并到机器人", "2026-12-26", "AI字幕接到AI助手/吉祥物机器人页：邀请陪看下方加AI字幕开关，默认关、记住状态；与陪看调用同一个智谱API，服务器/Key/模型留空自动用智谱不用另外填Key，填自己的服务器仍可覆盖；设置-AI字幕保留语言/语音识别等细项"),
         Entry("同步上游Koreplay更新", "2026-12-26", "全部同步上游截至bfeab74共22个提交：跨区域站内小窗播放与TMDB内联小窗、网盘链接检测、弹幕超时延长60秒与弹幕类型开关、AI字幕翻译与语音字幕、深色冷启动白底修复、收藏跳TMDB详情修复、开源贡献者页、百变Emby竖屏与液态玻璃；保留影视车音乐/陪看/官网/弹幕/插件市场/品牌登录等二开改动，冲突已逐个合并（MobileRoot/DetailScreen/PlaybackPrefs），贡献者头像资产未随包时走远程头像回退"),
         Entry("影视车自己的插件市场", "2026-12-26", "插件市场默认源换成影视车官网清单 https://yingshiche.pages.dev/plugins.json ，列现有内嵌插件（界面/Media3/IJK/Node/Node项目管理器/Python/Java/QuickJS/追剧，随本体更新）；用户自填市场地址仍可覆盖，未签插件手动安装不受影响"),
         Entry("影视车弹幕说明写清", "2026-12-26", "弹幕外观页说明写清：影视车默认优先调用本地 Node.js 项目自建地址 http://127.0.0.1:9321，支持 LogVar 且填写后优先使用；此处留空表示不启用此服务，自动回退下方 LogVar 地址列表第一个，下方也未填写则不启用"),

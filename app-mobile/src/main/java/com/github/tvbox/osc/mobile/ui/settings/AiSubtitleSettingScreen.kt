@@ -26,7 +26,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.github.tvbox.osc.mobile.ui.player.AiSubtitleConfig
 import com.github.tvbox.osc.mobile.ui.player.AiSubtitlePrefs
 import com.github.tvbox.osc.mobile.ui.player.AiSubtitleService
 import com.github.tvbox.osc.mobile.ui.player.looksLikeDeepSeekAsr
@@ -77,7 +76,7 @@ fun AiSubtitleSettingScreen(onBack: () -> Unit) {
     var testing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var cacheMessage by remember { mutableStateOf<String?>(null) }
-    val fieldsReady = targetLanguage.isNotBlank() && serverUrl.isNotBlank() && model.isNotBlank()
+    val fieldsReady = targetLanguage.isNotBlank() // 服务器/Key/模型留空自动用陪看同一个智谱API
     val resolvedSpeechServer = asrServer.ifBlank { serverUrl }
     val speechFieldsReady = !asrEnabled ||
         (resolvedSpeechServer.isNotBlank() &&
@@ -131,7 +130,7 @@ fun AiSubtitleSettingScreen(onBack: () -> Unit) {
     SettingsPage(
         title = "AI 字幕",
         onBack = onBack,
-        intro = "翻译视频已有的文本字幕；没有文本字幕时可启用语音识别生成字幕。修改后点底部“保存配置”生效。不会翻译 PGS 等图片字幕。",
+        intro = "翻译视频已有的文本字幕；没有文本字幕时可启用语音识别生成字幕。服务器、API Key、模型留空时自动用陪看机器人同一个智谱API，不用另外填Key。修改后点底部“保存配置”生效。不会翻译 PGS 等图片字幕。",
         bottomBar = {
             SettingsPrimaryButton(
                 text = "保存配置",
@@ -206,7 +205,7 @@ fun AiSubtitleSettingScreen(onBack: () -> Unit) {
 
         SettingsGroup(
             title = "翻译服务",
-            footer = "支持 OpenAI 兼容的对话接口。服务器接收字幕文本，不接收视频或音频；API Key 保存在本机应用数据，不写入日志。",
+            footer = "留空自动用陪看同一个智谱API（内置/自填Key与模型）；也可填自己的 OpenAI 兼容接口。服务器接收字幕文本，不接收视频或音频；API Key 保存在本机应用数据，不写入日志。",
         ) {
             SettingsRow(
                 title = "目标语言",
@@ -216,7 +215,7 @@ fun AiSubtitleSettingScreen(onBack: () -> Unit) {
             )
             SettingsBlock(
                 title = "服务器地址",
-                hint = "填写 /v1 基础地址，或完整 /chat/completions 地址；本地 HTTP 服务也可用",
+                hint = "留空用智谱；或填写 /v1 基础地址、完整 /chat/completions 地址，本地 HTTP 服务也可用",
             ) {
                 SettingsTextField(
                     value = serverUrl,
@@ -224,13 +223,13 @@ fun AiSubtitleSettingScreen(onBack: () -> Unit) {
                         serverUrl = it
                         message = null
                     },
-                    placeholder = "https://api.openai.com/v1",
+                    placeholder = "留空用智谱 https://open.bigmodel.cn",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
             }
             SettingsBlock(
                 title = "API Key",
-                hint = "不需要鉴权的本地服务可以留空",
+                hint = "留空用陪看同一个智谱Key；不需要鉴权的本地服务也可留空",
             ) {
                 SettingsTextField(
                     value = apiKey,
@@ -261,7 +260,7 @@ fun AiSubtitleSettingScreen(onBack: () -> Unit) {
             }
             SettingsBlock(
                 title = "模型",
-                hint = "例如：gpt-4o-mini、deepseek-chat 或你服务器上的模型名",
+                hint = "留空用智谱模型；填自己服务器时写对应模型名，如 deepseek-chat",
                 divider = false,
             ) {
                 SettingsTextField(
@@ -270,7 +269,7 @@ fun AiSubtitleSettingScreen(onBack: () -> Unit) {
                         model = it
                         message = null
                     },
-                    placeholder = "gpt-4o-mini",
+                    placeholder = "留空用智谱模型",
                 )
             }
         }
@@ -288,13 +287,13 @@ fun AiSubtitleSettingScreen(onBack: () -> Unit) {
                             testing = true
                             message = null
                             try {
-                                val config = AiSubtitleConfig(
+                                AiSubtitlePrefs.serverUrl = serverUrl.trim()
+                                AiSubtitlePrefs.apiKey = apiKey.trim()
+                                AiSubtitlePrefs.model = model.trim()
+                                val config = AiSubtitlePrefs.config().copy(
                                     enabled = true,
                                     sourceLanguage = sourceLanguage,
                                     targetLanguage = targetLanguage.trim(),
-                                    serverUrl = serverUrl.trim(),
-                                    apiKey = apiKey.trim(),
-                                    model = model.trim(),
                                 )
                                 val result = AiSubtitleService.testConnection(config)
                                 message = "连接成功：${result.take(80)}"

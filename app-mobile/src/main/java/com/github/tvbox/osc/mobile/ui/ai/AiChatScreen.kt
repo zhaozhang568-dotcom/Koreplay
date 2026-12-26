@@ -55,6 +55,7 @@ import coil3.compose.SubcomposeAsyncImage
 import com.github.tvbox.osc.mobile.data.AiAssistant
 import com.github.tvbox.osc.mobile.data.VodItem
 import com.github.tvbox.osc.mobile.ui.adaptive.bottomNavClearance
+import com.github.tvbox.osc.mobile.ui.player.AiSubtitlePrefs
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -206,6 +207,20 @@ fun AiChatScreen(
             androidx.compose.material3.Switch(
                 checked = companionOn,
                 onCheckedChange = { companionOn = it; setCompanionEnabled(it) },
+            )
+        }
+        var aiSubtitleOn by remember { mutableStateOf(AiSubtitlePrefs.enabled) }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("AI字幕", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
+                Text("和陪看用同一个智谱API，不用另外填Key；语言等细项在设置-AI字幕", fontSize = 12.sp, color = scheme.onSurfaceVariant)
+            }
+            androidx.compose.material3.Switch(
+                checked = aiSubtitleOn,
+                onCheckedChange = { aiSubtitleOn = it; AiSubtitlePrefs.enabled = it },
             )
         }
         LazyColumn(

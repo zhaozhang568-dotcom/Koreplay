@@ -8,6 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.Layout
@@ -248,6 +251,10 @@ internal fun PeekStickyGrid(e: RfwElement, modifier: Modifier) {
     //   topPadding      → 在系统栏之外再让出一段（主题自己画的悬浮顶栏）
     //   collapsedHeader / collapsedHeight → hero 滚出屏幕后，在顶部浮出的精简条（例如「电视剧 · 最热 ▾」）
     val topExtra = (e.double("topPadding") ?: 0.0).toFloat().coerceAtLeast(0f)
+    // heroBleedTop：轮播贴到屏幕顶（钻到状态栏下面），不再留一整条状态栏黑边；
+    // 吸顶栏改为自带状态栏高度 + pinnedBackground 底色，滚上去时不和状态栏图标叠
+    val heroBleedTop = e.bool("heroBleedTop") == true && heroHeight != 0f
+    val pinnedBackground = RfwArgs.color(e.args["pinnedBackground"])
     val collapsed = e.child("collapsedHeader")
     val collapsedHeight = (e.double("collapsedHeight") ?: 44.0).toFloat()
     // 换筛选时列表先清空再重拉：空态撑满整屏，已经滚过头部的位置不会被弹回顶部
@@ -284,7 +291,7 @@ internal fun PeekStickyGrid(e: RfwElement, modifier: Modifier) {
         }.collect { after -> if (after < 360f) nearEnd.value() }
     }
 
-    FPadding(REdges(0f, view.top + topExtra, 0f, view.bottom), modifier) {
+    FPadding(REdges(0f, (if (heroBleedTop) 0f else view.top) + topExtra, 0f, view.bottom), modifier) {
         BoxWithConstraints(propagateMinConstraints = true) {
             val viewportH = constraints.maxHeight
             RefreshWrap(refreshEnabled, refreshing, refreshColor, refreshBackground, { refreshEvent?.let(dispatchEvent.value) }) {
@@ -300,7 +307,20 @@ internal fun PeekStickyGrid(e: RfwElement, modifier: Modifier) {
                 }
                 stickyHeader(key = "pinned", contentType = "pinned") {
                     CompositionLocalProvider(LocalRfwMediaPadding provides REdges.Zero) {
-                        FForce(transform = { c -> Constraints.fixed(c.maxWidth, px(pinnedHeight)) }) { RfwNode(pinned) }
+                        if (heroBleedTop) {
+                            FForce(transform = { c -> Constraints.fixed(c.maxWidth, px(pinnedHeight + view.top)) }) {
+                                Box(
+                                    Modifier.fillMaxSize().then(
+                                        if (pinnedBackground != null) Modifier.background(pinnedBackground) else Modifier
+                                    ),
+                                    contentAlignment = Alignment.BottomCenter,
+                                ) {
+                                    FForce(transform = { c -> Constraints.fixed(c.maxWidth, px(pinnedHeight)) }) { RfwNode(pinned) }
+                                }
+                            }
+                        } else {
+                            FForce(transform = { c -> Constraints.fixed(c.maxWidth, px(pinnedHeight)) }) { RfwNode(pinned) }
+                        }
                     }
                 }
                 if (sectionHeight > 0f) {

@@ -82,6 +82,8 @@ object RfwSchema {
             "topPadding" to "D", "collapsedHeader" to "W", "collapsedHeight" to "D", "keepScrollWhenEmpty" to "B",
             // 壳子扩展：顶部下拉刷新
             "onRefresh" to "E", "refreshing" to "B", "refreshColor" to "C", "refreshBackground" to "C",
+            // 壳子扩展：轮播贴顶（钻到状态栏下）+ 吸顶栏底色
+            "heroBleedTop" to "B", "pinnedBackground" to "C",
         ),
         // 壳子扩展：原地变形的液态玻璃块（胶囊 ↔ 面板）
         "PeekMorph" to mapOf(

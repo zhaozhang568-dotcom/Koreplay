@@ -10,7 +10,7 @@ import peek.home;
 widget Hero = GestureDetector(
   onTap: event "openRecommend" { index: args.item.index },
   child: Container(
-    margin: [ 8.0, 14.0 ],
+    margin: [ 8.0, 0.0, 8.0, 14.0 ],
     decoration: {
       type: "box",
       color: 0xFF090909,
@@ -592,6 +592,8 @@ widget Header = Container(
 widget root = Container(
   color: 0xFF080808,
   child: PeekStickyGrid(
+    heroBleedTop: true,
+    pinnedBackground: 0xFF080808,
     heroHeight: switch data.home.hasRecommend { true: 370.0, false: 0.0 },
     pinnedHeight: data.home.stickyHeaderHeight,
     sectionHeight: 55.0,

@@ -1,0 +1,261 @@
+{
+  "schemaVersion": 1,
+  "name": "影视车插件市场",
+  "description": "影视车自己的插件市场。内嵌插件随本体更新，也可在此单独下载安装修复；SSH 管理、网页、代理、计算器为单独插件，自己选择装不装，一键下载安装。未签插件仍可在插件管理里手动安装。",
+  "updatedAt": "2026-12-26T09:54:44Z",
+  "mirrors": [
+    {
+      "name": "GH Proxy · com",
+      "prefix": "https://gh-proxy.com/"
+    }
+  ],
+  "entries": [
+    {
+      "id": "ui",
+      "name": "影视车界面",
+      "kind": "plugin",
+      "description": "界面插件，随本体更新；也可在此单独下载安装修复。",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/ui-arm64-v8a.koreplugin",
+          "size": 6091592,
+          "sha256": "47333ab69ed334e14852f388dfb2ee216fa201827b638bf9d2e317b821246786",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-26T09:54:44Z",
+          "minSdk": 26,
+          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+        }
+      ]
+    },
+    {
+      "id": "media3",
+      "name": "Media3 / Exo 播放器",
+      "kind": "plugin",
+      "description": "Media3 播放器插件，随本体更新；也可在此单独下载安装修复。",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/media3-arm64-v8a.koreplugin",
+          "size": 14883102,
+          "sha256": "15c08c6aa671414573eadc895500084f1269a09b0c00012c45627b9d2a3d000b",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-26T09:54:44Z",
+          "minSdk": 26,
+          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+        }
+      ]
+    },
+    {
+      "id": "ijk",
+      "name": "IJK 播放器",
+      "kind": "plugin",
+      "description": "IJK 播放器插件，随本体更新；也可在此单独下载安装修复。",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/ijk-arm64-v8a.koreplugin",
+          "size": 6467512,
+          "sha256": "2a32b7c67ac284701b0f6a5ae34ff82f1e96d3890aebde6748131b51d2df8107",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-26T09:54:44Z",
+          "minSdk": 26,
+          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+        }
+      ]
+    },
+    {
+      "id": "node",
+      "name": "Node.js 运行时",
+      "kind": "plugin",
+      "description": "Node.js 运行时插件，随本体更新；也可在此单独下载安装修复。",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/node-arm64-v8a.koreplugin",
+          "size": 37244956,
+          "sha256": "a96a5ef5630924be1a3374027732cc99709d1ee233fcdc96742858bd1430c80f",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-26T09:54:44Z",
+          "minSdk": 26,
+          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+        }
+      ]
+    },
+    {
+      "id": "nodeprojects",
+      "name": "Node.js 项目管理器",
+      "kind": "plugin",
+      "description": "导入本地 Node.js 项目，安装 npm 依赖，独立启动、停止和查看实时日志。",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/nodeprojects-arm64-v8a.koreplugin",
+          "size": 227040,
+          "sha256": "58cb0aa703653c9c4c507c6df7de81aa5ef7e49fe15927c5bb468ccad5e75ea2",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-26T09:54:44Z",
+          "minSdk": 26,
+          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+        }
+      ]
+    },
+    {
+      "id": "python",
+      "name": "Python 运行时",
+      "kind": "plugin",
+      "description": "Python 运行时插件，随本体更新；也可在此单独下载安装修复。",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/python-arm64-v8a.koreplugin",
+          "size": 12947934,
+          "sha256": "8f703068bd9ad8a1c4578c29ec285bc9faeffcd9712f3c9496e2e455aa122d03",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-26T09:54:44Z",
+          "minSdk": 26,
+          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+        }
+      ]
+    },
+    {
+      "id": "java",
+      "name": "Java 运行时",
+      "kind": "plugin",
+      "description": "Java 运行时插件，随本体更新；也可在此单独下载安装修复。",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/java-arm64-v8a.koreplugin",
+          "size": 15314,
+          "sha256": "4ab788e8eda42f71a6107a24f157680494de5748ac962da3deea48f8f56e7b5b",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-26T09:54:44Z",
+          "minSdk": 26,
+          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+        }
+      ]
+    },
+    {
+      "id": "quickjs",
+      "name": "QuickJS 运行时",
+      "kind": "plugin",
+      "description": "QuickJS 运行时插件，随本体更新；也可在此单独下载安装修复。",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/quickjs-arm64-v8a.koreplugin",
+          "size": 928711,
+          "sha256": "a706ff0bff3013fa0966934b66eac0b14cf6adcc944cc2b20b815bacb3f0118f",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-26T09:54:44Z",
+          "minSdk": 26,
+          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+        }
+      ]
+    },
+    {
+      "id": "zhuiju",
+      "name": "追剧",
+      "kind": "plugin",
+      "description": "追剧推荐、追更周历、详情页追更与剧评、高级配置。",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/zhuiju-arm64-v8a.koreplugin",
+          "size": 636851,
+          "sha256": "5fce722512cf570434f59f29c5fc0f92ea214c91fa727fcb06073e9d19ecd7ee",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-26T09:54:44Z",
+          "minSdk": 26,
+          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+        }
+      ]
+    },
+    {
+      "id": "demo",
+      "name": "计算器 Demo",
+      "kind": "plugin",
+      "description": "通用扩展 SDK 示例：计算器、导航 Tab、设置入口及公开接口演示，自己选择装不装。",
+      "versions": [
+        {
+          "version": "1.1.1",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/demo-arm64-v8a.koreplugin",
+          "size": 29339,
+          "sha256": "324ae8278d7443f7bb4ea5449402fd2c1eef7f6b7fdf5cda18622730e5bc62b4",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-26T09:54:44Z",
+          "minSdk": 26,
+          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+        }
+      ]
+    },
+    {
+      "id": "ssh",
+      "name": "SSH 管理",
+      "kind": "plugin",
+      "description": "多台 SSH 主机管理、交互终端、SFTP 文件浏览传输与编辑、系统资源监控、Docker 容器管理，自己选择装不装。",
+      "versions": [
+        {
+          "version": "0.3.0",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/ssh-arm64-v8a.koreplugin",
+          "size": 528784,
+          "sha256": "69d2390bc5eb5115f10643900ec3d9d374b17bfac5ae5775d27f3eedf5a2ee02",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-26T09:54:44Z",
+          "minSdk": 26,
+          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+        }
+      ]
+    },
+    {
+      "id": "webpages",
+      "name": "网页",
+      "kind": "plugin",
+      "description": "从底部导航浏览网页，支持媒体资源、搜索与播放，自己选择装不装。",
+      "versions": [
+        {
+          "version": "1.0.6",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/webpages-arm64-v8a.koreplugin",
+          "size": 101224,
+          "sha256": "13c370c672ecb031cf5a04cb39d25acc966dbdbd1df30344f76629d916500cc0",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-26T09:54:44Z",
+          "minSdk": 26,
+          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+        }
+      ]
+    },
+    {
+      "id": "proxy",
+      "name": "代理",
+      "kind": "plugin",
+      "description": "HTTP/SOCKS5 代理配置管理、连通测试与启用切换，自己选择装不装。",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/proxy-arm64-v8a.koreplugin",
+          "size": 22323,
+          "sha256": "d454d50d555f8f469f48600bb28ef4e4b77f942252042b83725da68c986bf325",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-26T09:54:44Z",
+          "minSdk": 26,
+          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+        }
+      ]
+    }
+  ]
+}

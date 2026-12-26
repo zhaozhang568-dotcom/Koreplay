@@ -197,6 +197,10 @@ object LocalScriptSourceStore {
                             file.length() == temp.length() && MD5.getFileMd5(file).let { it.isNotEmpty() && it == MD5.getFileMd5(temp) }
                     }
                     val target = File(directory, old?.let { File(it.path).name } ?: uniqueFileName(directory, input.name))
+                    // 同名覆盖导入前先备份 .bak，用户原文件不被静默冲掉
+                    if (target.isFile && target.length() != temp.length()) {
+                        runCatching { target.copyTo(File(directory, target.name + ".bak"), overwrite = true) }
+                    }
                     Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                     old?.copy(sourceId = sourceId) ?: newRecord(target, ext, sourceId, merged)
                 } finally { temp.delete() }
@@ -353,11 +357,19 @@ object LocalScriptSourceStore {
         return result
     }
 
+    /**
+     * 清除自定义站源登记（记录 + sources.json），永不删除用户放进目录的 .py/.js。
+     * 此前这里 deleteRecursively() 整目录清空，删聚合接口/删到最后一个站源时
+     * 会把用户手动放进 Yingshiche/peekpro_sources 的脚本一并删掉且无回收站。
+     * 文件保留后，下次点「刷新自定义本地站源」会重新登记回来。
+     */
     @Synchronized
     fun deleteAll(): Boolean {
-        val changed = records().isNotEmpty() || managedDirectory().exists()
+        val directory = managedDirectory()
+        val catalog = File(directory, LocalConfigSources.SCRIPT_CATALOG_NAME)
+        val changed = records().isNotEmpty() || catalog.isFile
         Hawk.put(STORAGE_KEY, "[]")
-        managedDirectory().deleteRecursively()
+        runCatching { catalog.delete() }
         return changed
     }
 
@@ -480,13 +492,31 @@ object LocalScriptSourceStore {
         return if (storageReadable) emptyList() else null
     }
 
+    /**
+     * 用户明确删除单个站源时，也不直接删文件：移进目录内 .deleted/ 回收区
+     * （不参与刷新扫描、不会被重新登记），误删可去该文件夹找回；
+     * 移动失败就原地保留，宁可下次刷新重新登记也不丢文件。
+     */
     private fun deleteManagedScriptFile(target: Record, remaining: List<Record>, directory: File) {
         if (target.path.isBlank()) return
         val file = File(target.path)
         val canonical = canonicalPathOf(file)
         if (!isInside(canonical, canonicalPathOf(directory))) return
         if (remaining.any { it.path.isNotBlank() && canonicalPathOf(File(it.path)) == canonical }) return
-        runCatching { file.delete() }
+        if (!file.isFile) return
+        runCatching {
+            val trash = File(directory, ".deleted").apply { mkdirs() }
+            var dest = File(trash, file.name)
+            if (dest.exists()) {
+                val stamp = System.currentTimeMillis()
+                dest = File(trash, file.nameWithoutExtension + "-" + stamp + "." + file.extension)
+            }
+            if (!file.renameTo(dest)) {
+                file.copyTo(dest, overwrite = false)
+                // 复制成功才移除原位置；复制失败抛错走外层保留原文件
+                file.delete()
+            }
+        }
     }
 
     private fun canonicalPathOf(file: File): String = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }

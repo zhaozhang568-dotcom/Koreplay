@@ -287,14 +287,8 @@ fun ApiConfigScreen(
                             Toast.makeText(context, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
                         },
                         onDelete = {
-                            if (LocalScriptSourceStore.isAggregate(line.url)) {
-                                vm.removeCustomSources(activity) {
-                                    onApplied()
-                                    Toast.makeText(context, "已清除自定义站源", Toast.LENGTH_SHORT).show()
-                                }
-                            } else {
-                                deleting = line
-                            }
+                            // 聚合接口也走确认弹窗，不再点删除立刻清（此前无确认且会删目录文件）
+                            deleting = line
                         },
                         onNodeCacheSettings = { cacheSettings = line },
                         modifier = Modifier
@@ -471,14 +465,30 @@ fun ApiConfigScreen(
             onDismissRequest = { deleting = null },
             containerColor = scheme.surface,
             title = { Text("删除接口", color = scheme.onSurface) },
-            text = { Text("确定要删除接口\"${line.name}\"吗？", color = scheme.onSurfaceVariant) },
+            text = {
+                Text(
+                    if (LocalScriptSourceStore.isAggregate(line.url)) {
+                        "确定要删除接口\"${line.name}\"吗？只删接口与站源登记，Yingshiche/peekpro_sources 里的 .py/.js 文件会保留，之后点刷新可重新登记。"
+                    } else {
+                        "确定要删除接口\"${line.name}\"吗？"
+                    },
+                    color = scheme.onSurfaceVariant,
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         deleting = null
-                        vm.remove(line, activity) {
-                            onApplied()
-                            Toast.makeText(context, "已删除接口", Toast.LENGTH_SHORT).show()
+                        if (LocalScriptSourceStore.isAggregate(line.url)) {
+                            vm.removeCustomSources(activity) {
+                                onApplied()
+                                Toast.makeText(context, "已清除自定义站源，脚本文件已保留", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            vm.remove(line, activity) {
+                                onApplied()
+                                Toast.makeText(context, "已删除接口", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     },
                 ) {

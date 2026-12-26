@@ -31,7 +31,8 @@ import okhttp3.Response;
 
 public class DanmakuApi {
     private static final String TAG = DanmakuApi.class.getSimpleName();
-    private static final long BUILTIN_TIMEOUT = TimeUnit.SECONDS.toMillis(20);
+    /** LogVar 搜索、详情和弹幕内容接口可能响应较慢，避免 20 秒过早中断。 */
+    private static final long DANMAKU_TIMEOUT = TimeUnit.SECONDS.toMillis(60);
     private static final int BUILTIN_MAX_RETRY = 2;
     private static final int EPISODE_QUERY_NUMBER = 0;
     private static final int EPISODE_QUERY_EMPTY = 1;
@@ -180,7 +181,7 @@ public class DanmakuApi {
             notifySearchResultSuccess(callback, seq, result.getUrl());
             return;
         }
-        OkHttp.newCall(OkHttp.client(BUILTIN_TIMEOUT), result.getUrl(), TAG).enqueue(new Callback() {
+        OkHttp.newCall(OkHttp.client(DANMAKU_TIMEOUT), result.getUrl(), TAG).enqueue(new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 notifySearchResultError(callback, seq, getErrorMessage(e));
@@ -218,7 +219,7 @@ public class DanmakuApi {
 
     /** 同步 GET，返回响应体；失败抛 IOException，由调用方在 IO 线程处理 */
     public static String httpGetString(String url) throws IOException {
-        Call call = OkHttp.newCall(OkHttp.client(BUILTIN_TIMEOUT), url, TAG);
+        Call call = OkHttp.newCall(OkHttp.client(DANMAKU_TIMEOUT), url, TAG);
         Response response = call.execute();
         try {
             if (!response.isSuccessful()) throw new IOException("HTTP " + response.code());
@@ -231,7 +232,7 @@ public class DanmakuApi {
     private static void searchBuiltinList(String apiUrl, String name, SearchListCallback callback, int seq) {
         String baseUrl = normalizeBaseUrl(apiUrl);
         String searchUrl = baseUrl + "/api/v2/search/episodes?anime=" + encode(Trans.t2s(name == null ? "" : name));
-        OkHttp.newCall(OkHttp.client(BUILTIN_TIMEOUT), searchUrl, TAG).enqueue(new Callback() {
+        OkHttp.newCall(OkHttp.client(DANMAKU_TIMEOUT), searchUrl, TAG).enqueue(new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 notifySearchListError(callback, seq, getErrorMessage(e));
@@ -264,7 +265,7 @@ public class DanmakuApi {
         final String searchUrl = baseUrl + "/api/v2/search/episodes?anime=" + encode(simpleName)
                 + (TextUtils.isEmpty(episodeQuery) ? "" : "&episode=" + encode(episodeQuery));
 //        LOG.i("echo-danmaku builtin search episodes: " + searchUrl + ", retry=" + retry + ", mode=" + queryMode);
-        OkHttp.newCall(OkHttp.client(BUILTIN_TIMEOUT), searchUrl, TAG).enqueue(new Callback() {
+        OkHttp.newCall(OkHttp.client(DANMAKU_TIMEOUT), searchUrl, TAG).enqueue(new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 if (!isCurrentSearch(seq)) return;
@@ -320,7 +321,7 @@ public class DanmakuApi {
     private static void searchBuiltinAnime(String baseUrl, String name, String episode, SearchCallback callback, int seq, boolean notifyOnEmpty) {
         final String searchUrl = baseUrl + "/api/v2/search/anime?keyword=" + encode(name);
         LOG.i("echo-danmaku builtin search anime: " + searchUrl);
-        OkHttp.newCall(OkHttp.client(BUILTIN_TIMEOUT), searchUrl, TAG).enqueue(new Callback() {
+        OkHttp.newCall(OkHttp.client(DANMAKU_TIMEOUT), searchUrl, TAG).enqueue(new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 if (!isCurrentSearch(seq)) return;
@@ -350,7 +351,7 @@ public class DanmakuApi {
     private static void loadBuiltinBangumi(String baseUrl, String animeId, String title, String episode, SearchCallback callback, int seq) {
         final String bangumiUrl = baseUrl + "/api/v2/bangumi/" + animeId;
 //        LOG.i("echo-danmaku builtin bangumi: " + bangumiUrl);
-        OkHttp.newCall(OkHttp.client(BUILTIN_TIMEOUT), bangumiUrl, TAG).enqueue(new Callback() {
+        OkHttp.newCall(OkHttp.client(DANMAKU_TIMEOUT), bangumiUrl, TAG).enqueue(new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 if (!isCurrentSearch(seq)) return;
@@ -386,7 +387,7 @@ public class DanmakuApi {
                 + ", matched number: " + episodeMatch.number
                 + ", episodeId: " + episodeMatch.id);
         LOG.i("echo-danmaku builtin comment: " + commentUrl);
-        OkHttp.newCall(OkHttp.client(BUILTIN_TIMEOUT), commentUrl, TAG).enqueue(new Callback() {
+        OkHttp.newCall(OkHttp.client(DANMAKU_TIMEOUT), commentUrl, TAG).enqueue(new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 if (!isCurrentSearch(seq)) return;

@@ -119,6 +119,8 @@ import com.github.tvbox.osc.mobile.tmdb.TmdbItem
 import com.github.tvbox.osc.mobile.tmdb.TmdbImage
 import com.github.tvbox.osc.mobile.tmdb.TmdbImages
 import com.github.tvbox.osc.mobile.tmdb.TmdbStore
+import com.github.tvbox.osc.mobile.ui.detail.PanLinkBadge
+import com.github.tvbox.osc.mobile.ui.detail.PanLinkBadgeStyle
 import com.github.tvbox.osc.mobile.ui.image.rememberPicModel
 import com.github.tvbox.osc.mobile.ui.image.rememberPicModelFade
 import com.github.tvbox.osc.mobile.ui.trailer.ImdbTrailerPreview
@@ -958,7 +960,8 @@ private fun Style2SeasonEpisodes(
                     itemsIndexed(episodes, key = { i, ep -> "${ep.id}:${ep.episodeNumber}:$i" }) { index, ep ->
                         Style2BodyEpisodeCard(ep, seasonNumber, cardWidth, selectedIndex == index,
                             state.tv?.backdropPath ?: state.backdropPath,
-                            when (index) { 0 -> 0f; episodes.lastIndex -> 1f; else -> .5f }) {
+                            when (index) { 0 -> 0f; episodes.lastIndex -> 1f; else -> .5f },
+                            panUrl = preview?.episodeUrl(ep)) {
                             selectedIndex = index
                             scope.launch { list.animateScrollToItem(index, centerOffset) }
                             if (preview?.canPlay(ep) == true) ep.episodeNumber?.let(preview.play)
@@ -971,7 +974,16 @@ private fun Style2SeasonEpisodes(
 }
 
 @Composable
-private fun Style2BodyEpisodeCard(ep: TmdbEpisodeDetail, season: Int, width: Dp, selected: Boolean, fallback: String?, transformOriginX: Float, onClick: () -> Unit) {
+private fun Style2BodyEpisodeCard(
+    ep: TmdbEpisodeDetail,
+    season: Int,
+    width: Dp,
+    selected: Boolean,
+    fallback: String?,
+    transformOriginX: Float,
+    panUrl: String? = null,
+    onClick: () -> Unit,
+) {
     Column(Modifier.width(width).clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).graphicsLayer {
             scaleX = if (selected) 1.07f else 1f; scaleY = if (selected) 1.09f else 1f
@@ -984,6 +996,13 @@ private fun Style2BodyEpisodeCard(ep: TmdbEpisodeDetail, season: Int, width: Dp,
             if (!path.isNullOrBlank()) AsyncImage(model = rememberPicModel(TmdbApi.getImageUrl(path, "w500")),
                 contentDescription = ep.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onError = { failed = true })
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(colorStops = arrayOf(0f to Color.Transparent, .42f to Color.Transparent, 1f to Color.Black.copy(alpha = .64f)))))
+            if (!panUrl.isNullOrBlank()) {
+                PanLinkBadge(
+                    url = panUrl,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    style = PanLinkBadgeStyle.OnMedia,
+                )
+            }
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 8.dp)) {
                 Text("S${(ep.seasonNumber ?: season).toString().padStart(2, '0')}E${(ep.episodeNumber ?: 0).toString().padStart(2, '0')}", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, lineHeight = 13.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

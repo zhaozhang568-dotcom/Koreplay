@@ -1,6 +1,10 @@
 package com.github.tvbox.osc.mobile.ui.theme
 
+import android.app.UiModeManager
 import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Color as AndroidColor
+import android.os.Build
 import com.github.tvbox.osc.mobile.ui.navigation.NavigationIconEmbed
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -176,13 +180,42 @@ object ThemeState {
         return ThemeConfig(mode = if (legacyDark) ThemeMode.DARK else ThemeMode.LIGHT)
     }
 
-    /** 老用户升级：旧默认琥珀只自动换成钴蓝一次，之后用户自己再选琥珀照常保留 */
+    /** 历届默认强调色：琥珀（正式版）与星曜蓝（仅测试包），升级时换成当前默认的钴蓝 */
     private fun migrateAccentOnce(config: ThemeConfig): ThemeConfig {
         if (Hawk.get<Boolean>(ACCENT_MIGRATION_KEY, false) == true) return config
         val migrated = migrateLegacyDefaultAccent(config)
         if (migrated != config) Hawk.put(KEY, ThemeCodec.encode(migrated))
         Hawk.put(ACCENT_MIGRATION_KEY, true)
         return migrated
+    }
+
+    /** 将应用内深浅模式同步给系统（Android 12+ 持久化生效，冷启动页会按此选择浅/深色背景）。 */
+    fun syncAppNightMode(context: Context, mode: ThemeMode) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val uiMode = context.getSystemService(UiModeManager::class.java) ?: return
+            val target = when (mode) {
+                ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+                ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+            }
+            runCatching { uiMode.setApplicationNightMode(target) }
+        }
+    }
+
+    fun isDarkInContext(context: Context, config: ThemeConfig?): Boolean {
+        val systemDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        return when (config?.mode) {
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+            else -> systemDark
+        }
+    }
+
+    fun launchBackgroundArgb(dark: Boolean, darkStyle: DarkStyle?): Int = when {
+        !dark -> 0xFFF2F4F8.toInt()
+        darkStyle == DarkStyle.OLED -> AndroidColor.BLACK
+        else -> 0xFF0D0D12.toInt()
     }
 }
 

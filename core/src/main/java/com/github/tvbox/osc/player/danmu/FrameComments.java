@@ -3,6 +3,7 @@ package com.github.tvbox.osc.player.danmu;
 import android.text.TextUtils;
 
 import com.github.tvbox.osc.bean.Danmu;
+import com.github.tvbox.osc.util.DanmuHelper;
 
 import java.util.Arrays;
 import java.util.List;
@@ -98,6 +99,10 @@ final class FrameComments {
                 int mode = Parser.parseType(values[1]);
                 // 2、3 也是 B 站的滚动弹幕
                 if (mode == 2 || mode == 3) mode = TYPE_SCROLL;
+                if (mode == TYPE_BOTTOM && !DanmuHelper.isShowBottom()) continue;
+                if (mode == TYPE_TOP && !DanmuHelper.isShowTop()) continue;
+                if (mode == TYPE_SCROLL && !DanmuHelper.isShowScroll()) continue;
+                if (mode == TYPE_REVERSE && !DanmuHelper.isShowReverse()) continue;
                 if (mode != TYPE_SCROLL && mode != TYPE_BOTTOM && mode != TYPE_TOP
                         && mode != TYPE_REVERSE && mode != TYPE_SPECIAL) {
                     mode = TYPE_SCROLL;

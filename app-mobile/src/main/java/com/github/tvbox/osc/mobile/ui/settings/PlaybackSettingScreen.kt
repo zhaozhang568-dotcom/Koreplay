@@ -19,6 +19,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -135,6 +137,7 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
     }
     val pipHideDanmaku = remember(resetKey) { Pref(PlaybackPrefs.pipHideDanmaku) { PlaybackPrefs.pipHideDanmaku = it } }
     val bgPlay = remember(resetKey) { Pref(PlaybackPrefs.backgroundPlay) { PlaybackPrefs.backgroundPlay = it } }
+    val crossAreaMini = remember(resetKey) { Pref(PlaybackPrefs.crossAreaMini) { PlaybackPrefs.crossAreaMini = it } }
     val audioFocus = remember(resetKey) { Pref(PlaybackPrefs.audioFocus) { PlaybackPrefs.audioFocus = it } }
     val noisyPause = remember(resetKey) { Pref(PlaybackPrefs.noisyPause) { PlaybackPrefs.noisyPause = it } }
     val autoNext = remember(resetKey) { Pref(PlaybackPrefs.autoNext) { PlaybackPrefs.autoNext = it } }
@@ -161,6 +164,7 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
     }
     val cellularHint = remember(resetKey) { Pref(PlaybackPrefs.cellularHint) { PlaybackPrefs.cellularHint = it } }
     val danmakuToast = remember(resetKey) { Pref(PlaybackPrefs.danmakuToast) { PlaybackPrefs.danmakuToast = it } }
+    val panLinkCheck = remember(resetKey) { Pref(PlaybackPrefs.panLinkCheck) { PlaybackPrefs.panLinkCheck = it } }
     val frameDanmaku = remember(resetKey) { Pref(DanmuHelper.useFrameEngine()) { DanmuHelper.setFrameEngine(it) } }
     val doubleTap = remember(resetKey) { Pref(PlaybackPrefs.doubleTap) { PlaybackPrefs.doubleTap = it } }
     val seekStep = remember(resetKey) { Pref(PlaybackPrefs.seekStep) { PlaybackPrefs.seekStep = it } }
@@ -260,6 +264,21 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
             SettingsBlock(title = "默认画面比例", divider = false) {
                 SettingsChoices(ScaleChoices.map { it.value to it.label }, scale.value, { scale.set(it) }, columns = 3)
             }
+        }
+
+        SettingsGroup(
+            "站内小窗",
+            footer = "只控制 App 内的跨页面小窗，不影响系统画中画。关闭后按返回直接结束播放，正在显示的小窗会立即关闭。",
+        ) {
+            SettingsSwitchRow(
+                title = "跨区域小窗",
+                icon = Icons.Rounded.OpenInFull,
+                iconColor = SettingsTint.Indigo,
+                subtitle = "离开详情页后，视频在可拖动的站内小窗继续播放",
+                checked = crossAreaMini.value,
+                onCheckedChange = crossAreaMini::set,
+                divider = false,
+            )
         }
 
         SettingsGroup("画中画") {
@@ -465,6 +484,14 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                 subtitle = "关闭后弹幕加载、搜索、自动匹配、连接等提示都不再弹出",
                 checked = danmakuToast.value,
                 onCheckedChange = danmakuToast::set,
+            )
+            SettingsSwitchRow(
+                title = "网盘链接有效性检测",
+                icon = Icons.Rounded.Link,
+                iconColor = SettingsTint.Teal,
+                subtitle = "在选集列表自动检测夸克、阿里、百度等网盘分享是否失效，关闭后不再主动请求",
+                checked = panLinkCheck.value,
+                onCheckedChange = panLinkCheck::set,
             )
             SettingsSwitchRow(
                 title = "逐帧弹幕引擎",

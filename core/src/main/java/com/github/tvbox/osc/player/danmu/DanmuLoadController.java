@@ -311,6 +311,10 @@ public class DanmuLoadController implements DanmuController {
                 case 7: type = BaseDanmaku.TYPE_SPECIAL; break;
                 default: type = BaseDanmaku.TYPE_SCROLL_RL; break;
             }
+            if (type == BaseDanmaku.TYPE_FIX_BOTTOM && !DanmuHelper.isShowBottom()) return;
+            if (type == BaseDanmaku.TYPE_FIX_TOP && !DanmuHelper.isShowTop()) return;
+            if (type == BaseDanmaku.TYPE_SCROLL_RL && !DanmuHelper.isShowScroll()) return;
+            if (type == BaseDanmaku.TYPE_SCROLL_LR && !DanmuHelper.isShowReverse()) return;
             if (type == BaseDanmaku.TYPE_SPECIAL) return; // 引擎特殊弹幕需要运动轨迹，WS 简报里没有，跳过
             BaseDanmaku item = danmakuContext.mDanmakuFactory.createDanmaku(type, danmakuContext);
             if (item == null) return;

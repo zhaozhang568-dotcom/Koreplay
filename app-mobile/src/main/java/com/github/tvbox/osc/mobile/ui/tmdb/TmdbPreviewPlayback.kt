@@ -44,6 +44,8 @@ import com.github.tvbox.osc.mobile.data.previewEpisodeIndices
 import com.github.tvbox.osc.mobile.tmdb.TmdbEpisodeDetail
 import com.github.tvbox.osc.mobile.tmdb.TmdbSeasonDetail
 import com.github.tvbox.osc.mobile.tmdb.TmdbSeasonSummary
+import com.github.tvbox.osc.mobile.ui.detail.PanLinkBadge
+import com.github.tvbox.osc.mobile.ui.detail.PanLinkBadgeStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -58,6 +60,12 @@ internal class TmdbPreviewPlayback(
 ) {
     fun canPlay(ep: TmdbEpisodeDetail): Boolean =
         (ep.seasonNumber == null || ep.seasonNumber == seasonNumber) && targets?.containsKey(ep.episodeNumber) == true
+
+    fun episodeUrl(ep: TmdbEpisodeDetail): String? {
+        if (!canPlay(ep)) return null
+        val index = targets?.get(ep.episodeNumber) ?: return null
+        return sources.getOrNull(sourceIndex)?.episodes?.getOrNull(index)?.url
+    }
 }
 
 @Composable
@@ -136,4 +144,11 @@ internal fun BoxScope.PreviewPlayBadge(playback: TmdbPreviewPlayback?, ep: TmdbE
         .background(Color.Black.copy(alpha = .65f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 3.dp)
     if (playback.canPlay(ep)) Icon(Icons.Rounded.PlayArrow, null, badge.size(16.dp), tint = Color.White)
     else Text("此源未匹配", modifier = badge, color = Color.White, fontSize = 10.sp)
+    playback.episodeUrl(ep)?.let { url ->
+        PanLinkBadge(
+            url = url,
+            modifier = Modifier.align(Alignment.TopEnd).padding(7.dp),
+            style = PanLinkBadgeStyle.OnMedia,
+        )
+    }
 }

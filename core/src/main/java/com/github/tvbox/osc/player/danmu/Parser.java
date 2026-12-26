@@ -4,6 +4,7 @@ import android.graphics.Color;
 import android.text.TextUtils;
 
 import com.github.tvbox.osc.bean.Danmu;
+import com.github.tvbox.osc.util.DanmuHelper;
 import com.github.tvbox.osc.util.FileUtils;
 import com.github.tvbox.osc.util.LOG;
 import com.github.tvbox.osc.util.OkGoHelper;
@@ -341,6 +342,12 @@ public class Parser extends BaseDanmakuParser {
             String[] values = data.getParam().split(",", 5);
             if (values.length < 4) return null;
             int type = parseType(values[1]);
+            // 2、3 也是 B 站的滚动弹幕
+            if (type == 2 || type == 3) type = BaseDanmaku.TYPE_SCROLL_RL;
+            if (type == BaseDanmaku.TYPE_FIX_BOTTOM && !DanmuHelper.isShowBottom()) return null;
+            if (type == BaseDanmaku.TYPE_FIX_TOP && !DanmuHelper.isShowTop()) return null;
+            if (type == BaseDanmaku.TYPE_SCROLL_RL && !DanmuHelper.isShowScroll()) return null;
+            if (type == BaseDanmaku.TYPE_SCROLL_LR && !DanmuHelper.isShowReverse()) return null;
             BaseDanmaku item = mContext.mDanmakuFactory.createDanmaku(type, mContext);
             if (item == null) return null;
             long time = (long) (Float.parseFloat(values[0]) * 1000);

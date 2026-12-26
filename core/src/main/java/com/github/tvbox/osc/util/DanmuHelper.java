@@ -167,6 +167,42 @@ public class DanmuHelper {
         DanmuStyle.invalidate();
     }
 
+    /** 是否显示底部固定弹幕（B 站 mode=4） */
+    public static boolean isShowBottom() {
+        return Hawk.get(HawkConfig.DANMU_SHOW_BOTTOM, true);
+    }
+
+    public static void setShowBottom(boolean show) {
+        Hawk.put(HawkConfig.DANMU_SHOW_BOTTOM, show);
+    }
+
+    /** 是否显示顶部固定弹幕（B 站 mode=5） */
+    public static boolean isShowTop() {
+        return Hawk.get(HawkConfig.DANMU_SHOW_TOP, true);
+    }
+
+    public static void setShowTop(boolean show) {
+        Hawk.put(HawkConfig.DANMU_SHOW_TOP, show);
+    }
+
+    /** 是否显示滚动弹幕（B 站 mode=1/2/3） */
+    public static boolean isShowScroll() {
+        return Hawk.get(HawkConfig.DANMU_SHOW_SCROLL, true);
+    }
+
+    public static void setShowScroll(boolean show) {
+        Hawk.put(HawkConfig.DANMU_SHOW_SCROLL, show);
+    }
+
+    /** 是否显示逆向弹幕（B 站 mode=6） */
+    public static boolean isShowReverse() {
+        return Hawk.get(HawkConfig.DANMU_SHOW_REVERSE, true);
+    }
+
+    public static void setShowReverse(boolean show) {
+        Hawk.put(HawkConfig.DANMU_SHOW_REVERSE, show);
+    }
+
     public static boolean isBold() {
         return Hawk.get(HawkConfig.DANMU_BOLD, false);
     }
@@ -271,7 +307,7 @@ public class DanmuHelper {
         setEffectSword(true);
     }
 
-    /** 恢复默认配色与字体（不动行数/速度等显示参数） */
+    /** 恢复默认弹幕外观（不动行数/速度等显示参数） */
     public static void resetStyle() {
         Hawk.put(HawkConfig.DANMU_RANDOM_COLOR, false);
         Hawk.put(HawkConfig.DANMU_GRADIENT_COLOR, false);
@@ -282,6 +318,10 @@ public class DanmuHelper {
         Hawk.put(HawkConfig.DANMU_FONT, DanmuStyle.FONT_DEFAULT);
         Hawk.put(HawkConfig.DANMU_BOLD, false);
         Hawk.put(HawkConfig.DANMU_STROKE_STYLE, DanmuStyle.STROKE_OUTLINE);
+        Hawk.put(HawkConfig.DANMU_SHOW_BOTTOM, true);
+        Hawk.put(HawkConfig.DANMU_SHOW_TOP, true);
+        Hawk.put(HawkConfig.DANMU_SHOW_SCROLL, true);
+        Hawk.put(HawkConfig.DANMU_SHOW_REVERSE, true);
         DanmuStyle.invalidate();
     }
 

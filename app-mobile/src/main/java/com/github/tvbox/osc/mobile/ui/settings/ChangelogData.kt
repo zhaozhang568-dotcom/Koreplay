@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("同步上游Koreplay更新", "2026-12-26", "全部同步上游截至bfeab74共22个提交：跨区域站内小窗播放与TMDB内联小窗、网盘链接检测、弹幕超时延长60秒与弹幕类型开关、AI字幕翻译与语音字幕、深色冷启动白底修复、收藏跳TMDB详情修复、开源贡献者页、百变Emby竖屏与液态玻璃；保留影视车音乐/陪看/官网/弹幕/插件市场/品牌登录等二开改动，冲突已逐个合并（MobileRoot/DetailScreen/PlaybackPrefs），贡献者头像资产未随包时走远程头像回退"),
         Entry("影视车自己的插件市场", "2026-12-26", "插件市场默认源换成影视车官网清单 https://yingshiche.pages.dev/plugins.json ，列现有内嵌插件（界面/Media3/IJK/Node/Node项目管理器/Python/Java/QuickJS/追剧，随本体更新）；用户自填市场地址仍可覆盖，未签插件手动安装不受影响"),
         Entry("影视车弹幕说明写清", "2026-12-26", "弹幕外观页说明写清：影视车默认优先调用本地 Node.js 项目自建地址 http://127.0.0.1:9321，支持 LogVar 且填写后优先使用；此处留空表示不启用此服务，自动回退下方 LogVar 地址列表第一个，下方也未填写则不启用"),
         Entry("影视车弹幕优先与回退", "2026-12-26", "影视车弹幕地址支持 LogVar 且优先使用填写的；不填写自动调取下方 LogVar 地址列表第一个，不再默认常开本机 9321"),

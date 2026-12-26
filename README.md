@@ -5,11 +5,7 @@
   基于 Koreplay 二次开发的 Android 媒体播放器，内部专用。
 </p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Android-8.0%2B-238636" alt="Android 8.0 及以上">
-  <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-2F45FF" alt="Kotlin 与 Jetpack Compose">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-6842C2" alt="AGPL-3.0"></a>
-</p>
+<p align="center">Android 8.0+ · Kotlin / Jetpack Compose · <a href="LICENSE">AGPL-3.0</a></p>
 
 <p align="center">
   <a href="https://yingshiche.pages.dev/"><strong>影视车官网</strong></a> ·

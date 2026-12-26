@@ -1,9 +1,9 @@
-// Koreplay Official Website — Minimal, High-Craft Runtime
-// Android open-source repo: ingriddaleusag-dotcom/Koreplay (888 Stars unlocks PC source)
-// Public site & desktop releases repo: ingriddaleusag-dotcom/Koreplay-site
+// 影视车官网运行时
+// 源码与发布仓库: zhaozhang568-dotcom/Koreplay
+// 官网: https://yingshiche.pages.dev/
 
-const ANDROID_REPO = "ingriddaleusag-dotcom/Koreplay";
-const SITE_REPO = "ingriddaleusag-dotcom/Koreplay-site";
+const ANDROID_REPO = "zhaozhang568-dotcom/Koreplay";
+const SITE_REPO = "zhaozhang568-dotcom/Koreplay";
 const PC_UNLOCK_GOAL = 888;
 
 const LINKS = {
@@ -917,23 +917,8 @@ async function fetchStars(repo) {
         return result;
       }
     }
-  } catch (_) {
-    // Fall through to Shields.io live mirror
-  }
-
-  const res = await fetch(`https://img.shields.io/github/stars/${repo}.json`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
-  const raw = String(data?.value ?? data?.message ?? "").trim();
-  const m = raw.toLowerCase().replace(/,/g, "").match(/^([\d.]+)\s*([km])?$/);
-  if (!m) throw new Error("Invalid star payload");
-  const suffix = m[2];
-  const mul = suffix === "m" ? 1e6 : suffix === "k" ? 1e3 : 1;
-  const count = Math.round(Number(m[1]) * mul);
-  const exact = !suffix;
-  const result = { count, exact, display: exact ? count.toLocaleString("zh-CN") : `${raw}+` };
-  store.setJson(STAR_CACHE_PREFIX + repo, result);
-  return result;
+  } catch (_) {}
+  throw new Error("Star count unavailable");
 }
 
 function updateStarStrip(starData) {

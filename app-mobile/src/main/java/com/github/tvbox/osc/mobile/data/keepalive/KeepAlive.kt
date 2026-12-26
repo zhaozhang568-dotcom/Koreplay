@@ -69,10 +69,22 @@ object KeepAlive {
 
     private fun onAudioConfigs(context: Context, configs: List<AudioPlaybackConfiguration>) {
         val myUid = Process.myUid()
-        val sounding = configs.any {
-            it.clientUid == myUid &&
-                it.playerState == AudioPlaybackConfiguration.PLAYER_STATE_STARTED
-        }
+        // clientUid/playerState 是隐藏 API（公开 SDK 无此成员，run56 编译失败），
+        // 改反射读取：getClientUid()/getPlayerState()，PLAYER_STATE_STARTED=2。
+        // 反射读不到时退回公开 API isMusicActive 判断是否有声。
+        var ownConfigUnreadable = false
+        val sounding = configs.any { config ->
+            val uid = runCatching {
+                config.javaClass.getMethod("getClientUid").invoke(config) as? Int
+            }.getOrNull()
+            val state = runCatching {
+                config.javaClass.getMethod("getPlayerState").invoke(config) as? Int
+            }.getOrNull()
+            if (uid == myUid && state == null) ownConfigUnreadable = true
+            uid == myUid && state == PLAYER_STATE_STARTED
+        } || (ownConfigUnreadable && runCatching {
+            (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.isMusicActive == true
+        }.getOrDefault(false))
         if (sounding) {
             pendingAudioRelease?.let { mainHandler.removeCallbacks(it) }
             pendingAudioRelease = null
@@ -89,6 +101,9 @@ object KeepAlive {
     }
 
     private const val AUDIO_RELEASE_DELAY_MS = 8_000L
+
+    /** AudioPlaybackConfiguration.PLAYER_STATE_STARTED（隐藏常量，反射比较用）。 */
+    private const val PLAYER_STATE_STARTED = 2
 
     @Synchronized
     fun acquire(context: Context, reason: Reason) {

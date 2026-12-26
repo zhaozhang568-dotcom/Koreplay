@@ -165,6 +165,18 @@ internal class MarketRepository(private val context: Context) {
     }
 
     fun installPlugin(file: File, entry: MarketEntry, version: MarketVersion) {
+        // 未签包（自编版市场）：plugin-request.json + classes*.dex，先与所选条目绑定再直装，
+        // 与插件管理手动安装走同一条未签路径；签发包仍走下面的官方校验。
+        PluginPackageInstaller.readUnsignedRequest(file)?.let { request ->
+            val abis = request.optJSONArray("abis")?.let { array ->
+                (0 until array.length()).map { array.getString(it) }
+            } ?: emptyList()
+            require(request.getString("pluginId") == entry.id &&
+                request.optString("pluginVersion") == version.version &&
+                (abis.isEmpty() || version.abi in abis)) { "插件包与所选目录条目不符，请联系市场维护者" }
+            PluginPackageInstaller.install(context, Uri.fromFile(file))
+            return
+        }
         check(!BuildConfig.DEBUG) { "当前为开发版，无法安装官方发行插件；请安装正式本体后使用市场安装" }
         // A catalog may point at a different, otherwise correctly signed package: bind it to the selection first.
         val manifest = PluginPackageInstaller.validate(context, file).manifest

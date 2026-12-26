@@ -1,0 +1,163 @@
+name: Build Koreplay Plugins
+
+# 编全部插件包并发布到独立的 plugins-<run> 预发布，不触发正式版
+# build-release、不发布本体 APK，正式版在线更新不受影响。
+# 内嵌/扩展插件（ui/media3/ijk/node/nodeprojects/python/java/quickjs/zhuiju/demo
+# 的封包）来自正式构建的 mobile-plugins 输出；单独插件（demo/ssh/webpages/proxy）
+# 先用 koreplay-plugin-sdk 编未签包，再用本体契约+正式签名签发为可一键安装的
+# .koreplugin，未签包同时发布供手动安装。plugins.json 带真实 url/size/sha256。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-plugins-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: koreplay
+      - uses: actions/checkout@v4
+        with:
+          repository: ingriddaleusag-dotcom/koreplay-plugin-sdk
+          path: sdk-repo
+      - name: Restore release keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$RELEASE_STORE_PASSWORD" ] || [ -z "$RELEASE_KEY_ALIAS" ] || [ -z "$RELEASE_KEY_PASSWORD" ]; then
+            echo "缺少正式签名 Secrets：RELEASE_KEYSTORE_BASE64 / RELEASE_STORE_PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD"
+            exit 1
+          fi
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$GITHUB_WORKSPACE/koreplay/release.keystore"
+          {
+            echo "storeFile=release.keystore"
+            echo "storePassword=$RELEASE_STORE_PASSWORD"
+            echo "keyAlias=$RELEASE_KEY_ALIAS"
+            echo "keyPassword=$RELEASE_KEY_PASSWORD"
+          } > "$GITHUB_WORKSPACE/koreplay/keystore.properties"
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '21'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '15859902'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools
+      - name: Install Android build tools
+        run: >-
+          sdkmanager --sdk_root="$ANDROID_HOME"
+          'platforms;android-37.0' 'build-tools;36.0.0'
+          'ndk;28.2.13676358' 'ndk;29.0.14206865' 'cmake;3.22.1'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Pin Python packaging toolchain
+        run: |
+          python -m pip install --disable-pip-version-check --no-input --no-cache-dir 'pip==26.2' 'setuptools==84.1.0'
+      - name: Build portable Python dependency wheel
+        run: |
+          rm -rf "$GITHUB_WORKSPACE/build/pywheels"
+          python -m pip wheel --no-deps --no-build-isolation --no-cache-dir --wheel-dir "$GITHUB_WORKSPACE/build/pywheels" 'jsonpath==0.82.2'
+      - name: Build release host and builtin plugin packages
+        working-directory: koreplay
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew ':app-mobile:assembleUniversalRelease' --no-daemon --max-workers=2 "-PpythonExe=$(command -v python3)" "-PpyWheelDir=$GITHUB_WORKSPACE/build/pywheels" 2>&1 | tee "$GITHUB_WORKSPACE/build-plugins.log"
+      - name: Build unsigned standalone plugin packages
+        run: |
+          cp -r koreplay/plugins/proxy sdk-repo/plugins/proxy
+          cd sdk-repo
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew :plugins:demo:preparePlugin :plugins:ssh:preparePlugin :plugins:webpages:preparePlugin :plugins:proxy:preparePlugin --no-daemon 2>&1 | tee -a "$GITHUB_WORKSPACE/build-plugins.log"
+      - name: Seal standalone plugins for one-click market install
+        run: |
+          set -euo pipefail
+          mkdir -p sealer/sdk
+          cp koreplay/tools/nodeprojects-sdk/template/build.gradle koreplay/tools/nodeprojects-sdk/template/seal-plugin.gradle koreplay/tools/nodeprojects-sdk/template/plugin-rules.pro koreplay/tools/nodeprojects-sdk/template/settings.gradle koreplay/tools/nodeprojects-sdk/template/gradle.properties koreplay/tools/nodeprojects-sdk/template/plugin.json sealer/
+          cp -r sdk-repo/sdk/contracts.json sdk-repo/sdk/libs sdk-repo/sdk/tools sealer/sdk/
+          cp -r sdk-repo/gradle sdk-repo/gradlew sealer/
+          chmod +x sealer/gradlew
+          APK=$(find koreplay/app-mobile/build/outputs/apk -name '*.apk' | head -n 1)
+          echo "host apk: $APK"
+          for bundle in sdk-repo/plugins/*/build/distribution/*.unsigned.zip; do
+            echo "sealing $bundle"
+            (cd sealer && ./gradlew sealPlugin --no-daemon "-PunsignedBundle=$GITHUB_WORKSPACE/$bundle" "-PhostApk=$GITHUB_WORKSPACE/$APK" "-PsigningProperties=$GITHUB_WORKSPACE/koreplay/keystore.properties") 2>&1 | tee -a "$GITHUB_WORKSPACE/build-plugins.log"
+          done
+      - name: Collect packages and generate plugins.json
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find koreplay/app-mobile/build/outputs/mobile-plugins -name '*.koreplugin' -exec cp {} dist/ \;
+          cp sealer/build/distribution/*.koreplugin dist/
+          cp sdk-repo/plugins/*/build/distribution/*.unsigned.zip dist/
+          ls -l dist
+          python3 koreplay/tools/ci/build-plugins-json.py --dist dist \
+            --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/plugins-${GITHUB_RUN_NUMBER}" \
+            --out dist/plugins.json
+          cat dist/plugins.json
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-plugins-log
+          path: build-plugins.log
+      - name: Upload plugin packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: yingshiche-plugins
+          path: dist/*
+          if-no-files-found: error
+      - name: Publish plugin packages release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="plugins-${GITHUB_RUN_NUMBER}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --prerelease \
+              --title "影视车插件包 ${GITHUB_RUN_NUMBER}" \
+              --notes "全部插件包：内嵌/扩展封包与 SSH/网页/代理/计算器单独插件（.koreplugin 市场一键安装，.unsigned.zip 未签包手动安装），plugins.json 带真实下载地址/大小/SHA-256。预发布，不影响正式版在线更新。"
+          fi
+      - name: Commit plugins.json catalog copy
+        run: |
+          set -euo pipefail
+          cp dist/plugins.json koreplay/website/plugins.json
+          cd koreplay
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add website/plugins.json
+          if git diff --cached --quiet; then
+            echo "plugins.json unchanged"
+            exit 0
+          fi
+          git commit -m "插件市场清单同步：全部插件包真实 url/size/sha256（plugins-${GITHUB_RUN_NUMBER}）"
+          for attempt in 1 2 3; do
+            if git push; then exit 0; fi
+            git pull --rebase
+          done
+          git push

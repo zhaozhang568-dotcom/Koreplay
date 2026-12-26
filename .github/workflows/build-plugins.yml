@@ -174,7 +174,7 @@ jobs:
           fi
           git commit -m "插件市场清单同步：全部插件包真实 url/size/sha256（plugins-${GITHUB_RUN_NUMBER}）"
           for attempt in 1 2 3; do
-            if git push; then exit 0; fi
-            git pull --rebase
+            if git push origin HEAD:main; then exit 0; fi
+            git pull --rebase origin main
           done
-          git push
+          git push origin HEAD:main

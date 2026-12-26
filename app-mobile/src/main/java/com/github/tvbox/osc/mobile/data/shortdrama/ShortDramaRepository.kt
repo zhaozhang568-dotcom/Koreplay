@@ -58,27 +58,41 @@ object ShortDramaRepository {
     fun isAutomatic(source: SourceBean): Boolean =
         source.category.trim().lowercase() in dramaTags || source.genre.trim().lowercase() in dramaTags ||
             source.name.contains("[短]")
-    fun isManual(source: SourceBean): Boolean = Hawk.get(scoped("assignments"), arrayListOf<String>()).contains(source.key)
+    // 手动短剧分类不能只按接口地址分桶：更新/刷新接口后 API_URL 变化（影视车接口重生成、切自定义站源），
+    // 旧分桶读不到就像被清掉要重新添加。改全局持久化，并合并旧分桶数据迁移；同时存站源名，
+    // 接口刷新导致 key 变化时仍能认回。
+    private fun manualKeys(): MutableSet<String> =
+        (Hawk.get("short_drama_assignments_global", arrayListOf<String>()) +
+            Hawk.get(scoped("assignments"), arrayListOf<String>())).toMutableSet()
+    private fun saveManualKeys(keys: Set<String>) {
+        Hawk.put("short_drama_assignments_global", ArrayList(keys.sorted()))
+        Hawk.put(scoped("assignments"), ArrayList(keys.sorted()))
+    }
+    fun isManual(source: SourceBean): Boolean =
+        manualKeys().let { it.contains(source.key) || it.contains("name:${source.name.trim()}") }
     fun isShortDramaSource(source: SourceBean): Boolean = isAutomatic(source) || isManual(source)
     fun sources(): List<SourceBean> = allSources().filter(::isShortDramaSource)
     fun selectedSource(): SourceBean? {
-        val selected = Hawk.get(scoped("selected"), "")
+        val selected = Hawk.get("short_drama_selected_global", "").ifEmpty { Hawk.get(scoped("selected"), "") }
         return sources().firstOrNull { it.key == selected } ?: sources().firstOrNull()
     }
     fun selectSource(key: String) {
         if (sources().none { it.key == key }) return
+        Hawk.put("short_drama_selected_global", key)
         Hawk.put(scoped("selected"), key)
         _sourceRevision.update { it + 1 }
     }
     fun setManual(source: SourceBean, enabled: Boolean) {
         if (isAutomatic(source)) return
-        val keys = Hawk.get(scoped("assignments"), arrayListOf<String>()).toMutableSet()
-        if (enabled) keys.add(source.key) else keys.remove(source.key)
-        Hawk.put(scoped("assignments"), ArrayList(keys.sorted()))
+        val keys = manualKeys()
+        if (enabled) { keys.add(source.key); keys.add("name:${source.name.trim()}") }
+        else { keys.remove(source.key); keys.remove("name:${source.name.trim()}") }
+        saveManualKeys(keys)
         _sourceRevision.update { it + 1 }
         _revision.update { it + 1 }
     }
     fun clearManual() {
+        Hawk.delete("short_drama_assignments_global")
         Hawk.delete(scoped("assignments"))
         _sourceRevision.update { it + 1 }
         _revision.update { it + 1 }

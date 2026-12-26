@@ -6,6 +6,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("短剧分类更新不丢", "2026-12-26", "手动设置的短剧分类改全局持久化：以前按接口地址分桶存，更新/刷新接口后地址变化就读不到、像被清掉要重新添加；现在合并旧数据迁移并同时记站源名，接口刷新key变化也能认回，选中短剧源同样保留"),
         Entry("去掉开源贡献者入口", "2026-12-26", "设置页其他分组去掉开源贡献者入口"),
         Entry("设置页去掉重复AI字幕", "2026-12-26", "AI字幕已合并到AI助手机器人页，设置页播放分组去掉重复的AI字幕入口，只保留机器人里邀请陪看下方的AI字幕开关"),
         Entry("自定义站源目录换影视车", "2026-12-26", "自定义站源刷新本地脚本目录换成影视车自己的根目录 /storage/emulated/0/Yingshiche/peekpro_sources/，不存在自动创建；把 .py/.js 放进去点刷新本地脚本即可"),

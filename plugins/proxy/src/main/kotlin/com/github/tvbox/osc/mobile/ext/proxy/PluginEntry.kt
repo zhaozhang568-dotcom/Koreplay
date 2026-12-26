@@ -151,7 +151,7 @@ private fun testProxy(type: String, host: String, port: Int, user: String, pass:
                 if (r[1] == 2.toByte()) {
                     if (user.isBlank()) return "代理要求用户名密码"
                     val u = user.toByteArray(); val p = pass.toByteArray()
-                    out.write(byteArrayOf(1, u.size.toByte()) + u + byteArrayOf(p.size.toByte()) + p); out.flush()
+                    out.write(byteArrayOf(1, u.size.toByte())); out.write(u); out.write(byteArrayOf(p.size.toByte())); out.write(p); out.flush()
                     val a = ByteArray(2); if (inp.read(a) < 2 || a[1] != 0.toByte()) return "SOCKS5 认证失败"
                 }
             } else {

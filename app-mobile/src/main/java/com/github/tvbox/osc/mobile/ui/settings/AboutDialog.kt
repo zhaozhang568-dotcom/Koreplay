@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 private const val ProjectUrl = "https://github.com/zhaozhang568-dotcom/Koreplay"
-private const val SiteUrl = "https://github.com/zhaozhang568-dotcom/Koreplay"
+private const val SiteUrl = "https://yingshiche.pages.dev/"
 
 /*
  * 关于：应用图标 + 名字 + 版本做头图，下面是一组链接卡片（官网、源码）、开源协议卡片和两条提醒，

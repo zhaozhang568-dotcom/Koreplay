@@ -54,8 +54,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * 设置 → 赞助榜：单独页面，照原版开源贡献者页样式（SettingsPage 顶栏 + 顶部荣誉卡 +
- * 分组名单行 + 金属徽章名次）。名单在官网静态文件 sponsors.json，改名单大家刷新
- * 即可看到、无需更新软件；名单为空或前三名未满时虚位以待占位，有人上榜自动顶掉。
+ * 分组名单行 + 金属徽章名次）。名单与官网 sponsors.json 同步；名单为空或前三名未满时虚位以待占位，有人上榜自动顶掉。
  */
 private data class SponsorEntry(val name: String, val amount: String, val message: String)
 
@@ -481,12 +480,12 @@ private fun SponsorsNoteGroup(data: SponsorsData?, failed: Boolean, onRetry: () 
     val scheme = MaterialTheme.colorScheme
     SettingsGroup(
         "说明",
-        footer = "名单在官网 yingshiche.pages.dev 同步，改名单大家打开刷新即可看到，无需更新软件。",
+        footer = "感谢支持，影视车会继续变得更好。",
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Text(
                 data?.description?.ifBlank { null }
-                    ?: "感谢每一位支持影视车的朋友。名单由官网静态文件同步，改这里大家刷新即可看到，无需更新软件。",
+                    ?: "感谢每一位支持影视车的朋友。是你们的喜爱与鼓励，让影视车一步步变得更好；每一份支持，我们都记在心里。",
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
                 color = scheme.onSurfaceVariant,

@@ -73,22 +73,28 @@ import com.github.tvbox.osc.mobile.data.episodeLabel
 import com.github.tvbox.osc.mobile.data.hasTmdbEpisodeText
 import com.github.tvbox.osc.mobile.tmdb.TmdbApi
 import com.github.tvbox.osc.mobile.ui.modern.ModernIconButton
+import com.github.tvbox.osc.mobile.ui.detail.PanLinkBadge
 import com.github.tvbox.osc.mobile.ui.detail.icon
 import com.orhanobut.hawk.Hawk
 import com.github.tvbox.osc.mobile.data.PlaySource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+internal data class EpisodePanelGridSpec(
+    val columns: GridCells,
+    val showPanBadge: Boolean,
+)
+
 /**
  * 最长那条集名大概占多宽：网盘那种长文件名据此把格子放宽，别让名字只剩半截。
- * 只量字符数最多的几十条，换线路才重算一次。
+ * 只量字符数最多的几十条，换线路才重算一次；单格宽度够宽（含横屏/列表模式）时同时展示网盘状态徽标。
  */
 @Composable
-internal fun episodePanelColumns(
+internal fun episodePanelGridSpec(
     mode: EpisodeDisplayMode?, automaticCards: Boolean, episodes: List<Episode>, maxWidth: Dp, pageSize: Int,
     fontSize: TextUnit = 13.sp, extra: Dp = 22.dp,
-): GridCells {
-    if (mode == EpisodeDisplayMode.SHORT) return GridCells.Adaptive(82.dp)
-    if (mode != null || automaticCards) return GridCells.Fixed(1)
+): EpisodePanelGridSpec {
+    if (mode == EpisodeDisplayMode.SHORT) return EpisodePanelGridSpec(GridCells.Adaptive(82.dp), showPanBadge = false)
+    if (mode != null || automaticCards) return EpisodePanelGridSpec(GridCells.Fixed(1), showPanBadge = mode == EpisodeDisplayMode.SOURCE)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val samples = remember(episodes) {
@@ -100,8 +106,16 @@ internal fun episodePanelColumns(
     }
     val cap = (maxWidth * 0.64f).coerceAtLeast(82.dp)
     val cellMin = (with(density) { widest.toDp() } + extra).coerceIn(82.dp, cap)
-    return GridCells.Fixed((maxWidth.value / cellMin.value).toInt().coerceIn(1, pageSize.coerceAtLeast(1)))
+    val count = (maxWidth.value / cellMin.value).toInt().coerceIn(1, pageSize.coerceAtLeast(1))
+    val cellWidth = (maxWidth - 8.dp * (count - 1)) / count
+    return EpisodePanelGridSpec(GridCells.Fixed(count), showPanBadge = cellWidth >= 220.dp)
 }
+
+@Composable
+internal fun episodePanelColumns(
+    mode: EpisodeDisplayMode?, automaticCards: Boolean, episodes: List<Episode>, maxWidth: Dp, pageSize: Int,
+    fontSize: TextUnit = 13.sp, extra: Dp = 22.dp,
+): GridCells = episodePanelGridSpec(mode, automaticCards, episodes, maxWidth, pageSize, fontSize, extra).columns
 
 /**
  * 选集面板：工具栏（合集 + 倒序/跳顶部/跳底部/跳当前/关闭）→ 播放源 chips → 分页 chips → 集数网格。
@@ -350,10 +364,10 @@ internal fun EpisodePanel(
         ) {
             // 有 TMDB 每集元数据 = 富卡片单列；否则自适应网格
             val automaticCards = displayMode == null && (episodeMeta.isNotEmpty() || episodes.any { it.hasVisualMetadata })
-            val columns = episodePanelColumns(displayMode, automaticCards, episodes, maxWidth, pageItems.size)
+            val gridSpec = episodePanelGridSpec(displayMode, automaticCards, episodes, maxWidth, pageItems.size)
             LazyVerticalGrid(
                 state = paging.grid,
-                columns = columns,
+                columns = gridSpec.columns,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 7.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -375,6 +389,7 @@ internal fun EpisodePanel(
                             still = if (tmdb) still else episode.displayImage.ifBlank { still },
                             meta = meta,
                             isCurrent = isCurrent,
+                            url = episode.url,
                             onClick = {
                                 onPickEpisode(originalIndex)
                                 onDismiss()
@@ -382,6 +397,7 @@ internal fun EpisodePanel(
                         )
                         return@items
                     }
+                    val alignStart = displayMode == EpisodeDisplayMode.SOURCE || gridSpec.showPanBadge
                     Row(
                         Modifier
                             .height(38.dp)
@@ -405,9 +421,9 @@ internal fun EpisodePanel(
                                         episode.name.ifBlank { "第${originalIndex + 1}集" }
                                 },
                             )
-                            .padding(horizontal = 6.dp),
+                            .padding(horizontal = if (alignStart) 10.dp else 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = if (displayMode == EpisodeDisplayMode.SOURCE) Arrangement.Start else Arrangement.Center,
+                        horizontalArrangement = if (alignStart) Arrangement.Start else Arrangement.Center,
                     ) {
                         if (isCurrent) {
                             Icon(
@@ -427,10 +443,14 @@ internal fun EpisodePanel(
                             maxLines = 1,
                             softWrap = false,
                             overflow = if (isCurrent) TextOverflow.Clip else TextOverflow.Ellipsis,
-                            textAlign = if (displayMode == EpisodeDisplayMode.SOURCE) TextAlign.Start else TextAlign.Center,
+                            textAlign = if (alignStart) TextAlign.Start else TextAlign.Center,
                             // 只有正在播的那集跑马灯，其余保持截断
-                            modifier = if (isCurrent) Modifier.basicMarquee() else Modifier,
+                            modifier = (if (alignStart) Modifier.weight(1f) else Modifier)
+                                .then(if (isCurrent) Modifier.basicMarquee() else Modifier),
                         )
+                        if (gridSpec.showPanBadge) {
+                            PanLinkBadge(episode.url, Modifier.padding(start = 6.dp))
+                        }
                     }
                 }
             }
@@ -620,6 +640,7 @@ private fun RichEpisodeCell(
     still: String,
     meta: com.github.tvbox.osc.mobile.data.EpisodeMeta?,
     isCurrent: Boolean,
+    url: String = "",
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -692,6 +713,7 @@ private fun RichEpisodeCell(
             if (metaLine.isNotEmpty()) {
                 Text(metaLine, fontSize = 10.sp, color = scheme.outline, maxLines = 1)
             }
+            if (url.isNotBlank()) PanLinkBadge(url, Modifier.padding(top = 4.dp))
         }
     }
 }

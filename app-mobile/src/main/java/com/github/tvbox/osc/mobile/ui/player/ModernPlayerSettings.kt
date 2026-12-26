@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoSettings
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.mobile.ui.modern.Hairline
 import com.github.tvbox.osc.mobile.ui.modern.ModernCell
 import com.github.tvbox.osc.mobile.ui.modern.ModernGroup
+import com.github.tvbox.osc.mobile.ui.modern.ModernSwitch
 import com.github.tvbox.osc.mobile.ui.modern.ModernTileColors as T
 import com.github.tvbox.osc.mobile.ui.modern.modernClick
 import com.github.tvbox.osc.mobile.ui.modern.modernPalette
@@ -132,6 +134,26 @@ internal fun ModernSettingsRoot(
             ModernCell("音轨", { openAfterDismiss(PlayerSheet.Audio) }, icon = Icons.Rounded.Audiotrack, iconTile = T.Red, value = "${session.tracks(TrackKind.Audio).size} 条", chevron = true)
             ModernCell("视轨", { openAfterDismiss(PlayerSheet.VideoTrack) }, icon = Icons.Rounded.VideoSettings, iconTile = T.Orange, value = "${session.tracks(TrackKind.Video).size} 条", chevron = true)
             ModernCell("字幕", { openAfterDismiss(PlayerSheet.Subtitle) }, icon = Icons.Rounded.Subtitles, iconTile = T.Green, value = if (session.subtitleOn) "已开启" else "关闭", chevron = true)
+            val aiConfig = AiSubtitlePrefs.config()
+            val aiSubtitle = when {
+                !session.aiSubtitleEnabled -> "关闭"
+                !aiConfig.ready -> "未配置"
+                session.aiSubtitleStatus.isNotBlank() -> session.aiSubtitleStatus
+                else -> "翻译为 ${aiConfig.targetLanguage}"
+            }
+            ModernCell(
+                "AI 字幕",
+                onClick = null,
+                icon = Icons.Rounded.Translate,
+                iconTile = T.Purple,
+                subtitle = aiSubtitle,
+                trailing = {
+                    ModernSwitch(
+                        checked = session.aiSubtitleEnabled,
+                        onCheckedChange = { session.updateAiSubtitleEnabled(it) },
+                    )
+                },
+            )
             ModernCell("字幕设置", { openAfterDismiss(PlayerSheet.Subtitle) }, icon = Icons.Rounded.TextFields, iconTile = T.Teal, value = "字号、时间轴", chevron = true, divider = false)
         }
 

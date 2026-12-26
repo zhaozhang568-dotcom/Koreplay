@@ -52,6 +52,7 @@ import com.github.tvbox.osc.mobile.data.EpisodeMeta
 import com.github.tvbox.osc.mobile.data.PlaySource
 import com.github.tvbox.osc.mobile.data.QualityItem
 import com.github.tvbox.osc.mobile.ui.detail.ModernRichEpisodeCell
+import com.github.tvbox.osc.mobile.ui.detail.PanLinkBadge
 import com.github.tvbox.osc.mobile.ui.modern.EqualizerBars
 import com.github.tvbox.osc.mobile.ui.modern.ModernChip
 import com.github.tvbox.osc.mobile.ui.modern.ModernIconButton
@@ -146,10 +147,10 @@ internal fun ModernEpisodePanel(
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp)) {
             val automaticCards = displayMode == null && (episodeMeta.isNotEmpty() || episodes.any { it.hasVisualMetadata })
-            val columns = episodePanelColumns(displayMode, automaticCards, episodes, maxWidth, pageItems.size, fontSize = 13.5.sp, extra = 30.dp)
+            val gridSpec = episodePanelGridSpec(displayMode, automaticCards, episodes, maxWidth, pageItems.size, fontSize = 13.5.sp, extra = 30.dp)
             LazyVerticalGrid(
                 state = paging.grid,
-                columns = columns,
+                columns = gridSpec.columns,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -167,11 +168,12 @@ internal fun ModernEpisodePanel(
                         ModernEpisodeCard(
                             title = displayMode.episodeLabel(episode, original, meta),
                             description = meta.overview.orEmpty(), still = TmdbApi.getImageUrl(meta.stillPath, "w300"),
-                            selected = current, playing = { true }, onClick = pick,
+                            selected = current, playing = { true }, onClick = pick, url = episode.url,
                         )
                     } else if (automaticCards) {
                         ModernRichEpisodeCell(episode, episode.name.ifBlank { "第${original + 1}集" }, meta, current, { true }, pick)
                     } else {
+                        val alignStart = displayMode == EpisodeDisplayMode.SOURCE || gridSpec.showPanBadge
                         Row(
                             Modifier
                                 .height(40.dp)
@@ -185,9 +187,9 @@ internal fun ModernEpisodePanel(
                                 )
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (current) palette.accent else palette.fill)
-                                .padding(horizontal = 6.dp),
+                                .padding(horizontal = if (alignStart) 10.dp else 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = if (displayMode == EpisodeDisplayMode.SOURCE) Arrangement.Start else Arrangement.Center,
+                            horizontalArrangement = if (alignStart) Arrangement.Start else Arrangement.Center,
                         ) {
                             if (current) {
                                 EqualizerBars(palette.onAccent)
@@ -202,10 +204,14 @@ internal fun ModernEpisodePanel(
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = if (current) TextOverflow.Clip else TextOverflow.Ellipsis,
-                                textAlign = if (displayMode == EpisodeDisplayMode.SOURCE) TextAlign.Start else TextAlign.Center,
+                                textAlign = if (alignStart) TextAlign.Start else TextAlign.Center,
                                 // 只有正在播的那集跑马灯，其余保持截断
-                                modifier = if (current) Modifier.basicMarquee() else Modifier,
+                                modifier = (if (alignStart) Modifier.weight(1f) else Modifier)
+                                    .then(if (current) Modifier.basicMarquee() else Modifier),
                             )
+                            if (gridSpec.showPanBadge) {
+                                PanLinkBadge(episode.url, Modifier.padding(start = 6.dp), onAccent = current)
+                            }
                         }
                     }
                 }

@@ -202,6 +202,11 @@ internal fun PlayerSettingsPanel(
                 onOpen(PlayerSheet.Subtitle)
             }
             PanelDivider()
+            ProSwitchRow(
+                title = "AI 字幕",
+                checked = session.aiSubtitleEnabled,
+            ) { session.updateAiSubtitleEnabled(it) }
+            PanelDivider()
             PanelRow("字幕设置", detail = "字号、时间轴", icon = Icons.Rounded.TextFields) {
                 onDismiss()
                 onOpen(PlayerSheet.Subtitle)

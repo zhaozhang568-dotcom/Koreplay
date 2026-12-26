@@ -416,6 +416,21 @@ private fun TrackPopover(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SubtitleSheetContent(session: PlayerSession, onDismiss: () -> Unit) {
+    Column(Modifier.padding(horizontal = 8.dp)) {
+        ProSwitchRow(
+            title = "AI 字幕",
+            checked = session.aiSubtitleEnabled,
+        ) { session.updateAiSubtitleEnabled(it) }
+        if (session.aiSubtitleStatus.isNotBlank()) {
+            Text(
+                text = session.aiSubtitleStatus,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(vertical = 6.dp),
+            )
+        }
+    }
+    PanelDivider()
     PanelRow(title = "关闭字幕", selected = !session.subtitleOn) {
         session.showSubtitle(false)
         onDismiss()

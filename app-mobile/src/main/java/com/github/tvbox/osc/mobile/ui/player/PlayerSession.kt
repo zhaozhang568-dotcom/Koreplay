@@ -16,6 +16,7 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.media3.common.MediaChapter
 import androidx.media3.common.MediaEdition
+import androidx.media3.common.text.Cue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,6 +53,7 @@ import com.github.tvbox.osc.util.MD5
 import com.github.tvbox.osc.util.PlayerHelper
 import com.orhanobut.hawk.Hawk
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -109,6 +111,14 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     private val subtitleView = SimpleSubtitleView(context)
     internal val exoSubtitleView = MobileSubtitleView(context)
     private var subtitleGeneration = 0
+    private var aiSubtitleJob: kotlinx.coroutines.Job? = null
+    private var aiCueJob: kotlinx.coroutines.Job? = null
+    private var aiCueGeneration = 0
+    private var aiCueKey: String? = null
+    private var aiCueTranslated = false
+    private var aiSpeechActive = false
+    internal var aiSubtitleEnabled by mutableStateOf(AiSubtitlePrefs.enabled)
+    internal var aiSubtitleStatus by mutableStateOf("")
     internal var externalSubtitleUrl by mutableStateOf("")
         private set
     internal val externalTextTracks: List<ExternalSubtitle>
@@ -360,6 +370,20 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     private data class LyricLine(val at: Long, val text: String)
     private var lyricLines: List<LyricLine> = emptyList()
 
+    /**
+     * Re-entering the same detail page must not restart a still-active stream.
+     * Compare the media identity rather than the request id because detail
+     * reloads can create a new request object for the same URL.
+     */
+    internal fun isCurrentMediaActive(candidate: PlayRequest?): Boolean {
+        val current = request ?: return false
+        if (candidate == null) return false
+        if (current.url != candidate.url || current.title != candidate.title) return false
+        return playState != VideoView.STATE_IDLE &&
+            playState != VideoView.STATE_ERROR &&
+            playState != VideoView.STATE_PLAYBACK_COMPLETED
+    }
+
     var onHistoryProgress: ((media: PlayRequest, position: Long, duration: Long) -> Unit)? = null
     private var mediaRequest: PlayRequest? = null
     private var history: PlaybackHistory.Session? = null
@@ -544,6 +568,13 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     var playToken by mutableIntStateOf(0)
         private set
 
+    /** 已消费自动全屏的 playToken：跨页面小窗返回详情页后，同一集不会再次拉回全屏 */
+    internal var autoFullscreenConsumedToken: Int = -1
+
+    /** 用户实际触发过播放（而非图文详情仅预置首帧 autoplay=false） */
+    var userStartedPlayback by mutableStateOf(false)
+        private set
+
     /** 起播：同一个 videoView 反复换地址，不新建实例 */
     fun play(request: PlayRequest) {
         val capability = if (engine == 1) "ijk" else "media3"
@@ -579,6 +610,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         canReparse = request.origin != null
         if (request.autoplay && previous?.title != request.title) playToken++
         pauseOnPrepared = !request.autoplay
+        userStartedPlayback = request.autoplay
         title = request.title
         mediaPoster = request.poster.trim()
         singer = request.singer.trim()
@@ -752,12 +784,26 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         Toast.makeText(appContext, "正在使用移动数据播放，注意流量消耗", Toast.LENGTH_SHORT).show()
     }
 
-    /** 小窗里弹幕挤成一团，按设置收起；字幕保留。显隐归弹幕开关管，这里只动透明度 */
-    fun onPipModeChanged(inPip: Boolean) {
-        val hide = inPip && PlaybackPrefs.pipHideDanmaku
+    private var inPipMode = false
+    private var inMiniMode = false
+
+    private fun updateDanmakuSuppression() {
+        val hide = (inPipMode || inMiniMode) && PlaybackPrefs.pipHideDanmaku
         // 逐帧引擎收起绘制层，同时保留弹幕内容和时钟。
         val frame = danmakuView as? FrameDanmakuView
         if (frame != null) frame.setSuppressed(hide) else danmakuView.alpha = if (hide) 0f else 1f
+    }
+
+    /** 小窗里弹幕挤成一团，按设置收起；字幕保留。显隐归弹幕开关管，这里只动透明度 */
+    fun onPipModeChanged(inPip: Boolean) {
+        inPipMode = inPip
+        updateDanmakuSuppression()
+    }
+
+    /** 站内跨区域小窗同样遵循「小窗隐藏弹幕」设置，退出小窗时恢复。 */
+    fun onMiniModeChanged(inMini: Boolean) {
+        inMiniMode = inMini
+        updateDanmakuSuppression()
     }
 
     /** 预置画面：播起来再压住，停在首帧；seek 一拍确保解码器出过一帧 */
@@ -800,11 +846,13 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
 
     fun togglePlay() {
         pauseOnPrepared = false
+        userStartedPlayback = true
         videoView.setMute(muted)
         if (videoView.isPlaying) videoView.pause() else videoView.start()    }
 
     fun play() {
         pauseOnPrepared = false
+        userStartedPlayback = true
         videoView.setMute(muted)
         if (!videoView.isPlaying) videoView.start()
     }
@@ -1015,6 +1063,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
 
     /** 切轨道：ijk 切完会跳几秒，所以记进度再补一次 seek */
     fun selectTrack(kind: TrackKind, bean: TrackInfoBean) {
+        if (kind == TrackKind.Subtitle) stopSpeechSubtitles(clearCues = true)
         val player = videoView.mediaPlayer ?: return
         val at = videoView.currentPosition
         val wasPlaying = videoView.isPlaying
@@ -1028,6 +1077,10 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         if (kind == TrackKind.Subtitle) {
             externalSubtitleUrl = ""
             subtitleView.reset()
+            aiSubtitleJob?.cancel()
+            aiSubtitleJob = null
+            resetAiCueState()
+            aiSubtitleStatus = ""
             subtitleOn = true
             updateSubtitleVisibility()
         }
@@ -1041,6 +1094,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
 
     /** 字幕开关：内挂只切显示，外挂字幕走 SimpleSubtitleView */
     fun showSubtitle(show: Boolean) {
+        if (!show) stopSpeechSubtitles(clearCues = true)
         subtitleOn = show
         updateSubtitleVisibility()
         if (show && externalSubtitleUrl.isBlank()) {
@@ -1661,6 +1715,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         discChapters = emptyList()
         discEditions = emptyList()
         releasePlayer()
+        userStartedPlayback = false
         wsDanmaku?.close()
         danmuController?.reset()
         hasDanmaku = false
@@ -1671,6 +1726,11 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     }
 
     fun release() {
+        userStartedPlayback = false
+        inPipMode = false
+        inMiniMode = false
+        onHistoryProgress = null
+        onCompleted = null
         onRefreshLive = null
         onPreloadTick = null
         onSeamlessAdopted = null
@@ -1734,9 +1794,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         if (media3Available && player is ExoPlayer) {
             val generation = subtitleGeneration
             player.setOnCuesListener { cues ->
-                exoSubtitleView.post {
-                    if (generation == subtitleGeneration) exoSubtitleView.setCues(cues.orEmpty())
-                }
+                handleInternalCues(cues.orEmpty(), generation)
             }
             player.setInternalSubtitleDelay(subtitleDelay.toInt())
             if (externalPgs) player.setExternalPgsSubtitle(external)
@@ -1744,14 +1802,260 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         val internal = tracks(TrackKind.Subtitle).isNotEmpty()
         if (firstBind) subtitleOn = internal || external.isNotBlank()
         updateSubtitleVisibility()
+        if (firstBind && aiSubtitleEnabled && !internal && external.isBlank()) {
+            val firstExternal = externalTextTracks.firstOrNull()
+            if (firstExternal != null) {
+                selectExternalSubtitle(firstExternal.url)
+            } else if (AiSubtitlePrefs.speech().ready) {
+                startSpeechSubtitles()
+            }
+        }
     }
 
     internal fun selectExternalSubtitle(url: String) {
+        stopSpeechSubtitles(clearCues = true)
         externalSubtitleUrl = url
         subtitleView.text = ""
         subtitleView.setSubtitlePath(url)
+        aiSubtitleJob?.cancel()
+        aiSubtitleJob = null
+        resetAiCueState()
+        aiSubtitleStatus = ""
         subtitleOn = true
         updateSubtitleVisibility()
+        startAiSubtitleTranslation(url)
+    }
+
+    private fun startAiSubtitleTranslation(url: String) {
+        val config = AiSubtitlePrefs.config()
+        if (!config.ready || isPgsSubtitle(url)) return
+        aiSubtitleStatus = "AI 字幕翻译中…"
+        aiSubtitleJob = ioScope.launch {
+            try {
+                val file = AiSubtitleService.translatedSubtitleFile(appContext, url, config)
+                main.post {
+                    if (externalSubtitleUrl == url && AiSubtitlePrefs.config().ready) {
+                        subtitleView.setSubtitlePath(file.absolutePath)
+                        aiSubtitleStatus = "AI 字幕已启用"
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                main.post {
+                    if (externalSubtitleUrl == url) {
+                        aiSubtitleStatus = "AI 字幕失败"
+                        Toast.makeText(
+                            appContext,
+                            "AI字幕失败：${error.message ?: "未知错误"}",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
+    internal fun updateAiSubtitleEnabled(enabled: Boolean) {
+        if (enabled == aiSubtitleEnabled && enabled == AiSubtitlePrefs.enabled) return
+        if (enabled && !AiSubtitlePrefs.config().ready) {
+            Toast.makeText(
+                appContext,
+                "请先在 设置 → 播放 → AI 字幕 中配置并保存",
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        AiSubtitlePrefs.enabled = enabled
+        aiSubtitleEnabled = enabled
+        if (!enabled) {
+            stopSpeechSubtitles(clearCues = true)
+            aiSubtitleJob?.cancel()
+            aiSubtitleJob = null
+            resetAiCueState()
+            aiSubtitleStatus = ""
+            val url = externalSubtitleUrl
+            if (url.isNotBlank() && !isPgsSubtitle(url)) {
+                subtitleView.setSubtitlePath(url)
+            } else {
+                refreshInternalCues()
+            }
+            return
+        }
+        val external = externalSubtitleUrl
+        if (external.isNotBlank() && isPgsSubtitle(external)) {
+            aiSubtitleStatus = "图片字幕不支持翻译"
+            Toast.makeText(appContext, aiSubtitleStatus, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (external.isNotBlank()) {
+            if (!subtitleOn) {
+                subtitleOn = true
+                updateSubtitleVisibility()
+            }
+            startAiSubtitleTranslation(external)
+            return
+        }
+        val internal = tracks(TrackKind.Subtitle)
+        if (internal.any { it.selected }) {
+            if (subtitleOn) {
+                refreshInternalCues()
+            } else {
+                showSubtitle(true)
+            }
+            return
+        }
+        val firstExternal = externalTextTracks.firstOrNull()
+        if (firstExternal != null) {
+            selectExternalSubtitle(firstExternal.url)
+            return
+        }
+        if (internal.isNotEmpty()) {
+            showSubtitle(true)
+            refreshInternalCues()
+            return
+        }
+        val speech = AiSubtitlePrefs.speech()
+        if (speech.ready) {
+            startSpeechSubtitles()
+            return
+        }
+        aiSubtitleStatus = if (speech.enabled) {
+            "语音识别未配置完整"
+        } else {
+            "当前视频没有可翻译的字幕"
+        }
+        Toast.makeText(appContext, aiSubtitleStatus, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun startSpeechSubtitles(): Boolean {
+        if (aiSpeechActive) return true
+        if (videoView.mediaPlayer.installedExo() == null) {
+            aiSubtitleStatus = "语音字幕仅支持 Exo 播放引擎"
+            return false
+        }
+        val speech = AiSubtitlePrefs.speech()
+        if (!speech.ready) return false
+        aiSpeechActive = true
+        aiSubtitleStatus = "语音识别中…"
+        if (!subtitleOn) {
+            subtitleOn = true
+            updateSubtitleVisibility()
+        }
+        val started = AiSpeechService.start(
+            context = appContext,
+            config = speech,
+            onLines = { lines ->
+                main.post {
+                    if (aiSpeechActive) showSpeechLines(lines)
+                }
+            },
+            onStatus = { status ->
+                main.post {
+                    if (aiSpeechActive) aiSubtitleStatus = status
+                }
+            },
+        )
+        if (!started) {
+            aiSpeechActive = false
+            aiSubtitleStatus = "语音识别未配置完整"
+        }
+        return started
+    }
+
+    private fun stopSpeechSubtitles(clearCues: Boolean) {
+        if (!aiSpeechActive) return
+        aiSpeechActive = false
+        AiSpeechService.stop()
+        aiSubtitleStatus = ""
+        if (clearCues) exoSubtitleView.setCues(emptyList())
+    }
+
+    private fun showSpeechLines(lines: List<String>) {
+        val text = lines.map { it.trim() }.filter { it.isNotBlank() }.joinToString("\n")
+        val cues = if (text.isBlank()) {
+            emptyList()
+        } else {
+            listOf(Cue.Builder().setText(text).build())
+        }
+        exoSubtitleView.setCues(cues)
+    }
+
+    private fun refreshInternalCues() {
+        val player = videoView.mediaPlayer.installedExo() ?: return
+        val generation = subtitleGeneration
+        player.setOnCuesListener { cues ->
+            handleInternalCues(cues.orEmpty(), generation)
+        }
+    }
+
+    private fun resetAiCueState() {
+        aiCueGeneration++
+        aiCueJob?.cancel()
+        aiCueJob = null
+        aiCueKey = null
+        aiCueTranslated = false
+    }
+
+    private fun handleInternalCues(cues: List<Cue>, generation: Int) {
+        if (generation != subtitleGeneration) return
+        if (aiSpeechActive) return
+        if (externalSubtitleUrl.isNotBlank()) {
+            resetAiCueState()
+            exoSubtitleView.post {
+                if (generation == subtitleGeneration) exoSubtitleView.setCues(cues)
+            }
+            return
+        }
+        val config = AiSubtitlePrefs.config()
+        val hasText = cues.any { it.bitmap == null && it.text?.isNotBlank() == true }
+        if (!config.ready || !subtitleOn || !hasText) {
+            resetAiCueState()
+            if (!config.ready || !subtitleOn) aiSubtitleStatus = ""
+            exoSubtitleView.post {
+                if (generation == subtitleGeneration) exoSubtitleView.setCues(cues)
+            }
+            return
+        }
+        val texts = cues.map { it.text?.toString().orEmpty() }
+        val key = texts.joinToString("\u0001") + "\u0002" + cues.size
+        if (key == aiCueKey) {
+            if (aiCueTranslated) return
+            exoSubtitleView.post {
+                if (generation == subtitleGeneration) exoSubtitleView.setCues(cues)
+            }
+            return
+        }
+        aiCueKey = key
+        aiCueTranslated = false
+        aiCueGeneration++
+        val cueGeneration = aiCueGeneration
+        aiCueJob?.cancel()
+        aiSubtitleStatus = "AI 字幕实时翻译…"
+        exoSubtitleView.post {
+            if (generation == subtitleGeneration) exoSubtitleView.setCues(cues)
+        }
+        aiCueJob = ioScope.launch {
+            try {
+                val translated = AiSubtitleService.translateCues(cues, config)
+                if (cueGeneration != aiCueGeneration) return@launch
+                main.post {
+                    if (cueGeneration == aiCueGeneration && generation == subtitleGeneration) {
+                        exoSubtitleView.setCues(translated)
+                        aiCueTranslated = true
+                        aiSubtitleStatus = "AI 字幕已启用"
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                main.post {
+                    if (cueGeneration == aiCueGeneration) {
+                        aiSubtitleStatus = "AI 字幕失败"
+                    }
+                }
+            }
+        }
     }
 
     private fun isPgsSubtitle(uri: String): Boolean =
@@ -1765,7 +2069,12 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     }
 
     private fun clearSubtitleOutput() {
+        stopSpeechSubtitles(clearCues = false)
         subtitleGeneration++
+        aiSubtitleJob?.cancel()
+        aiSubtitleJob = null
+        resetAiCueState()
+        aiSubtitleStatus = ""
         boundSubtitlePlayer = null
         externalSubtitleUrl = ""
         subtitleOn = false

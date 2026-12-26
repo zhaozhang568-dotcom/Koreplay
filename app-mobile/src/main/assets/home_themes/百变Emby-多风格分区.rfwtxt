@@ -1,4 +1,4 @@
-// 百变Emby：八种风格随手切换（默认奶油，另有流光、雾蓝、青瓷、蜜桃、画廊、暮色，以及横屏专属的通透；流光的底色跟着当前海报自动变）。通透使用独立大背景，延伸至首分区竖海报的半高后融入深色纯色底。竖屏竖版海报主视觉、横屏横图；每个分类一行、预览前六部，点「全部」进二级筛选页；左上角站源胶囊轻点原地展开成控制面板，在里面换风格。开启 TMDB 集成和自动刮削后主视觉用 TMDB 海报、横图、标题 logo、评分和简介。
+// 百变Emby：八种风格随手切换（默认奶油，另有流光、雾蓝、青瓷、蜜桃、画廊、暮色，以及横竖屏均支持的通透；流光为浅色动态取色，通透为深色动态取色沉浸式 + 真实液态玻璃质感）。横屏通透使用独立大背景，延伸至首分区竖海报的半高后融入动态深色底；竖屏通透采用全幅竖版海报、动态取色氛围渐隐与悬浮液态玻璃控制栏。每个分类一行、预览前六部，点「全部」进二级筛选页；左上角站源胶囊轻点原地展开成控制面板，在里面换风格。开启 TMDB 集成和自动刮削后主视觉用 TMDB 海报、横图、标题 logo、评分和简介。
 //
 // 这套主题用到的壳子扩展，写同款可以直接照抄：
 //   widget skins { a: {...}, b: {...} } = SizedBoxShrink();   多风格表：第一套是默认，后面只写不同的键；dynamic: true 跟海报变色
@@ -109,22 +109,78 @@ widget skins {
     groupLabel: 0xFFB9AE9F, groupLabelBg: 0x14FFFFFF, glyphA: 0xFFF2C285, glyphB: 0xFFE8A55A,
   },
   transparent: {
-    name: "通透", orientation: "landscape", menuOrder: -1, layout: "transparent",
+    name: "通透", menuOrder: -1, layout: "transparent", dynamic: "dark",
     bg: 0xFF141619, card: 0xFF252A30, skeleton: 0xFF20252B,
-    ink: 0xFFF5F7FA, ink2: 0xFFD7DEE5, ink3: 0xFF9CA8B4,
-    accent: 0xFF45B8FF, onAccent: 0xFF071723, star: 0xFF45B8FF,
-    line: 0x1AFFFFFF, rule: 0x00000000, heroTop: 0x4D141619, heroMid: 0x00141619,
-    glass: 0x6633414C, glassBorder: 0x33FFFFFF, tile: 0x18FFFFFF, tileBorder: 0x1FFFFFFF,
-    scrim: 0x66000000, shadow: 0x40000000, dotOff: 0x66FFFFFF,
-    groupLabel: 0xFFD7DEE5, groupLabelBg: 0x18FFFFFF, glyphA: 0xFF58D9DF, glyphB: 0xFF269ED9,
-    accentSoft: 0x24FFFFFF, cardRadius: 12.0, heroRadius: 0.0,
-    pillRadius: 24.0, panelRadius: 28.0, chipRadius: 14.0, glyphRadius: 12.0, tileRadius: 20.0,
+    ink: 0xFFF7F9FC, ink2: 0xDBEBF0F7, ink3: 0x9ECFD8E3,
+    accent: 0xFF63C5FF, onAccent: 0xFF0A0D12, star: 0xFFFFCA58,
+    line: 0x1FFFFFFF, rule: 0x00000000, heroTop: 0x36000000, heroMid: 0xB5141619,
+    glass: 0x24141920, panelGlass: 0x85141920, glassBorder: 0x66FFFFFF,
+    glassMaterial: "clear", panelMaterial: "liquid", glassBlur: 5.5, panelBlur: 16.0,
+    tile: 0x1CFFFFFF, tileBorder: 0x2EFFFFFF,
+    scrim: 0x59000000, shadow: 0x4D000000, dotOff: 0x54FFFFFF,
+    groupLabel: 0xDCE6EFF7, groupLabelBg: 0x1CFFFFFF, glyphA: 0xFF58D9DF, glyphB: 0xFF269ED9,
+    accentSoft: 0x22FFFFFF, cardRadius: 12.0, heroRadius: 0.0,
+    pillRadius: 24.0, panelRadius: 30.0, chipRadius: 14.0, glyphRadius: 12.0, tileRadius: 20.0,
     sectionSize: 20.0, sectionWeight: "w700", sectionSpacing: 0.2,
-    rating: "plain",
+    more: "glass", rating: "plain",
   },
 } = SizedBoxShrink();
 
 // ================================================================ 首页：主视觉轮播
+
+// 竖屏通透：完整高清竖版海报，左右滑动 1:1 清晰平推（不淡出、不变模糊），底部平滑过渡融入动态取色画布。
+widget HeroTransparentPortraitPoster = T4Image(
+  trailerPreview: true,
+  url: switch args.item.tmdbPoster {
+    "": switch args.item.pic {
+      "": args.item.backdrop,
+      default: args.item.pic,
+    },
+    default: args.item.tmdbPoster,
+  },
+  fit: "cover",
+  alignment: "topCenter",
+  placeholderColor: 0x00000000,
+  useOldImageOnUrlChange: true,
+  drift: true,
+);
+
+// 竖屏通透文案层：不叠加模糊层，仅用细腻动态色渐变衔接底色与保护文案可读性
+widget HeroTransparentPortraitCaption = Stack(
+  fit: "expand",
+  children: [
+    Container(
+      duration: 550,
+      curve: "easeOutCubic",
+      decoration: {
+        type: "box",
+        gradient: {
+          type: "linear",
+          begin: { x: 0.0, y: -1.0 },
+          end: { x: 0.0, y: 1.0 },
+          colors: [ data.home.skin.heroTop, data.home.skin.clear, data.home.skin.clear, data.home.skin.heroMid, data.home.skin.heroDeep, data.home.skin.bg ],
+          stops: [ 0.0, 0.14, 0.48, 0.72, 0.88, 1.0 ],
+        },
+      },
+    ),
+    Align(
+      alignment: { x: 0.0, y: 1.0 },
+      child: Padding(
+        padding: [ 24.0, 0.0, 24.0, 40.0 ],
+        child: Column(
+          mainAxisSize: "min",
+          crossAxisAlignment: "center",
+          children: [
+            HeroTitle(item: args.item, align: "center", size: 30.0, height: 92.0, maxWidth: 276.0, alignment: "bottomCenter", box: { x: 0.0, y: 1.0 }),
+            HeroMetaLine(item: args.item),
+            HeroOverview(item: args.item, align: "center", lines: 2),
+            PeekMdbRatings(tmdbId: args.item.tmdbId, isMovie: args.item.tmdbIsMovie, color: data.home.skin.ink),
+          ],
+        ),
+      ),
+    ),
+  ],
+);
 
 // 竖屏：竖版海报铺满宽度，底部渐隐进当前风格的底色；logo、评分、年份、简介居中
 widget HeroPortraitPoster = T4Image(
@@ -311,6 +367,10 @@ widget HeroTitle = switch args.item.titleLogo {
       fontWeight: "w900",
       height: 1.1,
       letterSpacing: -0.4,
+      shadows: switch data.home.skin.layout {
+        "transparent": [ { color: 0x73000000, blurRadius: 18.0, offset: { x: 0.0, y: 2.0 } } ],
+        default: [],
+      },
     },
   ),
   default: Container(
@@ -454,7 +514,17 @@ widget HeroMetaLine = Padding(
         },
         maxLines: 1,
         overflow: "ellipsis",
-        style: { color: data.home.skin.ink2, fontSize: 13.5, fontWeight: "w500", letterSpacing: 0.4, height: 1.0 },
+        style: {
+          color: data.home.skin.ink2,
+          fontSize: 13.5,
+          fontWeight: "w500",
+          letterSpacing: 0.4,
+          height: 1.0,
+          shadows: switch data.home.skin.layout {
+            "transparent": [ { color: 0x59000000, blurRadius: 10.0, offset: { x: 0.0, y: 1.0 } } ],
+            default: [],
+          },
+        },
       ),
     ],
   ),
@@ -473,20 +543,45 @@ widget HeroOverview = Padding(
     maxLines: args.lines,
     overflow: "ellipsis",
     textAlign: args.align,
-    style: { color: data.home.skin.ink2, fontSize: 13.5, height: 1.55, letterSpacing: 0.2 },
+    style: {
+      color: data.home.skin.ink2,
+      fontSize: 13.5,
+      height: 1.55,
+      letterSpacing: 0.2,
+      shadows: switch data.home.skin.layout {
+        "transparent": [ { color: 0x59000000, blurRadius: 10.0, offset: { x: 0.0, y: 1.0 } } ],
+        default: [],
+      },
+    },
   ),
 );
 
-// 通透的图只由共享背景绘制，轮播仅承载文案和点击区域。
+// 横屏通透的图由共享大背景绘制，轮播仅承载文案和点击；竖屏通透由每页自带高清竖版海报并走 1:1 slide 清晰平推。
 widget HeroSlide = switch data.home.skin.layout {
-  "transparent": PeekTrailerSlide(
-    tmdbId: args.item.tmdbId,
-    isMovie: args.item.tmdbIsMovie,
-    child: GestureDetector(
-      onTap: event "openRecommend" { index: args.item.index },
-      child: HeroWideCaption(item: args.item),
+  "transparent": switch data.home.isLandscape {
+    false: PeekTrailerSlide(
+      tmdbId: args.item.tmdbId,
+      isMovie: args.item.tmdbIsMovie,
+      child: Stack(
+        fit: "expand",
+        children: [
+          HeroTransparentPortraitPoster(item: args.item),
+          GestureDetector(
+            onTap: event "openRecommend" { index: args.item.index },
+            child: HeroTransparentPortraitCaption(item: args.item),
+          ),
+        ],
+      ),
     ),
-  ),
+    default: PeekTrailerSlide(
+      tmdbId: args.item.tmdbId,
+      isMovie: args.item.tmdbIsMovie,
+      child: GestureDetector(
+        onTap: event "openRecommend" { index: args.item.index },
+        child: HeroWideCaption(item: args.item),
+      ),
+    ),
+  },
   default: PeekTrailerSlide(
     tmdbId: args.item.tmdbId,
     isMovie: args.item.tmdbIsMovie,
@@ -509,7 +604,41 @@ widget HeroSlide = switch data.home.skin.layout {
   ),
 };
 
-// syncImmersivePalette：翻页时让壳子给当前海报取色，「流光」风格的底色就跟着它变
+// syncImmersivePalette：翻页时让壳子给当前海报取色，「流光」和「通透」的底色就跟着它变
+widget HomeHeroCarousel = PeekCarousel(
+  autoPlay: true,
+  paused: state.menu,
+  style: switch data.home.skin.layout {
+    "transparent": switch data.home.isLandscape {
+      false: "slide",
+      default: "bleed",
+    },
+    default: "bleed",
+  },
+  showIndicators: true,
+  syncImmersivePalette: true,
+  indicatorAlignment: switch data.home.skin.layout {
+    "transparent": "center",
+    default: switch data.home.gridColumns {
+      3: "center",
+      default: "start",
+    },
+  },
+  indicatorInset: 48.0,
+  indicatorBottom: switch data.home.gridColumns {
+    3: 16.0,
+    default: 14.0,
+  },
+  interval: 6000,
+  viewportFraction: 1.0,
+  activeColor: data.home.skin.accent,
+  inactiveColor: data.home.skin.dotOff,
+  children: [
+    ...for item in data.home.home.recommend:
+      HeroSlide(item: item),
+  ],
+);
+
 widget HomeHero = switch data.home.hasRecommend {
   true: SizedBox(
     height: switch data.home.skin.layout {
@@ -519,41 +648,33 @@ widget HomeHero = switch data.home.hasRecommend {
         default: data.home.metrics.backdropHero,
       },
     },
-    child: PeekCarousel(
-      autoPlay: true,
-      paused: state.menu,
-      style: "bleed",
-      showIndicators: true,
-      syncImmersivePalette: true,
-      indicatorAlignment: switch data.home.skin.layout {
-        "transparent": "center",
-        default: switch data.home.gridColumns {
-          3: "center",
-          default: "start",
-        },
-      },
-      indicatorInset: 48.0,
-      indicatorBottom: switch data.home.gridColumns {
-        3: 16.0,
-        default: 14.0,
-      },
-      interval: 6000,
-      viewportFraction: 1.0,
-      activeColor: data.home.skin.accent,
-      inactiveColor: data.home.skin.dotOff,
-      children: [
-        ...for item in data.home.home.recommend:
-          HeroSlide(item: item),
-      ],
-    ),
+    child: HomeHeroCarousel(),
   ),
   false: SafeArea(bottom: false, child: SizedBox(height: 70.0)),
 };
 
 // ================================================================ 首页：分区（分类名 + 前六部）
 
-// 分区「全部」的四种样子
+// 分区「全部」的五种样子
 widget MoreMark = switch data.home.skin.more {
+  "glass": PeekGlass(
+    blur: 0.0,
+    material: "surface",
+    radius: 15.0,
+    tintColor: 0x1EFFFFFF,
+    borderColor: 0x48FFFFFF,
+    child: Container(
+      padding: [ 11.0, 5.0, 6.0, 5.0 ],
+      child: Row(
+        mainAxisSize: "min",
+        crossAxisAlignment: "center",
+        children: [
+          Text(text: "全部", style: { color: data.home.skin.ink, fontSize: 12.0, fontWeight: "w600", height: 1.0 }),
+          Icon(icon: data.home.icons.chevronRight, fontFamily: "MaterialIcons", size: 15.0, color: data.home.skin.ink2),
+        ],
+      ),
+    ),
+  ),
   "text": Row(
     mainAxisSize: "min",
     crossAxisAlignment: "center",
@@ -825,7 +946,10 @@ widget RecommendOnly = switch data.home.sectionCount {
     crossAxisAlignment: "start",
     children: [
       switch data.home.skin.layout {
-        "transparent": SizedBox(height: data.home.metrics.transparentSectionHeader, child: RecommendHeader()),
+        "transparent": switch data.home.isLandscape {
+          false: RecommendHeader(),
+          default: SizedBox(height: data.home.metrics.transparentSectionHeader, child: RecommendHeader()),
+        },
         default: RecommendHeader(),
       },
       SizedBox(
@@ -892,7 +1016,16 @@ widget PillCollapsed = GestureDetector(
               text: data.home.source.name,
               maxLines: 1,
               overflow: "ellipsis",
-              style: { color: data.home.skin.ink, fontSize: 14.5, fontWeight: "w600", height: 1.0 },
+              style: {
+                color: data.home.skin.ink,
+                fontSize: 14.5,
+                fontWeight: "w600",
+                height: 1.0,
+                shadows: switch data.home.skin.layout {
+                  "transparent": [ { color: 0x4D000000, blurRadius: 8.0, offset: { x: 0.0, y: 1.0 } } ],
+                  default: [],
+                },
+              },
             ),
           ),
         ),
@@ -1118,7 +1251,8 @@ widget MenuExpanded = switch data.home.gridColumns {
 widget RoundButton = GestureDetector(
   onTap: args.action,
   child: PeekGlass(
-    blur: 24.0,
+    blur: data.home.skin.glassBlur,
+    material: data.home.skin.glassMaterial,
     radius: data.home.skin.pillRadius,
     tintColor: data.home.skin.glass,
     borderColor: data.home.skin.glassBorder,
@@ -1143,7 +1277,20 @@ widget HomeChrome = Stack(
             3: [ 16.0, 8.0, 16.0, 0.0 ],
             default: [ 40.0, 12.0, 40.0, 0.0 ],
           },
-          child: RoundButton(icon: data.home.icons.search, action: event "openSearch" {}),
+          child: Row(
+            mainAxisSize: "min",
+            crossAxisAlignment: "center",
+            children: [
+              RoundButton(icon: data.home.icons.search, action: event "openSearch" {}),
+              switch data.home.skin.layout {
+                "transparent": Padding(
+                  padding: [ 10.0, 0.0, 0.0, 0.0 ],
+                  child: RoundButton(icon: data.home.icons.tune, action: event "openCategory" { typeId: "" }),
+                ),
+                default: SizedBoxShrink(),
+              },
+            ],
+          ),
         ),
       ),
     ),
@@ -1161,8 +1308,12 @@ widget HomeChrome = Stack(
       },
       radius: data.home.skin.pillRadius,
       expandedRadius: data.home.skin.panelRadius,
-      blur: 24.0,
+      blur: data.home.skin.glassBlur,
+      expandedBlur: data.home.skin.panelBlur,
+      material: data.home.skin.glassMaterial,
+      expandedMaterial: data.home.skin.panelMaterial,
       tintColor: data.home.skin.glass,
+      expandedTintColor: data.home.skin.panelGlass,
       borderColor: data.home.skin.glassBorder,
       scrimColor: data.home.skin.scrim,
       stiffness: 420.0,
@@ -1173,7 +1324,7 @@ widget HomeChrome = Stack(
   ],
 );
 
-// 通透只画一张清晰大背景；渐隐结束点与首排竖海报的半高共用同一尺寸。
+// 横屏通透只画一张清晰大背景；渐隐结束点与首排竖海报的半高共用同一尺寸。
 widget TransparentBackdrop = Stack(
   fit: "expand",
   children: [
@@ -1194,13 +1345,15 @@ widget TransparentBackdrop = Stack(
       fadeBottomCurve: "smooth",
     ),
     Container(
+      duration: 550,
+      curve: "easeOutCubic",
       decoration: {
         type: "box",
         gradient: {
           type: "linear",
           begin: { x: -1.0, y: 0.0 },
           end: { x: 1.0, y: 0.0 },
-          colors: [ 0xCC141619, 0x6B141619, data.home.skin.clear ],
+          colors: [ data.home.skin.heroLeft, data.home.skin.heroLeftMid, data.home.skin.clear ],
           stops: [ 0.0, 0.36, 0.72 ],
         },
       },
@@ -1266,26 +1419,46 @@ widget TransparentFeed = ListView(
   ],
 );
 
-// 底色 700ms 渐变：切风格、「流光」跟海报变色时不会一下跳过去
+// 竖屏通透：全幅竖版海报 1:1 清晰平推融入动态取色画布，卡片滚过顶部与底部液态玻璃栏
+widget PortraitTransparentFeed = ListView(
+  padding: [ 0.0, 0.0, 0.0, 120.0 ],
+  children: [
+    HomeHero(),
+    ...for section in data.home.sections:
+      Section(section: section),
+    RecommendOnly(),
+  ],
+);
+
+// 底色 550ms 渐变：切风格、流光 / 通透跟海报动态取色时丝滑过渡；
+// 背景滚动层自带不透明画布色，作为同级 hazeSource 让顶部液态玻璃随时采样到真实背景像素
 widget root { menu: false } = Container(
   color: data.home.skin.bg,
-  duration: 700,
+  duration: 550,
   curve: "easeOutCubic",
   child: Stack(
     fit: "expand",
     children: [
-      switch data.home.skin.layout {
-        "transparent": TransparentFeed(),
-        default: ListView(
-          padding: [ 0.0, 0.0, 0.0, 120.0 ],
-          children: [
-            HomeHero(),
-            ...for section in data.home.sections:
-              Section(section: section),
-            RecommendOnly(),
-          ],
-        ),
-      },
+      Container(
+        color: data.home.skin.bg,
+        duration: 550,
+        curve: "easeOutCubic",
+        child: switch data.home.skin.layout {
+          "transparent": switch data.home.isLandscape {
+            false: PortraitTransparentFeed(),
+            default: TransparentFeed(),
+          },
+          default: ListView(
+            padding: [ 0.0, 0.0, 0.0, 120.0 ],
+            children: [
+              HomeHero(),
+              ...for section in data.home.sections:
+                Section(section: section),
+              RecommendOnly(),
+            ],
+          ),
+        },
+      ),
       HomeChrome(),
     ],
   ),
@@ -1663,38 +1836,43 @@ widget CategoryEmpty = Center(
 
 widget categoryPage { peek: false, more: false } = Container(
   color: data.home.skin.bg,
-  duration: 700,
+  duration: 550,
   curve: "easeOutCubic",
   child: Stack(
     fit: "expand",
     children: [
-      PeekStickyGrid(
-        topPadding: 54.0,
-        heroHeight: -1.0,
-        hero: FilterPanel(),
-        pinnedHeight: 0.0,
-        pinnedHeader: SizedBoxShrink(),
-        sectionHeight: 0.0,
-        sectionHeader: SizedBoxShrink(),
-        collapsedHeader: CollapsedBar(),
-        collapsedHeight: 46.0,
-        keepScrollWhenEmpty: true,
-        // 在最顶部往下拉：只刷新当前这个分类（带着当前筛选），旧内容留着直到新的一页到
-        onRefresh: event "refresh" {},
-        refreshing: data.home.refreshing,
-        refreshColor: data.home.skin.accent,
-        refreshBackground: data.home.skin.bg,
-        empty: CategoryEmpty(),
-        crossAxisCount: data.home.metrics.gridColumns,
-        childAspectRatio: data.home.metrics.gridRatio,
-        mainAxisSpacing: 18.0,
-        crossAxisSpacing: data.home.metrics.gridGap,
-        horizontalPadding: data.home.metrics.gridPadding,
-        bottomPadding: 32.0,
-        children: [
-          ...for item in data.home.items:
-            GridCard(item: item),
-        ],
+      Container(
+        color: data.home.skin.bg,
+        duration: 550,
+        curve: "easeOutCubic",
+        child: PeekStickyGrid(
+          topPadding: 54.0,
+          heroHeight: -1.0,
+          hero: FilterPanel(),
+          pinnedHeight: 0.0,
+          pinnedHeader: SizedBoxShrink(),
+          sectionHeight: 0.0,
+          sectionHeader: SizedBoxShrink(),
+          collapsedHeader: CollapsedBar(),
+          collapsedHeight: 46.0,
+          keepScrollWhenEmpty: true,
+          // 在最顶部往下拉：只刷新当前这个分类（带着当前筛选），旧内容留着直到新的一页到
+          onRefresh: event "refresh" {},
+          refreshing: data.home.refreshing,
+          refreshColor: data.home.skin.accent,
+          refreshBackground: data.home.skin.bg,
+          empty: CategoryEmpty(),
+          crossAxisCount: data.home.metrics.gridColumns,
+          childAspectRatio: data.home.metrics.gridRatio,
+          mainAxisSpacing: 18.0,
+          crossAxisSpacing: data.home.metrics.gridGap,
+          horizontalPadding: data.home.metrics.gridPadding,
+          bottomPadding: 32.0,
+          children: [
+            ...for item in data.home.items:
+              GridCard(item: item),
+          ],
+        ),
       ),
       // 下拉筛选：从顶栏下面原地长出来，下面的结果不动；点外面、系统返回、「收起」都会缩回去
       PeekMorph(
@@ -1709,8 +1887,9 @@ widget categoryPage { peek: false, more: false } = Container(
         hideWhenCollapsed: true,
         radius: data.home.skin.chipRadius,
         expandedRadius: data.home.skin.panelRadius,
-        blur: 28.0,
-        tintColor: data.home.skin.glass,
+        blur: data.home.skin.panelBlur,
+        material: data.home.skin.panelMaterial,
+        tintColor: data.home.skin.panelGlass,
         borderColor: data.home.skin.glassBorder,
         scrimColor: data.home.skin.scrim,
         stiffness: 560.0,

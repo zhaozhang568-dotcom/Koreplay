@@ -1,8 +1,10 @@
 package com.github.tvbox.osc.mobile.ui
 
+import android.graphics.drawable.ColorDrawable
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +37,10 @@ fun KoreplayApp(onDecline: () -> Unit = {}) {
     }
     val pluginManagerVisible = pluginManagerVisibleState?.value == true
     val window = (context as? ComponentActivity)?.window
+    LaunchedEffect(config.mode, config.darkStyle, dark) {
+        ThemeState.syncAppNightMode(context, config.mode)
+        window?.setBackgroundDrawable(ColorDrawable(ThemeState.launchBackgroundArgb(dark, config.darkStyle)))
+    }
     val systemBarController = remember(window) {
         window?.let { WindowCompat.getInsetsController(it, it.decorView) }
     }

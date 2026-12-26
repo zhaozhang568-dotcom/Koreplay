@@ -263,20 +263,37 @@ class DetailViewModel : ViewModel() {
         return true
     }
 
-    fun close() {
+    fun close(keepPlayback: Boolean = false) {
+        _openingItem.value = null
+        endQuickSearch()
+        recommendJob?.cancel()
+        searchJob?.cancel()
+        if (keepPlayback) {
+            // 详情页退入站内小窗：保留正在播放的剧集、在途解析与下一集预载/无缝队列
+            if (detailJob?.isActive == true && _state.value.info == null) {
+                ++detailRequestId
+                detailJob?.cancel()
+            }
+            return
+        }
         episodeMetaJob?.cancel()
         ++detailRequestId
         ++playRequestId
         resolvingTarget = null
         pushRedirects.clear()
         preloader.resetAll(appContextOrNull())
-        endQuickSearch()
-        _openingItem.value = null
         detailJob?.cancel()
-        recommendJob?.cancel()
-        searchJob?.cancel()
         playJob?.cancel()
         linkedDetailJob?.cancel()
+    }
+
+    /** 当 TMDB 等其他播放会话接管播放时清空旧详情页的 inlinePlay，避免返回底层详情页自动重播。 */
+    fun clearInlinePlay() {
+        ++playRequestId
+        playJob?.cancel()
+        resolvingTarget = null
+        preloader.resetAll(appContextOrNull())
+        _state.update { it.copy(inlinePlay = null, resolving = false) }
     }
 
     /** 结束快搜会话：还在跑的源回包直接丢弃 */

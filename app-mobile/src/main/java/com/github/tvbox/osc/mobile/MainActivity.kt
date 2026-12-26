@@ -1,6 +1,7 @@
 package com.github.tvbox.osc.mobile
 
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -217,11 +218,20 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val themeConfig = runCatching { ThemeState.config.value }.getOrNull()
+        val initialDark = ThemeState.isDarkInContext(this, themeConfig)
+        val initialBarStyle = if (initialDark) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            statusBarStyle = initialBarStyle,
+            navigationBarStyle = initialBarStyle,
         )
         super.onCreate(savedInstanceState)
+        window.setBackgroundDrawable(ColorDrawable(ThemeState.launchBackgroundArgb(initialDark, themeConfig?.darkStyle)))
+        themeConfig?.let { ThemeState.syncAppNightMode(this, it.mode) }
         ReleaseIntegrity.startupFailure?.let {
             showStartupFailure(it)
             return

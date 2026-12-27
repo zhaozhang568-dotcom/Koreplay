@@ -934,11 +934,18 @@ fun DetailScreen(
                     .clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.65f))
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                Text("下载 ${dl.title} ${dl.episodeName} ${(dl.progress*100).toInt()}% · " +
-                    com.github.tvbox.osc.mobile.data.download.DownloadManager.formatBytes(dl.downloadedBytes) +
-                    if (dl.totalBytes > 0) " / " +
-                        com.github.tvbox.osc.mobile.data.download.DownloadManager.formatBytes(dl.totalBytes) else "",
-                    color = Color.White, fontSize = 13.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("下载 ${dl.title} ${dl.episodeName} ${(dl.progress*100).toInt()}% · " +
+                        com.github.tvbox.osc.mobile.data.download.DownloadManager.formatBytes(dl.downloadedBytes) +
+                        if (dl.totalBytes > 0) " / " +
+                            com.github.tvbox.osc.mobile.data.download.DownloadManager.formatBytes(dl.totalBytes) else "",
+                        color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    // 文件太大直接取消：删任务并清已下文件，不用跑下载页；提示随任务消失
+                    TextButton(
+                        onClick = { com.github.tvbox.osc.mobile.data.download.DownloadManager.delete(dl.id) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) { Text("取消下载", color = Color(0xFFFF8A80), fontSize = 13.sp) }
+                }
                 Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(progress = { dl.progress }, modifier = Modifier.fillMaxWidth())
             }

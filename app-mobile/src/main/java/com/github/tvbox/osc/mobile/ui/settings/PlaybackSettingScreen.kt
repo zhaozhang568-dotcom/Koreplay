@@ -5,8 +5,6 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,23 +21,18 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.OpenInFull
-import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,12 +56,7 @@ import com.github.tvbox.osc.mobile.ui.player.PipController
 import com.github.tvbox.osc.mobile.data.history.SharedHistoryPrefs
 import com.github.tvbox.osc.mobile.data.history.SharedHistoryStore
 import com.github.tvbox.osc.mobile.ui.player.FullscreenOrientation
-import com.github.tvbox.osc.mobile.ui.player.BadgePackInfo
-import com.github.tvbox.osc.mobile.ui.player.BadgePacks
 import com.github.tvbox.osc.mobile.ui.player.PlaybackPrefs
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.github.tvbox.osc.util.DanmuHelper
 import com.github.tvbox.osc.util.PlayerHelper
 
@@ -122,7 +110,6 @@ private val PrecacheLevelHints = listOf(
  * 设置 → 播放设置：渲染与解码 / 画中画 / 后台与音频 / 播放行为 / 手势。
  * 点播、直播共用；改动在下次起播时生效（手势、画中画开关即时生效）。
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {}) {
     val scheme = MaterialTheme.colorScheme
@@ -187,36 +174,6 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
     val gestureSeek = remember(resetKey) { Pref(PlaybackPrefs.gestureSeek) { PlaybackPrefs.gestureSeek = it } }
     val gestureLevel = remember(resetKey) { Pref(PlaybackPrefs.gestureLevel) { PlaybackPrefs.gestureLevel = it } }
     val controlStyle = remember(resetKey) { Pref(PlaybackPrefs.controlStyle) { PlaybackPrefs.controlStyle = it } }
-    val badgeEnabled = remember(resetKey) { Pref(PlaybackPrefs.badgeEnabled) { PlaybackPrefs.badgeEnabled = it } }
-    val badgeInPlayer = remember(resetKey) { Pref(PlaybackPrefs.badgeInPlayer) { PlaybackPrefs.badgeInPlayer = it } }
-    val badgeFollowControls = remember(resetKey) { Pref(PlaybackPrefs.badgeFollowControls) { PlaybackPrefs.badgeFollowControls = it } }
-    val badgeShowSpec = remember(resetKey) { Pref(PlaybackPrefs.badgeShowSpec) { PlaybackPrefs.badgeShowSpec = it } }
-    val badgeShowPlatform = remember(resetKey) { Pref(PlaybackPrefs.badgeShowPlatform) { PlaybackPrefs.badgeShowPlatform = it } }
-    val badgePack = remember(resetKey) { Pref(PlaybackPrefs.badgePack) { PlaybackPrefs.badgePack = it } }
-    val badgeScope = rememberCoroutineScope()
-    var badgeImporting by remember { mutableStateOf(false) }
-    var showAddBadgePack by remember { mutableStateOf(false) }
-    var badgePackToDelete by remember { mutableStateOf<BadgePackInfo?>(null) }
-    val customBadgePacks = remember(BadgePacks.revision.intValue, resetKey) { BadgePacks.list(context) }
-    val badgeFileLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null && !badgeImporting) {
-            badgeImporting = true
-            badgeScope.launch {
-                val result = runCatching {
-                    withContext(Dispatchers.IO) { BadgePacks.importFromUri(context, uri) }
-                }
-                badgeImporting = false
-                result.onSuccess { info ->
-                    PlaybackPrefs.badgePackId = info.id
-                    Toast.makeText(context, "已导入并启用「${info.name}」", Toast.LENGTH_SHORT).show()
-                }.onFailure {
-                    Toast.makeText(context, it.message ?: "导入失败", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
 
     val ijkCodecs = remember {
         runCatching { com.github.tvbox.osc.api.ApiConfig.get().ijkCodes?.map { it.name } }
@@ -257,92 +214,6 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                     { controlStyle.set(it) },
                 )
             }
-        }
-
-        SettingsGroup(
-            "徽章包",
-            footer = "关闭「启用媒体徽章」后，全站不再绘制徽章。规格徽章在播放器左上、平台 Logo 在右上角，两个开关各开各关；随播放控件只管规格徽章。徽章包是轻量资源包（manifest.json + 图标），不是代码插件，支持 .zip 包和 Nuvio .json 包，粘贴链接后自动下载导入；包里缺的徽章回退文字。",
-        ) {
-            SettingsSwitchRow(
-                title = "启用媒体徽章",
-                icon = Icons.Rounded.Star,
-                iconColor = SettingsTint.Red,
-                checked = badgeEnabled.value,
-                onCheckedChange = badgeEnabled::set,
-            )
-            SettingsSwitchRow(
-                title = "在播放器中显示",
-                icon = Icons.Rounded.PlayCircle,
-                iconColor = SettingsTint.Green,
-                checked = badgeInPlayer.value,
-                enabled = badgeEnabled.value,
-                onCheckedChange = badgeInPlayer::set,
-            )
-            SettingsSwitchRow(
-                title = "随播放控件显示或隐藏",
-                icon = Icons.Rounded.Visibility,
-                iconColor = SettingsTint.Green,
-                checked = badgeFollowControls.value,
-                enabled = badgeEnabled.value && badgeInPlayer.value,
-                onCheckedChange = badgeFollowControls::set,
-            )
-            SettingsSwitchRow(
-                title = "显示规格徽章",
-                icon = Icons.Rounded.HighQuality,
-                iconColor = SettingsTint.Purple,
-                subtitle = "分辨率 / HDR / 编码 / 音频，按实际播放流识别",
-                checked = badgeShowSpec.value,
-                enabled = badgeEnabled.value && badgeInPlayer.value,
-                onCheckedChange = badgeShowSpec::set,
-            )
-            SettingsSwitchRow(
-                title = "显示平台 Logo",
-                icon = Icons.Rounded.PlayCircle,
-                iconColor = SettingsTint.Red,
-                subtitle = "腾讯视频 / 爱奇艺 / 优酷 / 芒果TV / 哔哩哔哩等，认不到不显示",
-                checked = badgeShowPlatform.value,
-                enabled = badgeEnabled.value && badgeInPlayer.value,
-                onCheckedChange = badgeShowPlatform::set,
-            )
-            SettingsRow(
-                title = "彩色",
-                subtitle = "透明描边彩字 · 官方平台角标",
-                icon = Icons.Rounded.Star,
-                iconColor = SettingsTint.Purple,
-                value = if (PlaybackPrefs.badgePackId.isEmpty() && badgePack.value == 0) "已选择" else null,
-                onClick = { PlaybackPrefs.badgePackId = ""; badgePack.set(0) },
-            )
-            SettingsRow(
-                title = "白色",
-                subtitle = "透明描边白字 · 白色平台角标",
-                icon = Icons.Rounded.Star,
-                iconColor = SettingsTint.Purple,
-                value = if (PlaybackPrefs.badgePackId.isEmpty() && badgePack.value == 1) "已选择" else null,
-                onClick = { PlaybackPrefs.badgePackId = ""; badgePack.set(1) },
-            )
-            customBadgePacks.forEach { info ->
-                SettingsRow(
-                    title = info.name,
-                    subtitle = listOf(info.description, "${info.count} 个徽章 · 长按删除")
-                        .filter { it.isNotBlank() }.joinToString(" · "),
-                    icon = Icons.Rounded.Star,
-                    iconColor = SettingsTint.Purple,
-                    value = if (PlaybackPrefs.badgePackId == info.id) "已选择" else null,
-                    modifier = Modifier.combinedClickable(
-                        onClick = { PlaybackPrefs.badgePackId = info.id },
-                        onLongClick = { badgePackToDelete = info },
-                    ),
-                )
-            }
-            SettingsRow(
-                title = "添加徽章包",
-                subtitle = if (badgeImporting) "正在导入…" else "上传 .zip / Nuvio .json，或粘贴链接下载",
-                icon = Icons.Rounded.Star,
-                iconColor = SettingsTint.Red,
-                enabled = !badgeImporting,
-                onClick = { showAddBadgePack = true },
-                divider = false,
-            )
         }
 
         SettingsGroup("渲染与解码", footer = "渲染、内核和缓冲在下次起播时生效，点播和直播通用。") {
@@ -696,80 +567,6 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                 divider = false,
             )
         }
-    }
-
-    if (showAddBadgePack) {
-        var badgeUrl by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showAddBadgePack = false },
-            containerColor = scheme.surface,
-            title = { Text("添加徽章包", color = scheme.onSurface) },
-            text = {
-                Column {
-                    Text(
-                        "上传 .zip 包（manifest.json + 图标）或 Nuvio .json 包，或粘贴直链自动下载导入。导入后自动启用，缺图回退文字。",
-                        color = scheme.onSurfaceVariant, fontSize = 13.sp,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = badgeUrl,
-                        onValueChange = { badgeUrl = it },
-                        label = { Text("徽章包链接") },
-                        placeholder = { Text("https://…/badges.zip 或 .json") },
-                        singleLine = true,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = badgeUrl.isNotBlank() && !badgeImporting,
-                    onClick = {
-                        val url = badgeUrl.trim()
-                        showAddBadgePack = false
-                        badgeImporting = true
-                        badgeScope.launch {
-                            val result = runCatching {
-                                withContext(Dispatchers.IO) { BadgePacks.importFromUrl(context, url) }
-                            }
-                            badgeImporting = false
-                            result.onSuccess { info ->
-                                PlaybackPrefs.badgePackId = info.id
-                                Toast.makeText(context, "已导入并启用「${info.name}」", Toast.LENGTH_SHORT).show()
-                            }.onFailure {
-                                Toast.makeText(context, it.message ?: "导入失败", Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    },
-                ) { Text("下载导入", color = scheme.primary) }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        showAddBadgePack = false
-                        badgeFileLauncher.launch(arrayOf("*/*"))
-                    }) { Text("选文件上传") }
-                    TextButton(onClick = { showAddBadgePack = false }) { Text("取消") }
-                }
-            },
-        )
-    }
-
-    badgePackToDelete?.let { info ->
-        AlertDialog(
-            onDismissRequest = { badgePackToDelete = null },
-            containerColor = scheme.surface,
-            title = { Text("删除徽章包", color = scheme.onSurface) },
-            text = { Text("删除「${info.name}」？正在用的话会回退内置彩色包。", color = scheme.onSurfaceVariant) },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (PlaybackPrefs.badgePackId == info.id) PlaybackPrefs.badgePackId = ""
-                    BadgePacks.delete(context, info.id)
-                    badgePackToDelete = null
-                    Toast.makeText(context, "已删除", Toast.LENGTH_SHORT).show()
-                }) { Text("删除", color = scheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { badgePackToDelete = null }) { Text("取消") } },
-        )
     }
 
     if (showReset) {

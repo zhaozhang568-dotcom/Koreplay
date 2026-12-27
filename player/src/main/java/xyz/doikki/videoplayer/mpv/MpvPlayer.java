@@ -347,6 +347,28 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         return seekable == null ? getDuration() > 0 : seekable;
     }
 
+    /** LUT 调色等上层功能用：向 libmpv 发命令（如 vf add/remove），实例未建好返回 false。 */
+    public boolean mpvCommand(String... args) {
+        if (mMpv == null || args == null || args.length == 0) return false;
+        try {
+            mMpv.command(args);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 读 libmpv 字符串属性（如 vf 滤镜链）供上层验证命令是否真生效，读不到返回 null。 */
+    public String mpvGetPropertyString(String name) {
+        if (mMpv == null || name == null) return null;
+        try {
+            Object value = mMpv.getClass().getMethod("getPropertyString", String.class).invoke(mMpv, name);
+            return value == null ? null : value.toString();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     @Override
     public void seekTo(long time) {
         if (mMpv == null) return;

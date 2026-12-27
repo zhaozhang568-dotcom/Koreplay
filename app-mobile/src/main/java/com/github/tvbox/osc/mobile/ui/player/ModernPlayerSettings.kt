@@ -55,6 +55,8 @@ import com.github.tvbox.osc.mobile.ui.modern.ModernSwitch
 import com.github.tvbox.osc.mobile.ui.modern.ModernTileColors as T
 import com.github.tvbox.osc.mobile.ui.modern.modernClick
 import com.github.tvbox.osc.mobile.ui.modern.modernPalette
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 
 /**
  * 「更多设置」现代版：顶部四枚快捷开关方块（控制中心式），下面按 播放 / 弹幕 / 屏显 / 音视频 / 信息 分组。
@@ -72,6 +74,7 @@ internal fun ModernSettingsRoot(
 ) {
     val palette = modernPalette()
     val card = palette.fill
+    val context = LocalContext.current
     fun openAfterDismiss(sheet: PlayerSheet) {
         onDismiss()
         onOpen(sheet)
@@ -97,7 +100,14 @@ internal fun ModernSettingsRoot(
             ModernCell("跳过片头片尾", { go(SettingsPage.Skip) }, icon = Icons.Rounded.SkipNext, iconTile = T.Green, value = skipLabel(session), chevron = true)
             ModernCell("长按倍速", { go(SettingsPage.LongPressSpeed) }, icon = Icons.Rounded.Speed, iconTile = T.Pink, value = "${session.longPressSpeed}x", chevron = true)
             ModernCell("播放内核", { go(SettingsPage.Engine) }, icon = Icons.Rounded.SmartDisplay, iconTile = T.Indigo, value = when (session.engine) { 1 -> "IJK"; 3 -> "MPV"; else -> "EXO" }, chevron = true)
-            ModernCell("控件样式", { go(SettingsPage.Style) }, icon = Icons.Rounded.Palette, iconTile = T.Purple, value = if (PlaybackPrefs.cinema) "影院" else "经典", chevron = true, divider = false)
+            ModernCell("控件样式", { go(SettingsPage.Style) }, icon = Icons.Rounded.Palette, iconTile = T.Purple, value = if (PlaybackPrefs.cinema) "影院" else "经典", chevron = true)
+            ModernCell("LUT 调色", {
+                val ids = LutGrading.styles.map { it.first }.filter { it != "custom" || PlaybackPrefs.lutMatrix != null }
+                val next = ids[(ids.indexOf(PlaybackPrefs.lutStyle) + 1).mod(ids.size)]
+                PlaybackPrefs.lutStyle = next
+                val ok = LutGrading.apply(session)
+                Toast.makeText(context, if (ok) "LUT：${LutGrading.label(next)}" else "LUT 未生效：SurfaceView 渲染或系统版本不支持，请在播放设置切 TextureView", Toast.LENGTH_SHORT).show()
+            }, icon = Icons.Rounded.Palette, iconTile = T.Purple, value = LutGrading.label(PlaybackPrefs.lutStyle), chevron = true, divider = false)
         }
 
         ModernGroup(title = "弹幕", background = card, titleInset = 0.dp, modifier = Modifier.padding(top = 14.dp)) {

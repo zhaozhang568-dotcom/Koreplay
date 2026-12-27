@@ -192,7 +192,13 @@ object LutGrading {
         if (session.engine == 3 && style == "custom" && PlaybackPrefs.lutPath.isNotBlank()
             && PlaybackPrefs.lutIntensity >= 0.99f && File(PlaybackPrefs.lutPath).exists()) {
             val path = PlaybackPrefs.lutPath.replace("'", "\\'")
-            if (mpvCommand(session, "vf", "add", "@lut:lavfi=[lut3d=file='$path']")) return true
+            if (mpvCommand(session, "vf", "add", "@lut:lavfi=[lut3d=file='$path']")) {
+                // 命令发出不等于滤镜挂上（lavfi/lut3d 不可用时 mpv 只记日志）：
+                // 能读到 vf 链且里面没有 lut3d 就算失败，落到下面矩阵近似，不假报生效
+                val vf = mpvProperty(session, "vf")
+                if (vf == null || vf.contains("lut3d")) return true
+                mpvCommand(session, "vf", "remove", "@lut")
+            }
         }
         val m = matrix(style, PlaybackPrefs.lutIntensity) ?: return false
         if (m.any { !it.isFinite() }) return false
@@ -209,12 +215,21 @@ object LutGrading {
 
     private fun mpvCommand(session: PlayerSession, vararg args: String): Boolean = runCatching {
         val player = session.videoView.mediaPlayer ?: return false
-        // 只认 command(Array<String>) 一种签名；setPropertyString 拼 "vf remove @lut"
-        // 不是合法 mpv 语法，会假报成功留残留，不作兜底。
+        // MpvPlayer 没有公开 command()（只有内部 mMpv.command），反射它永远找不到、
+        // MPV 完整 LUT 曾是死代码；认 MpvPlayer.mpvCommand(Array<String>) 并看其返回值。
+        // setPropertyString 拼 "vf remove @lut" 不是合法 mpv 语法，会假报成功，不作兜底。
         val method = player.javaClass.methods.firstOrNull {
-            it.name == "command" && it.parameterCount == 1 && it.parameterTypes[0].isArray
+            it.name == "mpvCommand" && it.parameterCount == 1 && it.parameterTypes[0].isArray
         } ?: return false
-        method.invoke(player, arrayOf(args))
-        true
+        method.invoke(player, arrayOf(args)) as? Boolean ?: false
     }.getOrDefault(false)
+
+    private fun mpvProperty(session: PlayerSession, name: String): String? = runCatching {
+        val player = session.videoView.mediaPlayer ?: return null
+        val method = player.javaClass.methods.firstOrNull {
+            it.name == "mpvGetPropertyString" && it.parameterCount == 1 &&
+                it.parameterTypes[0] == String::class.java
+        } ?: return null
+        method.invoke(player, name) as? String
+    }.getOrNull()
 }

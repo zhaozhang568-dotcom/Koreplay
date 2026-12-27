@@ -127,6 +127,10 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         mMpv.setOptionString("aid", "auto");
         mMpv.setOptionString("sub-auto", "fuzzy");
         mMpv.setOptionString("subs-fallback", "yes");
+        // 网盘/CDN 直链的证书常与域名对不上（IP 证书/自签/过期），mpv 的 curl
+        // 校验不过就 Failed to open（error=-13，日志提示 --tls-verify=no），
+        // EXO 走系统证书链能播。关掉 mpv 侧校验与 EXO 口径一致。
+        mMpv.setOptionString("tls-verify", "no");
     }
 
     @Override
@@ -204,12 +208,15 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         mMpv.setPropertyString("user-agent", mUserAgent != null ? mUserAgent : "okhttp/3.12.11");
         mMpv.setPropertyString("referrer", !variant && mReferer != null ? mReferer : "");
         mMpv.setPropertyString("http-header-fields", fields.toString());
+        // ffmpeg lavf 侧同样关 TLS 校验（tls_verify=0），直链大文件也走这条
+        mMpv.setPropertyString("tls-verify", "no");
         if (mHls) {
             mMpv.setPropertyString("demuxer-lavf-o", variant
-                    ? "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5,http_persistent=0"
-                    : "icy=0,seekable=0,reconnect=1,reconnect_streamed=1,reconnect_delay_max=5");
+                    ? "tls_verify=0,reconnect=1,reconnect_streamed=1,reconnect_delay_max=5,http_persistent=0"
+                    : "tls_verify=0,icy=0,seekable=0,reconnect=1,reconnect_streamed=1,reconnect_delay_max=5");
         } else {
-            mMpv.setPropertyString("demuxer-lavf-o", "");
+            mMpv.setPropertyString("demuxer-lavf-o",
+                    "tls_verify=0,reconnect=1,reconnect_streamed=1,reconnect_delay_max=5");
         }
     }
 
@@ -505,8 +512,9 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
             });
         } else if (reason == END_FILE_ERROR) {
             PlaybackEventLog.log("MPV 错误 reason=" + reason + " error=" + error);
-            // error=-16 为开流失败（本地代理拒 ffmpeg 头集），换第二种头发法重试一次，硬解兜底对它无用
-            if (error == -16 && !mStreamRetryTried && mMpv != null
+            // error=-16 无可播流 / -13 加载失败（TLS 校验、代理拒头集等开流问题），
+            // 换第二种头发法（关 TLS 校验+Referer 走 header-fields）重试一次，硬解兜底对它无用
+            if ((error == -16 || error == -13) && !mStreamRetryTried && mMpv != null
                     && mPath != null && mPath.startsWith("http")) {
                 mStreamRetryTried = true;
                 PlaybackEventLog.log("MPV 开流失败，换请求头发法重试");

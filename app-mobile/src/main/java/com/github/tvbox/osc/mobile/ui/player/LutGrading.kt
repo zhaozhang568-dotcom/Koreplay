@@ -15,6 +15,10 @@ import kotlin.math.abs
  * EXO/IJK 用由 cube 采样拟合的矩阵近似（界面已注明），不支持时不伪造效果。
  */
 object LutGrading {
+    // MPV lut3d 滤镜是否已挂上：没挂过就不发 vf remove，
+    // 免得每次起播（apply+800ms 补应用）都给 MPV 发无谓命令干扰开流
+    private var mpvLutActive = false
+
     val styles = listOf(
         "off" to "关闭", "film" to "电影", "vivid" to "鲜艳",
         "warm" to "暖色", "cool" to "冷色", "bw" to "黑白", "custom" to "自定义",
@@ -185,7 +189,10 @@ object LutGrading {
     fun apply(session: PlayerSession): Boolean {
         val style = PlaybackPrefs.lutStyle
         // 先清两条通道的旧效果，切换/不支持时不残留上一种调色
-        if (session.engine == 3) mpvCommand(session, "vf", "remove", "@lut")
+        if (session.engine == 3 && mpvLutActive) {
+            mpvCommand(session, "vf", "remove", "@lut")
+            mpvLutActive = false
+        }
         if (Build.VERSION.SDK_INT >= 31) session.videoView.setRenderEffect(null)
         if (style == "off" || PlaybackPrefs.lutIntensity <= 0f) return true
         // MPV 完整 cube 仅强度拉满时走 lut3d，强度<100% 走矩阵近似才能调强度
@@ -196,8 +203,9 @@ object LutGrading {
                 // 命令发出不等于滤镜挂上（lavfi/lut3d 不可用时 mpv 只记日志）：
                 // 能读到 vf 链且里面没有 lut3d 就算失败，落到下面矩阵近似，不假报生效
                 val vf = mpvProperty(session, "vf")
-                if (vf == null || vf.contains("lut3d")) return true
+                if (vf == null || vf.contains("lut3d")) { mpvLutActive = true; return true }
                 mpvCommand(session, "vf", "remove", "@lut")
+                mpvLutActive = false
             }
         }
         val m = matrix(style, PlaybackPrefs.lutIntensity) ?: return false

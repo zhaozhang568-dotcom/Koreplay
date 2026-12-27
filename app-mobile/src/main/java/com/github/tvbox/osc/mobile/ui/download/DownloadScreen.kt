@@ -48,6 +48,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.github.tvbox.osc.mobile.ui.image.rememberPicModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.github.tvbox.osc.mobile.data.download.DownloadManager
 import com.github.tvbox.osc.mobile.data.download.DownloadState
 import com.github.tvbox.osc.mobile.data.download.DownloadTask
@@ -65,11 +68,14 @@ fun DownloadScreen(onBack: () -> Unit, onPlayOffline: (DownloadTask) -> Unit) {
     var total by remember { mutableLongStateOf(0L) }
     var available by remember { mutableLongStateOf(0L) }
     LaunchedEffect(tasks) {
-        total = DownloadManager.totalSizeBytes()
-        available = runCatching {
-            val dir = context.getExternalFilesDir(null) ?: context.filesDir
-            StatFs(dir.absolutePath).availableBytes
-        }.getOrDefault(0L)
+        // 扫下载目录算占用放后台：下载进度每更新一次都会触发，不能在主线程扫盘
+        val (t, a) = withContext(Dispatchers.IO) {
+            DownloadManager.totalSizeBytes() to runCatching {
+                val dir = context.getExternalFilesDir(null) ?: context.filesDir
+                StatFs(dir.absolutePath).availableBytes
+            }.getOrDefault(0L)
+        }
+        total = t; available = a
     }
     // 0=已下载 1=下载中（含暂停/失败，方便继续）
     var tab by remember { mutableIntStateOf(0) }
@@ -88,9 +94,22 @@ fun DownloadScreen(onBack: () -> Unit, onPlayOffline: (DownloadTask) -> Unit) {
         listOf("漫剧", "纪录片").filter { it in present }
     val groups = if (category == "全部") allGroups
         else allGroups.filterValues { categoryOf(it) == category }
-    val selected = selectedTitle?.let { title -> allGroups[title]?.let { title to it } }
-    LaunchedEffect(selectedTitle, allGroups.keys) {
-        if (selectedTitle != null && selectedTitle !in allGroups) selectedTitle = null
+    // 二级看全部集（不分已下载/下载中）：下载中那集下完不会被踢回列表，
+    // 能直接在二级里离线播放
+    val selected = selectedTitle?.let { title ->
+        tasks.filter { it.title.ifBlank { "未命名" } == title }
+            .takeIf { it.isNotEmpty() }?.let { title to it }
+    }
+    LaunchedEffect(selectedTitle, tasks) {
+        if (selectedTitle != null && selected == null) selectedTitle = null
+    }
+    // 切页签后当前分类不存在（如漫剧只在已下载有）时回全部，别停在无入口的空列表
+    LaunchedEffect(categories) {
+        if (category !in categories) category = "全部"
+    }
+    // 编辑勾选只保留当前列表里还存在的剧，计数不含看不见的
+    LaunchedEffect(groups.keys) {
+        if (checked.isNotEmpty()) checked = checked.intersect(groups.keys)
     }
     BackHandler(enabled = selected != null || editing) {
         if (selected != null) selectedTitle = null
@@ -225,7 +244,8 @@ fun DownloadScreen(onBack: () -> Unit, onPlayOffline: (DownloadTask) -> Unit) {
 /** 一部剧的分类：任务存了分类用存的；旧任务没存时按集数/单集大小保守推断，认不出返回空（只进全部）。 */
 private fun categoryOf(episodes: List<DownloadTask>): String {
     episodes.firstOrNull { it.category.isNotBlank() }?.let {
-        return DownloadManager.normalizeCategory(it.category).ifBlank { it.category }
+        // 存的是题材等认不出的分类时不带角标，只进全部（角标必须有对应分类入口）
+        return DownloadManager.normalizeCategory(it.category)
     }
     val sizes = episodes.map { maxOf(it.totalBytes, it.downloadedBytes) }.filter { it > 0 }
     if (sizes.isEmpty()) return ""
@@ -267,7 +287,7 @@ private fun ShowCard(title: String, episodes: List<DownloadTask>, done: Boolean,
             .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center) {
             if (poster.isNotBlank()) {
-                AsyncImage(model = poster, contentDescription = title,
+                AsyncImage(model = rememberPicModel(poster), contentDescription = title,
                     contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
                 Text(title.take(1), style = MaterialTheme.typography.titleLarge,
@@ -289,8 +309,8 @@ private fun ShowCard(title: String, episodes: List<DownloadTask>, done: Boolean,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(6.dp))
             Text(
-                if (done) "已下载${episodes.size}集 · ${DownloadManager.formatBytes(downloaded)}"
-                else "下载中${episodes.size}集 · ${DownloadManager.formatBytes(downloaded)} / ${DownloadManager.formatBytes(totalSize)}",
+                if (done) "已下载${episodes.size}集 · ${DownloadManager.formatBytes(totalSize)}"
+                else "下载中${episodes.size}集 · ${if (downloaded > 0) DownloadManager.formatBytes(downloaded) else "0 B"} / ${DownloadManager.formatBytes(totalSize)}",
                 fontSize = 15.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!done) {
@@ -342,8 +362,10 @@ private fun EpisodeList(episodes: List<DownloadTask>, onPlayOffline: (DownloadTa
                     DownloadState.DONE -> "已完成 · 可离线播放"
                     DownloadState.FAILED -> "失败：${task.error}"
                 }
-                Text("$status · ${DownloadManager.formatBytes(task.downloadedBytes)}" +
-                    if (task.totalBytes > 0) " / ${DownloadManager.formatBytes(task.totalBytes)}" else "",
+                val shownBytes = maxOf(task.downloadedBytes, if (task.state == DownloadState.DONE) task.totalBytes else 0)
+                Text("$status · ${if (shownBytes > 0) DownloadManager.formatBytes(shownBytes) else "0 B"}" +
+                    if (task.totalBytes > 0 && task.state != DownloadState.DONE)
+                        " / ${DownloadManager.formatBytes(task.totalBytes)}" else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))

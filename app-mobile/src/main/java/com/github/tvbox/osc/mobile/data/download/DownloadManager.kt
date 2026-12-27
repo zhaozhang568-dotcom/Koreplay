@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -18,6 +19,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -55,13 +57,31 @@ object DownloadManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _tasks = MutableStateFlow<List<DownloadTask>>(emptyList())
     val tasks: StateFlow<List<DownloadTask>> = _tasks.asStateFlow()
-    private val jobs = HashMap<String, Job>()
+    private val jobs = ConcurrentHashMap<String, Job>()
+    // 删除/清空后的文件清理任务：同集立刻重下必须等清理完，否则清理会删掉新文件
+    private val pendingCleanup = ConcurrentHashMap<String, Job>()
+    private val pendingStarts = ConcurrentHashMap<String, Job>()
     @Volatile private var appContext: Context? = null
+    @Volatile private var loaded = false
+    private val loadLock = Any()
+    private val startLock = Any()
 
     fun init(context: Context) {
-        if (appContext != null) return
-        appContext = context.applicationContext
-        scope.launch { load() }
+        synchronized(loadLock) {
+            if (appContext != null) return
+            appContext = context.applicationContext
+        }
+        scope.launch { ensureLoaded() }
+    }
+
+    /** 任务表只加载一次；入队/删除等改表操作先等加载完，避免覆盖旧任务表。 */
+    private fun ensureLoaded() {
+        if (loaded || appContext == null) return
+        synchronized(loadLock) {
+            if (loaded) return
+            loaded = true
+            load()
+        }
     }
 
     private fun root(): File {
@@ -165,7 +185,7 @@ object DownloadManager {
     fun enqueue(context: Context, title: String, episodeName: String, url: String,
                 headers: Map<String, String>, poster: String = "", knownSizeBytes: Long = 0,
                 category: String = ""): String {
-        init(context)
+        init(context); ensureLoaded()
         val id = md5("$title|$episodeName|$url")
         val existing = _tasks.value.firstOrNull { it.id == id }
         if (existing != null) {
@@ -173,7 +193,20 @@ object DownloadManager {
                 poster = it.poster.ifBlank { poster },
                 category = it.category.ifBlank { normalizeCategory(category) },
                 totalBytes = if (it.totalBytes > 0) it.totalBytes else knownSizeBytes) }
-            if (existing.state == DownloadState.PAUSED || existing.state == DownloadState.FAILED) resume(id)
+            when (existing.state) {
+                DownloadState.PAUSED, DownloadState.FAILED -> resume(id)
+                // 已完成但本地文件被删：重置后重下，不假报已开始
+                DownloadState.DONE -> if (existing.localPath.isBlank() ||
+                    !File(existing.localPath).exists()) {
+                    val reset = existing.copy(state = DownloadState.QUEUED, localPath = "",
+                        downloadedBytes = 0, segmentsDone = 0, error = "",
+                        poster = existing.poster.ifBlank { poster },
+                        category = existing.category.ifBlank { normalizeCategory(category) },
+                        totalBytes = if (knownSizeBytes > 0) knownSizeBytes else existing.totalBytes)
+                    update(id) { reset }; persist(); start(reset)
+                }
+                else -> Unit
+            }
             return id
         }
         val task = DownloadTask(id, title, episodeName, url, headers,
@@ -185,33 +218,88 @@ object DownloadManager {
     }
 
     fun pause(id: String) {
-        jobs.remove(id)?.cancel()
-        update(id) { it.copy(state = DownloadState.PAUSED, error = "") }
+        ensureLoaded()
+        // 不提前摘 jobs：阻塞 IO 取消后还会写一会儿，立刻继续会双写同一文件。
+        // start() 会等旧 job 真正结束再起新 job。
+        jobs[id]?.cancel()
+        update(id) { if (it.state == DownloadState.DONE) it
+            else it.copy(state = DownloadState.PAUSED, error = "") }
         scope.launch { persist() }
     }
 
     fun resume(id: String) {
+        ensureLoaded()
         val task = _tasks.value.firstOrNull { it.id == id } ?: return
-        if (task.state == DownloadState.DONE || jobs.containsKey(id)) return
+        if (task.state == DownloadState.DONE || task.state == DownloadState.DOWNLOADING) return
         start(task.copy(state = DownloadState.QUEUED, error = ""))
     }
 
     fun delete(id: String) {
-        jobs.remove(id)?.cancel()
-        val task = _tasks.value.firstOrNull { it.id == id }
-        _tasks.value = _tasks.value.filterNot { it.id == id }
-        scope.launch { deleteTaskFiles(task); persist() }
+        ensureLoaded()
+        // 与 start() 的最终起播判定互斥，避免清理登记与重下起播交叉
+        synchronized(startLock) {
+            val job = jobs[id]; job?.cancel()
+            val task = _tasks.value.firstOrNull { it.id == id }
+            _tasks.value = _tasks.value.filterNot { it.id == id }
+            // 等写线程真停了再删文件；清理期间同集重下由 start() 等这份清理
+            val cleanup = scope.launch {
+                job?.join(); deleteTaskFiles(task); persist()
+                pendingCleanup.remove(id, currentCoroutineContext()[Job])
+            }
+            pendingCleanup[id] = cleanup
+        }
     }
 
     fun clearFinished() {
+        ensureLoaded()
         val done = _tasks.value.filter { it.state == DownloadState.DONE }
-        _tasks.value = _tasks.value.filterNot { it.state == DownloadState.DONE }
-        scope.launch { done.forEach { deleteTaskFiles(it) }; persist() }
+        if (done.isEmpty()) return
+        synchronized(startLock) {
+            _tasks.value = _tasks.value.filterNot { it.state == DownloadState.DONE }
+            val cleanup = scope.launch {
+                done.forEach { deleteTaskFiles(it) }; persist()
+                val self = currentCoroutineContext()[Job]
+                done.forEach { pendingCleanup.remove(it.id, self) }
+            }
+            done.forEach { pendingCleanup[it.id] = cleanup }
+        }
     }
 
-    private fun start(task: DownloadTask) {
+    private fun start(task: DownloadTask) = synchronized(startLock) {
+        // 先把排队状态写回表：等待期间用户暂停/删除，等待者醒来能据此放弃
+        update(task.id) { cur -> task.copy(
+            downloadedBytes = maxOf(cur.downloadedBytes, task.downloadedBytes),
+            totalBytes = maxOf(cur.totalBytes, task.totalBytes),
+            segmentsDone = maxOf(cur.segmentsDone, task.segmentsDone),
+            segmentsTotal = maxOf(cur.segmentsTotal, task.segmentsTotal),
+            poster = cur.poster.ifBlank { task.poster },
+            category = cur.category.ifBlank { task.category },
+            localPath = cur.localPath.ifBlank { task.localPath }) }
+        val blockers = listOfNotNull(jobs[task.id]?.takeIf { it.isActive },
+            pendingCleanup[task.id]?.takeIf { it.isActive })
+        if (blockers.isNotEmpty()) {
+            if (pendingStarts[task.id]?.isActive == true) return
+            pendingStarts[task.id] = scope.launch {
+                blockers.forEach { it.join() }
+                // 等待期间又删了一次：新清理也要等完，别让它删新文件
+                while (true) {
+                    val cleanup = pendingCleanup[task.id]?.takeIf { it.isActive } ?: break
+                    cleanup.join()
+                }
+                // 最终判定与起播登记同锁，删除/重下不能插进中间
+                synchronized(startLock) {
+                    pendingStarts.remove(task.id, currentCoroutineContext()[Job])
+                    val cur = _tasks.value.firstOrNull { it.id == task.id }
+                    if (cur != null && cur.state == DownloadState.QUEUED) startInternal(cur)
+                }
+            }
+            return
+        }
+        startInternal(_tasks.value.firstOrNull { it.id == task.id } ?: task)
+    }
+
+    private fun startInternal(task: DownloadTask) {
         appContext?.let { KeepAlive.acquire(it, KeepAlive.Reason.DOWNLOAD) }
-        update(task.id) { task }
         jobs[task.id] = scope.launch {
             try {
                 update(task.id) { it.copy(state = DownloadState.DOWNLOADING, error = "") }
@@ -233,15 +321,20 @@ object DownloadManager {
             } catch (e: Exception) {
                 update(task.id) { it.copy(state = DownloadState.FAILED, error = e.message ?: "下载失败") }
             } finally {
-                jobs.remove(task.id); persist()
-                if (jobs.isEmpty()) appContext?.let { KeepAlive.release(it, KeepAlive.Reason.DOWNLOAD) }
+                // 只摘自己：旧 job 收尾不能把新 job 的登记摘掉
+                jobs.remove(task.id, currentCoroutineContext()[Job]); persist()
+                if (jobs.values.none { it.isActive })
+                    appContext?.let { KeepAlive.release(it, KeepAlive.Reason.DOWNLOAD) }
             }
         }
     }
 
-    private fun downloadFile(task: DownloadTask, dir: File): String {
-        val ext = task.url.substringBefore('?').substringAfterLast('.', "mp4")
-            .filter { it.isLetterOrDigit() }.take(5).ifBlank { "mp4" }
+    private fun downloadFile(task: DownloadTask, dir: File, restarted: Boolean = false): String {
+        // 扩展名只看最后一段路径，无扩展名（如 /video）不能把域名拼成假扩展名
+        val lastSegment = task.url.substringBefore('?').substringAfterLast('/')
+        val rawExt = if ('.' in lastSegment) lastSegment.substringAfterLast('.').lowercase() else ""
+        val ext = rawExt.takeIf { it in setOf("mp4", "mkv", "mov", "avi", "webm", "flv",
+            "ts", "m4v", "mpg", "mpeg", "3gp", "rmvb", "wmv") } ?: "mp4"
         val file = File(dir, "${episodeBase(task)}.$ext")
         var downloaded = if (file.exists()) file.length() else 0L
         val conn = open(task.url, task.headers)
@@ -253,10 +346,25 @@ object DownloadManager {
         if (ctype.contains("mpegurl") || ctype.contains("m3u8")) {
             conn.disconnect(); return downloadHls(task, dir)
         }
-        val resumed = conn.responseCode == 206
+        var resumed = conn.responseCode == 206
+        if (resumed && downloaded > 0) {
+            // 206 也要核对续传起点，起点对不上硬拼会把文件拼坏：截断重下一次
+            val startAt = conn.getHeaderField("Content-Range")
+                ?.substringAfter("bytes ", "")?.substringBefore('-')?.trim()?.toLongOrNull()
+            if (startAt != null && startAt != downloaded) {
+                conn.disconnect()
+                if (restarted) error("服务器续传位置不符")
+                runCatching { file.writeBytes(ByteArray(0)) }
+                update(task.id) { it.copy(downloadedBytes = 0) }
+                return downloadFile(task, dir, restarted = true)
+            }
+        }
         if (!resumed) downloaded = 0
         val total = conn.contentLengthLong.let { if (it > 0) it + downloaded else 0L }
-        update(task.id) { it.copy(totalBytes = total, downloadedBytes = downloaded) }
+        // 服务器没给总长时保留下载前探到的大小，提示不丢总大小
+        update(task.id) { it.copy(
+            totalBytes = if (total > 0) total else it.totalBytes,
+            downloadedBytes = downloaded) }
         val sniff = java.io.BufferedInputStream(conn.inputStream, 8192)
         sniff.mark(8192)
         val head = ByteArray(7); val hn = sniff.read(head)
@@ -294,8 +402,11 @@ object DownloadManager {
             playlistUrl = bestUrl ?: error("HLS 无可用清晰度")
             text = fetchText(playlistUrl, task.headers)
         }
-        val segments = mutableListOf<String>()
+        // 每片记自己当时的密钥：密钥轮换/METHOD=NONE 时不能拿最后一把钥匙解全部
+        val segments = mutableListOf<Triple<String, String?, ByteArray?>>()
         var keyUrl: String? = null; var keyIv: ByteArray? = null; var mediaSeq = 0L
+        // fMP4 初始化段（EXT-X-MAP）也要下到本地并改写 URI，否则离线播不了
+        val maps = mutableListOf<Triple<String, String, String?>>()
         val outLines = mutableListOf<String>()
         for (raw in text.lines()) {
             val line = raw.trim()
@@ -303,29 +414,67 @@ object DownloadManager {
                 line.startsWith("#EXT-X-MEDIA-SEQUENCE:") -> {
                     mediaSeq = line.substringAfter(':').trim().toLongOrNull() ?: 0; outLines += line
                 }
-                line.startsWith("#EXT-X-KEY:") -> if (line.contains("METHOD=AES-128")) {
-                    keyUrl = Regex("URI=\"([^\"]+)\"").find(line)?.groupValues?.get(1)?.let { resolve(playlistUrl, it) }
-                    keyIv = Regex("IV=0x([0-9a-fA-F]+)").find(line)?.groupValues?.get(1)?.let { hexToBytes(it) }
+                line.startsWith("#EXT-X-KEY:") -> when {
+                    line.contains("METHOD=NONE") -> { keyUrl = null; keyIv = null }
+                    line.contains("METHOD=AES-128") -> {
+                        keyUrl = Regex("URI=\"([^\"]+)\"").find(line)?.groupValues?.get(1)
+                            ?.let { resolve(playlistUrl, it) }
+                            ?: error("HLS 密钥地址缺失")
+                        keyIv = Regex("IV=0[xX]([0-9a-fA-F]+)").find(line)
+                            ?.groupValues?.get(1)?.let { hexToBytes(it) }
+                    }
+                    else -> error("HLS 加密方式不支持下载")
+                }
+                line.startsWith("#EXT-X-MAP:") -> {
+                    val uri = Regex("URI=\"([^\"]+)\"").find(line)?.groupValues?.get(1)
+                    if (uri == null) outLines += line else {
+                        val ext = uri.substringBefore('?').substringAfterLast('/')
+                            .substringAfterLast('.', "mp4").filter { it.isLetterOrDigit() }
+                            .take(5).ifBlank { "mp4" }
+                        val localName = "init_${maps.size}.$ext"
+                        val range = Regex("BYTERANGE=\"([0-9]+)(?:@([0-9]+))?\"").find(line)?.let {
+                            val len = it.groupValues[1].toLong()
+                            val off = it.groupValues[2].toLongOrNull() ?: 0L
+                            "bytes=$off-${off + len - 1}"
+                        }
+                        maps += Triple(resolve(playlistUrl, uri), localName, range)
+                        outLines += line
+                            .replace(Regex("URI=\"[^\"]+\""),
+                                "URI=\".${episodeBase(task)}.segments/$localName\"")
+                            .replace(Regex(",?BYTERANGE=\"[^\"]+\""), "")
+                    }
                 }
                 line.startsWith("#EXT-X-ENDLIST") || line.isEmpty() -> Unit
                 line.startsWith("#") -> outLines += line
                 else -> {
                     outLines += ".${episodeBase(task)}.segments/seg_${segments.size}.ts"
-                    segments += resolve(playlistUrl, line)
+                    segments += Triple(resolve(playlistUrl, line), keyUrl, keyIv)
                 }
             }
         }
         check(segments.isNotEmpty()) { "HLS 无分片" }
-        val key = keyUrl?.let { fetchBytes(it, task.headers) }
+        val keyCache = HashMap<String, ByteArray>()
         var doneBytes = 0L
         update(task.id) { it.copy(segmentsTotal = segments.size) }
         val segDir = segmentDir(task)
-        segments.forEachIndexed { idx, segUrl ->
+        maps.forEach { (mapUrl, localName, range) ->
+            val mapFile = File(segDir, localName)
+            if (!mapFile.exists() || mapFile.length() == 0L) {
+                val tmp = File(segDir, "$localName.tmp")
+                tmp.writeBytes(fetchBytes(mapUrl, task.headers, range))
+                if (!tmp.renameTo(mapFile)) { tmp.copyTo(mapFile, overwrite = true); tmp.delete() }
+            }
+            doneBytes += mapFile.length()
+        }
+        segments.forEachIndexed { idx, (segUrl, segKeyUrl, segKeyIv) ->
             val segFile = File(segDir, "seg_$idx.ts")
             if (!segFile.exists() || segFile.length() == 0L) {
                 var bytes = fetchBytes(segUrl, task.headers)
+                val key = segKeyUrl?.let { url ->
+                    keyCache.getOrPut(url) { fetchBytes(url, task.headers) }
+                }
                 if (key != null) {
-                    val iv = keyIv ?: ByteArray(16).also { b ->
+                    val iv = segKeyIv ?: ByteArray(16).also { b ->
                         var seq = mediaSeq + idx
                         for (i in 15 downTo 0) { b[i] = (seq and 0xff).toByte(); seq = seq shr 8 }
                     }
@@ -333,7 +482,8 @@ object DownloadManager {
                     cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key.copyOf(16), "AES"), IvParameterSpec(iv.copyOf(16)))
                     bytes = cipher.doFinal(bytes)
                 }
-                val tmp = File(segDir, "seg_$idx.tmp"); tmp.writeBytes(bytes); tmp.renameTo(segFile)
+                val tmp = File(segDir, "seg_$idx.tmp"); tmp.writeBytes(bytes)
+                if (!tmp.renameTo(segFile)) { tmp.copyTo(segFile, overwrite = true); tmp.delete() }
             }
             doneBytes += segFile.length(); val d = doneBytes
             update(task.id) { it.copy(segmentsDone = idx + 1, downloadedBytes = d,
@@ -357,8 +507,11 @@ object DownloadManager {
         return conn
     }
 
-    private fun fetchBytes(url: String, headers: Map<String, String>): ByteArray {
-        val conn = open(url, headers); conn.connect()
+    private fun fetchBytes(url: String, headers: Map<String, String>,
+                           range: String? = null): ByteArray {
+        val conn = open(url, headers)
+        if (range != null) conn.setRequestProperty("Range", range)
+        conn.connect()
         check(conn.responseCode in 200..299) { "HTTP ${conn.responseCode}" }
         return conn.inputStream.use { it.readBytes() }
     }

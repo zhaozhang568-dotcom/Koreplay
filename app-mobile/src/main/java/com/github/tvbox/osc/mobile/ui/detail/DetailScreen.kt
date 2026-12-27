@@ -926,7 +926,12 @@ fun DetailScreen(
     // 下载进度条：播放页直接显示，不用回设置页看
     Box(Modifier.fillMaxSize()) {
         val dlTasks by com.github.tvbox.osc.mobile.data.download.DownloadManager.tasks.collectAsStateWithLifecycle()
-        val dl = dlTasks.firstOrNull { it.state == com.github.tvbox.osc.mobile.data.download.DownloadState.DOWNLOADING || it.state == com.github.tvbox.osc.mobile.data.download.DownloadState.QUEUED }
+        // 只提示当前这部剧的下载：别的剧在后台下，不在当前播放页弹取消
+        val dl = dlTasks.firstOrNull {
+            (it.state == com.github.tvbox.osc.mobile.data.download.DownloadState.DOWNLOADING ||
+                it.state == com.github.tvbox.osc.mobile.data.download.DownloadState.QUEUED) &&
+                it.title == state.info?.name
+        }
         if (dl != null) {
             Column(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = if (fullscreen) 48.dp else 96.dp, start = 16.dp, end = 16.dp)
@@ -936,7 +941,9 @@ fun DetailScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("下载 ${dl.title} ${dl.episodeName} ${(dl.progress*100).toInt()}% · " +
-                        com.github.tvbox.osc.mobile.data.download.DownloadManager.formatBytes(dl.downloadedBytes) +
+                        (if (dl.downloadedBytes > 0)
+                            com.github.tvbox.osc.mobile.data.download.DownloadManager.formatBytes(dl.downloadedBytes)
+                        else "0 B") +
                         if (dl.totalBytes > 0) " / " +
                             com.github.tvbox.osc.mobile.data.download.DownloadManager.formatBytes(dl.totalBytes) else "",
                         color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))

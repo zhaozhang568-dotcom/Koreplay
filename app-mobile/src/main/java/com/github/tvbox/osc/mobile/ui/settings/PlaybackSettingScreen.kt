@@ -289,7 +289,13 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
 
         SettingsGroup("LUT 调色", footer = "MPV 导入的 .cube 用完整 LUT；EXO/IJK 为近似调色，需 TextureView 渲染与 Android 12 以上。强度只影响内置与近似调色。") {
             SettingsBlock(title = "调色风格", hint = if (lutStyle.value == "custom") "当前自定义：${PlaybackPrefs.lutName}" else "下次播放生效，播放页更多设置可即时切换") {
-                SettingsChoices(LutGrading.styles, lutStyle.value, { lutStyle.set(it) }, columns = 4)
+                // 没导入过 .cube 时不给选自定义，选了也不会生效
+                SettingsChoices(
+                    LutGrading.styles.filter {
+                        it.first != "custom" || PlaybackPrefs.lutMatrix != null ||
+                            lutStyle.value == "custom"
+                    },
+                    lutStyle.value, { lutStyle.set(it) }, columns = 4)
             }
             if (lutStyle.value != "off") {
                 SettingsBlock(title = "强度 ${(lutIntensity.value * 100).toInt()}%") {

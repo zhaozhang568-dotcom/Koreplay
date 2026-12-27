@@ -1847,6 +1847,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     }
 
     fun release() {
+        blackCheckToken++
         inPipMode = false
         inMiniMode = false
         onCompleted = null
@@ -2587,14 +2588,19 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
             return
         }
         if (surface.width <= 0 || surface.height <= 0) { callback(false); return }
+        // Surface 已销毁/失效时 PixelCopy.request 会抛 IllegalArgumentException 闪退，跳过本次采样
+        if (surface.holder?.surface?.isValid != true) { callback(false); return }
         val bitmap = android.graphics.Bitmap.createBitmap(
             surface.width, surface.height, android.graphics.Bitmap.Config.ARGB_8888,
         )
-        PixelCopy.request(surface, bitmap, { result ->
-            val black = result == PixelCopy.SUCCESS && isNearBlack(bitmap)
-            bitmap.recycle()
-            callback(black)
-        }, main)
+        val requested = runCatching {
+            PixelCopy.request(surface, bitmap, { result ->
+                val black = result == PixelCopy.SUCCESS && isNearBlack(bitmap)
+                bitmap.recycle()
+                callback(black)
+            }, main)
+        }.isSuccess
+        if (!requested) { bitmap.recycle(); callback(false) }
     }
 
     private fun isNearBlack(bitmap: android.graphics.Bitmap): Boolean {

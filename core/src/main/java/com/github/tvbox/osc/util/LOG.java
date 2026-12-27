@@ -8,7 +8,7 @@ import android.util.Log;
  * @description:
  */
 public class LOG {
-    private static String TAG = "Koreplay-runtime";
+    private static String TAG = "Yingshiche-runtime";
     private static final int MAX_LOG_LENGTH = 3000;
 
     public static void e(String msg) {
@@ -33,7 +33,7 @@ public class LOG {
      * 输出可通过 logcat 统一检索的调试链路。长内容会自动分段，适合接口原文。
      */
     public static void trace(String flow, String sourceKey, String sourceName, String phase, String detail) {
-        StringBuilder prefix = new StringBuilder("Koreplay-debug/");
+        StringBuilder prefix = new StringBuilder("Yingshiche-debug/");
         if (flow != null) prefix.append(flow);
         prefix.append(" [");
         if (sourceName != null) prefix.append(sourceName);

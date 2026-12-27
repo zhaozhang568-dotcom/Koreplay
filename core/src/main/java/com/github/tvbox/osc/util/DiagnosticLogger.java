@@ -239,6 +239,7 @@ public final class DiagnosticLogger {
 
     private static String buildCrashReport(Thread thread, Throwable throwable) {
         StringBuilder sb = new StringBuilder();
+        sb.append("影视车崩溃日志\n");
         sb.append("时间: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault()).format(new Date())).append('\n');
         Context context = appContext;
         if (context != null) {
@@ -357,7 +358,7 @@ public final class DiagnosticLogger {
         File shareDir = new File(context.getCacheDir(), "diagnostics_share");
         //noinspection ResultOfMethodCallIgnored
         shareDir.mkdirs();
-        File zipFile = new File(shareDir, "Koreplay_logs_" + FILE_TIME_FORMAT.get().format(new Date()) + ".zip");
+        File zipFile = new File(shareDir, "Yingshiche_logs_" + FILE_TIME_FORMAT.get().format(new Date()) + ".zip");
         byte[] buffer = new byte[8192];
         try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(zipFile))) {
             for (LogFile logFile : files) {

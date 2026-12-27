@@ -8,6 +8,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("MPV带证书包正经校验", "2026-12-28", "MPV 现在自带证书包播 https 直链，正常链接正经校验；证书对不上的网盘直链开流失败会自动关校验重试，不用手动换内核。"),
         Entry("MPV直链打开失败修复", "2026-12-28", "修复 MPV 播网盘/CDN 直链（尤其 4K 大文件）提示播放出错打不开：MPV 现在与 EXO 一样不再因证书对不上拒绝打开，开流失败也会自动换发法重试一次。"),
         Entry("版本升1.7.0", "2026-12-27", "版本号由1.6.9提升至1.7.0，在线更新可识别新版；本版含本地脚本二次刷新立即显示、自定义站源排序后首页立即更新。"),
         Entry("本地脚本二次刷新刷不出修复", "2026-12-27", "修复往 Yingshiche/peekpro_sources 再放新 .py/.js 后点刷新刷不出来、要重启才出现：现在每次刷新都会立即注入并显示新本地站源；自定义站源里拖动排序后，首页也立即按新顺序显示，不用重启。"),

@@ -9,6 +9,9 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -48,6 +51,10 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
     private static final int FORMAT_INT64 = 4;
     private static final int FORMAT_DOUBLE = 5;
 
+    private static volatile boolean sCaChecked;
+    private static volatile String sCaPath;
+    private static volatile String sConfigDir;
+
     private final Context mAppContext;
     private final Handler mMain = new Handler(Looper.getMainLooper());
     private MPVLib mMpv;
@@ -76,6 +83,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
     @Override
     public void initPlayer() {
         mReleased = false;
+        ensureCaCert();
         mMpv = MPVLib.create(mAppContext);
         setOptions();
         mMpv.init();
@@ -91,6 +99,59 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         mMpv.observeProperty("duration", FORMAT_DOUBLE);
         if (mSurface != null && mSurface.isValid()) {
             mMpv.attachSurface(mSurface);
+        }
+    }
+
+
+    /**
+     * 照默影视带 CA 包：assets/cacert.pem（Mozilla 根证书包）启动解到 files/mpv，
+     * 供 tls-ca-file / config-dir 使用。libmpv 自带 curl 无系统 CA，
+     * 没这包 https 直链校验必失败（error=-13）。每进程核对一次，
+     * 内容与包内不一致（升级换包）才重写；失败不阻断播放，走关校验兜底。
+     */
+    private void ensureCaCert() {
+        if (sCaChecked) return;
+        synchronized (MpvPlayer.class) {
+            if (sCaChecked) return;
+            try {
+                File dir = new File(mAppContext.getFilesDir(), "mpv");
+                if (!dir.exists()) dir.mkdirs();
+                sConfigDir = dir.getAbsolutePath();
+                File dst = new File(dir, "cacert.pem");
+                byte[] bundled;
+                try (InputStream in = mAppContext.getAssets().open("cacert.pem");
+                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    bundled = out.toByteArray();
+                }
+                boolean same = false;
+                if (dst.isFile() && dst.length() == bundled.length) {
+                    try (InputStream in = new FileInputStream(dst)) {
+                        byte[] old = new byte[bundled.length];
+                        int off = 0, n;
+                        while (off < old.length && (n = in.read(old, off, old.length - off)) > 0) off += n;
+                        same = off == old.length && java.util.Arrays.equals(old, bundled);
+                    }
+                }
+                if (!same) {
+                    File tmp = new File(dir, "cacert.pem.tmp");
+                    try (OutputStream out = new FileOutputStream(tmp)) {
+                        out.write(bundled);
+                    }
+                    if (!tmp.renameTo(dst)) {
+                        try (OutputStream out = new FileOutputStream(dst)) {
+                            out.write(bundled);
+                        }
+                        tmp.delete();
+                    }
+                }
+                if (dst.isFile() && dst.length() > 0) sCaPath = dst.getAbsolutePath();
+            } catch (Exception ignored) {
+                // 解包失败：sCaPath 保持 null，setOptions/applyHeaders 自动关校验兜底
+            }
+            sCaChecked = true;
         }
     }
 
@@ -127,10 +188,12 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         mMpv.setOptionString("aid", "auto");
         mMpv.setOptionString("sub-auto", "fuzzy");
         mMpv.setOptionString("subs-fallback", "yes");
-        // 网盘/CDN 直链的证书常与域名对不上（IP 证书/自签/过期），mpv 的 curl
-        // 校验不过就 Failed to open（error=-13，日志提示 --tls-verify=no），
-        // EXO 走系统证书链能播。关掉 mpv 侧校验与 EXO 口径一致。
-        mMpv.setOptionString("tls-verify", "no");
+        // 照默影视：config-dir 指 files/mpv，tls-ca-file 指解出的 cacert.pem，
+        // tls-verify 默认开（正常 https 直链正经校验）；网盘/CDN 直链证书与域名
+        // 对不上（IP 证书/自签/过期）校验失败开流报错时，重试兜底关校验。
+        if (sConfigDir != null) mMpv.setOptionString("config-dir", sConfigDir);
+        if (sCaPath != null) mMpv.setOptionString("tls-ca-file", sCaPath);
+        mMpv.setOptionString("tls-verify", sCaPath != null ? "yes" : "no");
         // http(s) 默认走 libcurl（mpv 0.42+）；开流失败重试时关掉换 FFmpeg 网络栈
         mMpv.setOptionString("curl-enabled", "yes");
     }
@@ -210,18 +273,21 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         mMpv.setPropertyString("user-agent", mUserAgent != null ? mUserAgent : "okhttp/3.12.11");
         mMpv.setPropertyString("referrer", !variant && mReferer != null ? mReferer : "");
         mMpv.setPropertyString("http-header-fields", fields.toString());
-        // ffmpeg lavf 侧同样关 TLS 校验（tls_verify=0），直链大文件也走这条
-        mMpv.setPropertyString("tls-verify", "no");
-        // 第二种发法同时关 libcurl 换 FFmpeg 自带网络栈：默影视等壳能播的直链
-        // 多为自编 libmpv 带 CA 包；咱们无 CA 包时 curl 校验/握手失败就靠这条兜底
+        // 首发：带 CA 包正经校验（tls-verify 开 + tls-ca-file，lavf 侧 ca_file）；
+        // 重试兜底：关校验（tls_verify=0）+ 关 libcurl 换 FFmpeg 网络栈，
+        // 证书对不上的网盘/CDN 直链靠这条打开。无 CA 包时首发也直接关校验。
+        boolean verify = !variant && sCaPath != null;
+        if (sCaPath != null) mMpv.setPropertyString("tls-ca-file", sCaPath);
+        mMpv.setPropertyString("tls-verify", verify ? "yes" : "no");
         mMpv.setPropertyString("curl-enabled", variant ? "no" : "yes");
+        String tlsOpt = verify ? "ca_file=" + sCaPath : "tls_verify=0";
         if (mHls) {
             mMpv.setPropertyString("demuxer-lavf-o", variant
-                    ? "tls_verify=0,reconnect=1,reconnect_streamed=1,reconnect_delay_max=5,http_persistent=0"
-                    : "tls_verify=0,icy=0,seekable=0,reconnect=1,reconnect_streamed=1,reconnect_delay_max=5");
+                    ? tlsOpt + ",reconnect=1,reconnect_streamed=1,reconnect_delay_max=5,http_persistent=0"
+                    : tlsOpt + ",icy=0,seekable=0,reconnect=1,reconnect_streamed=1,reconnect_delay_max=5");
         } else {
             mMpv.setPropertyString("demuxer-lavf-o",
-                    "tls_verify=0,reconnect=1,reconnect_streamed=1,reconnect_delay_max=5");
+                    tlsOpt + ",reconnect=1,reconnect_streamed=1,reconnect_delay_max=5");
         }
     }
 

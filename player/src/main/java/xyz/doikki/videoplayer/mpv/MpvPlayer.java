@@ -131,6 +131,8 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         // 校验不过就 Failed to open（error=-13，日志提示 --tls-verify=no），
         // EXO 走系统证书链能播。关掉 mpv 侧校验与 EXO 口径一致。
         mMpv.setOptionString("tls-verify", "no");
+        // http(s) 默认走 libcurl（mpv 0.42+）；开流失败重试时关掉换 FFmpeg 网络栈
+        mMpv.setOptionString("curl-enabled", "yes");
     }
 
     @Override
@@ -210,6 +212,9 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         mMpv.setPropertyString("http-header-fields", fields.toString());
         // ffmpeg lavf 侧同样关 TLS 校验（tls_verify=0），直链大文件也走这条
         mMpv.setPropertyString("tls-verify", "no");
+        // 第二种发法同时关 libcurl 换 FFmpeg 自带网络栈：默影视等壳能播的直链
+        // 多为自编 libmpv 带 CA 包；咱们无 CA 包时 curl 校验/握手失败就靠这条兜底
+        mMpv.setPropertyString("curl-enabled", variant ? "no" : "yes");
         if (mHls) {
             mMpv.setPropertyString("demuxer-lavf-o", variant
                     ? "tls_verify=0,reconnect=1,reconnect_streamed=1,reconnect_delay_max=5,http_persistent=0"

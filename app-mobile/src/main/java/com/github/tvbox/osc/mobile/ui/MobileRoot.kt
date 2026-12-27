@@ -469,6 +469,7 @@ fun MobileRoot() {
     val detailVm: DetailViewModel = viewModel()
     val detailState by detailVm.state.collectAsStateWithLifecycle()
     val openingItem by detailVm.openingItem.collectAsStateWithLifecycle()
+    val pendingDownload by detailVm.pendingDownload.collectAsStateWithLifecycle()
     val leaveDetail: () -> Unit = {
         val keepMini = PlaybackPrefs.crossAreaMini && globalPlayer.isActiveForMini()
         navForward = false
@@ -2388,6 +2389,34 @@ fun MobileRoot() {
                 val item = tmdbPendingItem
                 val vodRef = item?.let { TmdbVodRef(it.sourceKey, it.id, it.name, it.pic) }
                 openTmdbDetail(tmdbId, isMovie, vodRef)
+            },
+        )
+    }
+
+    // 下载确认弹窗：显示每集大小和总大小，确认才开始下载
+    pendingDownload?.let { pending ->
+        val dm = com.github.tvbox.osc.mobile.data.download.DownloadManager
+        val sizeText = if (pending.sizeBytes > 0)
+            (if (pending.estimated) "约 " else "") + dm.formatBytes(pending.sizeBytes) else "未知（下载后显示）"
+        AlertDialog(
+            onDismissRequest = { detailVm.cancelDownload() },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("下载这一集？") },
+            text = { Text(
+                "${pending.title} · ${pending.episodeName}\n" +
+                "本集大小：$sizeText\n" +
+                "本次总大小：$sizeText（1 集）" +
+                if (pending.showDownloadedBytes > 0)
+                    "\n该剧已下载：${dm.formatBytes(pending.showDownloadedBytes)}" +
+                    if (pending.sizeBytes > 0)
+                        "，下完共 ${dm.formatBytes(pending.showDownloadedBytes + pending.sizeBytes)}" else ""
+                else ""
+            ) },
+            confirmButton = {
+                TextButton(onClick = { detailVm.confirmDownload(context) }) { Text("开始下载") }
+            },
+            dismissButton = {
+                TextButton(onClick = { detailVm.cancelDownload() }) { Text("取消") }
             },
         )
     }

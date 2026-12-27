@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -29,7 +30,7 @@ data class DownloadTask(
     val state: DownloadState = DownloadState.QUEUED,
     val downloadedBytes: Long = 0, val totalBytes: Long = 0,
     val segmentsDone: Int = 0, val segmentsTotal: Int = 0,
-    val localPath: String = "", val error: String = "",
+    val localPath: String = "", val error: String = "", val poster: String = "",
     val createdAt: Long = System.currentTimeMillis(),
 ) {
     val progress: Float get() = when {
@@ -141,15 +142,20 @@ object DownloadManager {
         root().walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }.getOrDefault(0)
 
-    fun enqueue(context: Context, title: String, episodeName: String, url: String, headers: Map<String, String>): String {
+    fun enqueue(context: Context, title: String, episodeName: String, url: String,
+                headers: Map<String, String>, poster: String = "", knownSizeBytes: Long = 0): String {
         init(context)
         val id = md5("$title|$episodeName|$url")
         val existing = _tasks.value.firstOrNull { it.id == id }
         if (existing != null) {
+            update(id) { it.copy(
+                poster = it.poster.ifBlank { poster },
+                totalBytes = if (it.totalBytes > 0) it.totalBytes else knownSizeBytes) }
             if (existing.state == DownloadState.PAUSED || existing.state == DownloadState.FAILED) resume(id)
             return id
         }
-        val task = DownloadTask(id, title, episodeName, url, headers)
+        val task = DownloadTask(id, title, episodeName, url, headers,
+            totalBytes = knownSizeBytes, poster = poster)
         _tasks.value = listOf(task) + _tasks.value
         persist(); start(task)
         return id
@@ -307,7 +313,9 @@ object DownloadManager {
                 val tmp = File(segDir, "seg_$idx.tmp"); tmp.writeBytes(bytes); tmp.renameTo(segFile)
             }
             doneBytes += segFile.length(); val d = doneBytes
-            update(task.id) { it.copy(segmentsDone = idx + 1, downloadedBytes = d) }
+            update(task.id) { it.copy(segmentsDone = idx + 1, downloadedBytes = d,
+                // HLS 总大小按已下分片均值估算，下载中能显示 已下/约总大小
+                totalBytes = if (idx + 1 >= 3) d * segments.size / (idx + 1) else it.totalBytes) }
         }
         outLines += "#EXT-X-ENDLIST"
         val local = File(dir, "${episodeBase(task)}.m3u8")
@@ -315,9 +323,11 @@ object DownloadManager {
         return local.absolutePath
     }
 
-    private fun open(url: String, headers: Map<String, String>): HttpURLConnection {
+    private fun open(url: String, headers: Map<String, String>, timeoutMs: Int = 0): HttpURLConnection {
         val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 15_000; conn.readTimeout = 30_000; conn.instanceFollowRedirects = true
+        conn.connectTimeout = if (timeoutMs > 0) timeoutMs else 15_000
+        conn.readTimeout = if (timeoutMs > 0) timeoutMs else 30_000
+        conn.instanceFollowRedirects = true
         headers.forEach { (k, v) -> runCatching { conn.setRequestProperty(k, v) } }
         if (headers.keys.none { it.equals("User-Agent", true) })
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
@@ -344,6 +354,82 @@ object DownloadManager {
         _tasks.value = _tasks.value.map { if (it.id == id) f(it) else it }
     }
 
+
+    /** 大小格式化，下载确认/下载中/下载页共用。 */
+    fun formatBytes(bytes: Long): String = when {
+        bytes >= 1_073_741_824 -> "%.2f GB".format(bytes / 1073741824.0)
+        bytes >= 1_048_576 -> "%.1f MB".format(bytes / 1048576.0)
+        bytes >= 1024 -> "%.1f KB".format(bytes / 1024.0)
+        bytes > 0 -> "$bytes B"
+        else -> "未知"
+    }
+
+    /**
+     * 下载前探大小：返回 (字节数, 是否估算)。直链 HEAD/Range 取准确值；
+     * HLS 用码率×时长或抽样分片均值估算。探不到返回 0，不拦下载。
+     */
+    suspend fun probeSize(url: String, headers: Map<String, String>): Pair<Long, Boolean> =
+        withContext(Dispatchers.IO) {
+            runCatching { probeSizeBlocking(url, headers) }.getOrDefault(0L to false)
+        }
+
+    private fun probeSizeBlocking(url: String, headers: Map<String, String>): Pair<Long, Boolean> {
+        val isHlsUrl = url.substringBefore('?').endsWith(".m3u8", true)
+        if (!isHlsUrl) {
+            val (size, ctype) = headSize(url, headers)
+            if (!ctype.contains("mpegurl") && !ctype.contains("m3u8")) return size to false
+        }
+        // HLS：拉播放列表估算
+        var playlistUrl = url
+        var text = fetchText(playlistUrl, headers)
+        if (!text.contains("#EXTM3U")) return headSize(url, headers).first to false
+        if (text.contains("#EXT-X-STREAM-INF")) {
+            var bestUrl: String? = null; var bestBw = -1L
+            val lines = text.lines()
+            for (i in lines.indices) if (lines[i].startsWith("#EXT-X-STREAM-INF")) {
+                val bw = Regex("BANDWIDTH=(\\d+)").find(lines[i])?.groupValues?.get(1)?.toLongOrNull() ?: 0
+                val next = lines.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+                if (next != null && bw >= bestBw) { bestBw = bw; bestUrl = resolve(playlistUrl, next.trim()) }
+            }
+            playlistUrl = bestUrl ?: return 0L to true
+            text = fetchText(playlistUrl, headers)
+            val duration = Regex("#EXTINF:([0-9.]+)").findAll(text)
+                .sumOf { it.groupValues[1].toDoubleOrNull() ?: 0.0 }
+            if (bestBw > 0 && duration > 0) return (bestBw * duration / 8).toLong() to true
+        }
+        val segments = text.lines().map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .map { resolve(playlistUrl, it) }
+        if (segments.isEmpty()) return 0L to true
+        // 抽样最多 5 片取均值估算总大小，避免逐片 HEAD 太慢
+        val sampleIdx = (0 until minOf(5, segments.size)).map { it * segments.size / minOf(5, segments.size) }
+            .distinct()
+        val sizes = sampleIdx.mapNotNull { headSize(segments[it], headers).first.takeIf { s -> s > 0 } }
+        if (sizes.isEmpty()) return 0L to true
+        return (sizes.average() * segments.size).toLong() to true
+    }
+
+    /** HEAD 取大小，失败改 Range 探 1 字节读 Content-Range 总长。返回 (大小, content-type)。 */
+    private fun headSize(url: String, headers: Map<String, String>): Pair<Long, String> {
+        runCatching {
+            val conn = open(url, headers, 8_000)
+            conn.requestMethod = "HEAD"; conn.connect()
+            val size = conn.contentLengthLong
+            val ctype = conn.contentType.orEmpty().lowercase()
+            conn.disconnect()
+            if (size > 0 || ctype.contains("mpegurl") || ctype.contains("m3u8")) return size.coerceAtLeast(0) to ctype
+        }
+        return runCatching {
+            val conn = open(url, headers, 8_000)
+            conn.setRequestProperty("Range", "bytes=0-0"); conn.connect()
+            val ctype = conn.contentType.orEmpty().lowercase()
+            val total = conn.getHeaderField("Content-Range")?.substringAfterLast('/')
+                ?.toLongOrNull() ?: conn.contentLengthLong
+            conn.disconnect()
+            total.coerceAtLeast(0) to ctype
+        }.getOrDefault(0L to "")
+    }
+
     @Synchronized private fun persist() {
         runCatching {
             val arr = JSONArray()
@@ -356,6 +442,7 @@ object DownloadManager {
                     put("downloadedBytes", t.downloadedBytes); put("totalBytes", t.totalBytes)
                     put("segmentsDone", t.segmentsDone); put("segmentsTotal", t.segmentsTotal)
                     put("localPath", t.localPath); put("error", t.error); put("createdAt", t.createdAt)
+                    put("poster", t.poster)
                 })
             }
             File(root(), "tasks.json").writeText(arr.toString())
@@ -376,7 +463,7 @@ object DownloadManager {
                     runCatching { DownloadState.valueOf(o.optString("state")) }.getOrDefault(DownloadState.PAUSED),
                     o.optLong("downloadedBytes"), o.optLong("totalBytes"),
                     o.optInt("segmentsDone"), o.optInt("segmentsTotal"),
-                    o.optString("localPath"), o.optString("error"), o.optLong("createdAt"),
+                    o.optString("localPath"), o.optString("error"), o.optLong("createdAt"), o.optString("poster"),
                 )
             }
             _tasks.value = list

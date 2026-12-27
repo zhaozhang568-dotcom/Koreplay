@@ -934,7 +934,11 @@ fun DetailScreen(
                     .clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.65f))
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                Text("下载 ${dl.title} ${dl.episodeName} ${(dl.progress*100).toInt()}%", color = Color.White, fontSize = 13.sp)
+                Text("下载 ${dl.title} ${dl.episodeName} ${(dl.progress*100).toInt()}% · " +
+                    com.github.tvbox.osc.mobile.data.download.DownloadManager.formatBytes(dl.downloadedBytes) +
+                    if (dl.totalBytes > 0) " / " +
+                        com.github.tvbox.osc.mobile.data.download.DownloadManager.formatBytes(dl.totalBytes) else "",
+                    color = Color.White, fontSize = 13.sp)
                 Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(progress = { dl.progress }, modifier = Modifier.fillMaxWidth())
             }

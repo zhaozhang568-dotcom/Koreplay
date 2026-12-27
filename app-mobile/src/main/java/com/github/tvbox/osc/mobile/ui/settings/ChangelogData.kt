@@ -8,6 +8,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("下载页按剧卡片与大小提示", "2026-12-27", "下载页改为按剧一张卡：海报加剧名加已下载集数大小，已下载和下载中分开，点管理看每集。下载前会提示本集大小和总大小，确认才开始，下载中也显示已下和总大小。"),
         Entry("LUT调色MPV修复", "2026-12-27", "修复 MPV 导入 .cube 完整 LUT 不生效、现代界面更多设置里没有 LUT 入口。"),
         Entry("LUT调色兼容修复", "2026-12-27", "修复 LUT 调色兼容问题：更多 .cube 文件能正确导入，切换风格不残留旧调色，不支持的渲染方式会如实提示。"),
         Entry("LUT调色", "2026-12-27", "新增 LUT 调色：播放设置或播放页更多设置里选电影/鲜艳/暖色/冷色/黑白，强度可调，还可导入 .cube 文件。MPV 用完整 LUT，EXO/IJK 近似调色。"),

@@ -76,6 +76,29 @@ class DetailViewModel : ViewModel() {
     private val _openingItem = MutableStateFlow<VodItem?>(null)
     val openingItem: StateFlow<VodItem?> = _openingItem.asStateFlow()
 
+    /** 下载确认：探到大小后等用户确认，含每集大小与本次总大小。 */
+    data class PendingDownload(
+        val title: String, val episodeName: String, val url: String,
+        val headers: Map<String, String>, val poster: String,
+        val sizeBytes: Long, val estimated: Boolean, val showDownloadedBytes: Long,
+    )
+    private val _pendingDownload = MutableStateFlow<PendingDownload?>(null)
+    val pendingDownload: StateFlow<PendingDownload?> = _pendingDownload.asStateFlow()
+
+    fun confirmDownload(context: android.content.Context) {
+        val pending = _pendingDownload.value ?: return
+        _pendingDownload.value = null
+        com.github.tvbox.osc.mobile.data.download.DownloadManager.enqueue(
+            context, pending.title, pending.episodeName, pending.url, pending.headers,
+            poster = pending.poster, knownSizeBytes = pending.sizeBytes,
+        )
+        android.widget.Toast.makeText(context,
+            "已开始下载：${pending.episodeName}（设置→下载与缓存看进度）",
+            android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    fun cancelDownload() { _pendingDownload.value = null }
+
     /**
      * 界面立刻进详情页（秒进，页面自身显示加载态），数据到了再填。
      * resumeFlag/resumeIndex：从播放历史进来时定位到上次的线路和集。
@@ -1018,10 +1041,18 @@ class DetailViewModel : ViewModel() {
                     if (req.isLive) {
                         android.widget.Toast.makeText(context, "直播不支持下载", android.widget.Toast.LENGTH_SHORT).show()
                     } else {
-                        com.github.tvbox.osc.mobile.data.download.DownloadManager.enqueue(
-                            context, info.name, episode.name, req.url, req.headers,
+                        // 先探文件大小，弹确认显示每集大小和总大小，用户确认才下
+                        android.widget.Toast.makeText(context, "正在获取文件大小…", android.widget.Toast.LENGTH_SHORT).show()
+                        val (size, estimated) =
+                            com.github.tvbox.osc.mobile.data.download.DownloadManager.probeSize(req.url, req.headers)
+                        val showBytes = com.github.tvbox.osc.mobile.data.download.DownloadManager.tasks.value
+                            .filter { it.title == info.name }.sumOf { it.downloadedBytes }
+                        _pendingDownload.value = PendingDownload(
+                            title = info.name, episodeName = episode.name, url = req.url,
+                            headers = req.headers, poster = info.pic,
+                            sizeBytes = size, estimated = estimated,
+                            showDownloadedBytes = showBytes,
                         )
-                        android.widget.Toast.makeText(context, "已开始下载：${episode.name}（设置→下载与缓存看进度）", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
                 is ResolveOutcome.PushRedirect ->

@@ -68,34 +68,57 @@ object LutGrading {
     /** 导入 .cube：校验 LUT_3D_SIZE 与条目数，存到私有目录，拟合近似矩阵供 EXO/IJK。 */
     fun importCube(context: Context, uri: Uri): Result<String> = runCatching {
         val name = queryName(context, uri).ifBlank { "自定义LUT" }
-        val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
-            ?: error("读不到文件")
-        require(text.length <= 12_000_000) { ".cube 文件过大" }
+        // 先限量读入再解析，避免超大文件全量进内存 OOM（12MB 上限在读时就生效）
+        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+            val buf = java.io.ByteArrayOutputStream()
+            val chunk = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(chunk); if (n < 0) break
+                buf.write(chunk, 0, n)
+                require(buf.size() <= 12_000_000) { ".cube 文件过大" }
+            }
+            buf.toByteArray()
+        } ?: error("读不到文件")
+        val text = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
         var size = 0
         var skip1d = 0
+        val domainMin = doubleArrayOf(0.0, 0.0, 0.0)
+        val domainMax = doubleArrayOf(1.0, 1.0, 1.0)
         val entries = ArrayList<FloatArray>()
         text.lineSequence().forEach { raw ->
-            val line = raw.trim()
+            val line = raw.trim().removePrefix("\uFEFF")
+            val upper = line.uppercase()
+            fun keywordInt(): Int = line.split(Regex("[\\s,]+")).mapNotNull { it.toIntOrNull() }.firstOrNull() ?: 0
+            fun keywordFloats(): List<Double> = line.split(Regex("[\\s,]+")).mapNotNull { it.toDoubleOrNull() }
             when {
-                line.startsWith("LUT_3D_SIZE") -> size = line.split(Regex("\\s+")).last().toIntOrNull() ?: 0
-                line.startsWith("LUT_1D_SIZE") -> skip1d = line.split(Regex("\\s+")).last().toIntOrNull() ?: 0
-                line.isEmpty() || line.startsWith("#") || line.startsWith("TITLE") ||
-                    line.startsWith("DOMAIN") || line.startsWith("LUT_1D") -> Unit
+                upper.startsWith("LUT_3D_SIZE") -> size = keywordInt()
+                upper.startsWith("LUT_1D_SIZE") -> skip1d = keywordInt()
+                upper.startsWith("DOMAIN_MIN") -> keywordFloats().take(3).forEachIndexed { i, v -> domainMin[i] = v }
+                upper.startsWith("DOMAIN_MAX") -> keywordFloats().take(3).forEachIndexed { i, v -> domainMax[i] = v }
+                line.isEmpty() || line.startsWith("#") || upper.startsWith("TITLE") ||
+                    upper.startsWith("DOMAIN") || upper.startsWith("LUT_1D") ||
+                    upper.startsWith("LUT_3D") || upper.startsWith("KEYWORDS") -> Unit
                 else -> {
                     if (skip1d > 0) { skip1d--; return@forEach }
-                    val p = line.split(Regex("\\s+")).mapNotNull { it.toFloatOrNull() }
-                    if (p.size >= 3) entries.add(floatArrayOf(p[0], p[1], p[2]))
+                    val p = line.split(Regex("[\\s,]+")).mapNotNull { it.toFloatOrNull() }
+                    if (p.size >= 3) {
+                        require(p.take(3).all { it.isFinite() }) { ".cube 含无效数值" }
+                        entries.add(floatArrayOf(p[0], p[1], p[2]))
+                    }
                 }
             }
         }
         require(size in 2..64) { "不是有效的 .cube（缺 LUT_3D_SIZE）" }
         require(entries.size >= size * size * size) { ".cube 条目不完整" }
+        require((0..2).all { domainMax[it] > domainMin[it] && domainMin[it].isFinite() && domainMax[it].isFinite() }) {
+            ".cube DOMAIN 范围无效"
+        }
         val dir = File(context.filesDir, "luts").apply { mkdirs() }
         val file = File(dir, name.replace(Regex("[^\\w\\-.]"), "_").let { if (it.endsWith(".cube", true)) it else "$it.cube" })
         file.writeText(text)
         PlaybackPrefs.lutPath = file.absolutePath
         PlaybackPrefs.lutName = name.replace(Regex("(?i)\\.cube$"), "")
-        PlaybackPrefs.lutMatrix = fitMatrix(size, entries).toList()
+        PlaybackPrefs.lutMatrix = fitMatrix(size, entries, domainMin, domainMax).toList()
         PlaybackPrefs.lutStyle = "custom"
         PlaybackPrefs.lutName
     }
@@ -107,14 +130,16 @@ object LutGrading {
     }.getOrDefault("")
 
     /** 最小二乘拟合 out = M·in + offset（每通道独立），cube 顺序为 R 最快。 */
-    private fun fitMatrix(size: Int, e: List<FloatArray>): FloatArray {
+    private fun fitMatrix(size: Int, e: List<FloatArray>, domainMin: DoubleArray, domainMax: DoubleArray): FloatArray {
         val n = size * size * size
         // 正规方程 4x4（r,g,b,1），三通道共用系数矩阵
         val a = Array(4) { DoubleArray(4) }
         val b = Array(3) { DoubleArray(4) }
         for (i in 0 until n) {
-            val r = (i % size) / (size - 1.0); val g = ((i / size) % size) / (size - 1.0)
-            val bl = (i / (size * size)) / (size - 1.0)
+            // 输入坐标用 DOMAIN 实际值拟合，矩阵直接作用于 0..1 视频值才对
+            val r = domainMin[0] + (domainMax[0] - domainMin[0]) * (i % size) / (size - 1.0)
+            val g = domainMin[1] + (domainMax[1] - domainMin[1]) * ((i / size) % size) / (size - 1.0)
+            val bl = domainMin[2] + (domainMax[2] - domainMin[2]) * (i / (size * size)) / (size - 1.0)
             val x = doubleArrayOf(r, g, bl, 1.0)
             for (p in 0..3) for (q in 0..3) a[p][q] += x[p] * x[q]
             for (c in 0..2) for (p in 0..3) b[c][p] += x[p] * e[i][c]
@@ -159,25 +184,23 @@ object LutGrading {
      */
     fun apply(session: PlayerSession): Boolean {
         val style = PlaybackPrefs.lutStyle
-        // 先清 MPV 上次的 lut 滤镜（带标签，只删自己的），避免切风格叠加
+        // 先清两条通道的旧效果，切换/不支持时不残留上一种调色
         if (session.engine == 3) mpvCommand(session, "vf", "remove", "@lut")
-        if (style == "off") {
-            if (Build.VERSION.SDK_INT >= 31) session.videoView.setRenderEffect(null)
-            return true
-        }
+        if (Build.VERSION.SDK_INT >= 31) session.videoView.setRenderEffect(null)
+        if (style == "off" || PlaybackPrefs.lutIntensity <= 0f) return true
         // MPV 完整 cube 仅强度拉满时走 lut3d，强度<100% 走矩阵近似才能调强度
         if (session.engine == 3 && style == "custom" && PlaybackPrefs.lutPath.isNotBlank()
             && PlaybackPrefs.lutIntensity >= 0.99f && File(PlaybackPrefs.lutPath).exists()) {
             val path = PlaybackPrefs.lutPath.replace("'", "\\'")
-            if (mpvCommand(session, "vf", "add", "@lut:lavfi=[lut3d=file='$path']")) {
-                if (Build.VERSION.SDK_INT >= 31) session.videoView.setRenderEffect(null)
-                return true
-            }
+            if (mpvCommand(session, "vf", "add", "@lut:lavfi=[lut3d=file='$path']")) return true
         }
         val m = matrix(style, PlaybackPrefs.lutIntensity) ?: return false
+        if (m.any { !it.isFinite() }) return false
         if (Build.VERSION.SDK_INT < 31) return false
-        // SurfaceView 画面不走 View 渲染，RenderEffect 只会染弹幕字幕：如实报不支持
-        if (PlaybackPrefs.render == 1 && session.engine != 3) return false
+        // 以实际渲染层为准（设置页改渲染下次起播才换）：SurfaceView 画面不走 View
+        // 渲染，RenderEffect 染不到视频（含 MPV 内置风格），如实报不支持。
+        // 弹幕/字幕是 videoView 的兄弟层，不会被染色。
+        if (session.videoView.surfaceView != null) return false
         session.videoView.setRenderEffect(
             RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(ColorMatrix(m))),
         )
@@ -186,14 +209,12 @@ object LutGrading {
 
     private fun mpvCommand(session: PlayerSession, vararg args: String): Boolean = runCatching {
         val player = session.videoView.mediaPlayer ?: return false
-        val cls = player.javaClass
-        // 常见 mpv 封装：command(Array<String>) / setPropertyString(String,String)
-        cls.methods.firstOrNull { it.name == "command" && it.parameterCount == 1 }?.let {
-            it.invoke(player, arrayOf(args)); return true
-        }
-        if (args.size >= 3) cls.methods.firstOrNull {
-            it.name in setOf("setPropertyString", "setOptionString") && it.parameterCount == 2
-        }?.let { it.invoke(player, args[0], args.drop(1).joinToString(" ")); return true }
-        false
+        // 只认 command(Array<String>) 一种签名；setPropertyString 拼 "vf remove @lut"
+        // 不是合法 mpv 语法，会假报成功留残留，不作兜底。
+        val method = player.javaClass.methods.firstOrNull {
+            it.name == "command" && it.parameterCount == 1 && it.parameterTypes[0].isArray
+        } ?: return false
+        method.invoke(player, arrayOf(args))
+        true
     }.getOrDefault(false)
 }

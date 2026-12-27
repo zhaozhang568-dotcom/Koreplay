@@ -182,9 +182,15 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            LutGrading.importCube(context, uri)
-                .onSuccess { lutStyle.set("custom"); Toast.makeText(context, "已导入 LUT：$it", Toast.LENGTH_SHORT).show() }
-                .onFailure { Toast.makeText(context, it.message ?: "导入失败", Toast.LENGTH_SHORT).show() }
+            // 大 cube 解析放后台线程，避免导入瞬间卡住界面
+            Thread {
+                val result = LutGrading.importCube(context, uri)
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    result
+                        .onSuccess { lutStyle.set("custom"); Toast.makeText(context, "已导入 LUT：$it", Toast.LENGTH_SHORT).show() }
+                        .onFailure { Toast.makeText(context, it.message ?: "导入失败", Toast.LENGTH_SHORT).show() }
+                }
+            }.start()
         }
     }
 
@@ -281,8 +287,8 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
             }
         }
 
-        SettingsGroup("LUT 调色", footer = "MPV 导入的 .cube 用完整 LUT；EXO/IJK 为近似调色。强度只影响内置与近似调色。") {
-            SettingsBlock(title = "调色风格", hint = if (lutStyle.value == "custom") "当前自定义：${PlaybackPrefs.lutName}" else "播放中切换即时生效") {
+        SettingsGroup("LUT 调色", footer = "MPV 导入的 .cube 用完整 LUT；EXO/IJK 为近似调色，需 TextureView 渲染与 Android 12 以上。强度只影响内置与近似调色。") {
+            SettingsBlock(title = "调色风格", hint = if (lutStyle.value == "custom") "当前自定义：${PlaybackPrefs.lutName}" else "下次播放生效，播放页更多设置可即时切换") {
                 SettingsChoices(LutGrading.styles, lutStyle.value, { lutStyle.set(it) }, columns = 4)
             }
             if (lutStyle.value != "off") {

@@ -556,6 +556,10 @@ fun PlayerHost(
             // 随播放控件只管规格徽章，平台 Logo 各开各关；小窗不显示。
             if (PlaybackPrefs.badgeEnabled && PlaybackPrefs.badgeInPlayer && !pip) {
                 val whitePack = PlaybackPrefs.badgePack == 1
+                val badgeContext = LocalContext.current
+                val customPack = remember(PlaybackPrefs.badgePackId, BadgePacks.revision.intValue) {
+                    BadgePacks.load(badgeContext, PlaybackPrefs.badgePackId)
+                }
                 val badgeTop = statusTop + if (controls && !locked) 56.dp else 12.dp
                 if (PlaybackPrefs.badgeShowSpec) {
                     val specBadges = remember(session.playToken, session.videoSizeText, session.playing, sourceIndex, episodeIndex) {
@@ -570,7 +574,7 @@ fun PlayerHost(
                             .windowInsetsPadding(overlayInsets)
                             .padding(start = 12.dp, top = badgeTop),
                     ) {
-                        SpecBadgeRow(specBadges, whitePack)
+                        SpecBadgeRow(specBadges, whitePack, pack = customPack)
                     }
                 }
                 if (PlaybackPrefs.badgeShowPlatform) {
@@ -588,6 +592,7 @@ fun PlayerHost(
                             Modifier.align(Alignment.TopEnd)
                                 .windowInsetsPadding(overlayInsets)
                                 .padding(end = 12.dp, top = badgeTop),
+                            pack = customPack,
                         )
                     }
                 }

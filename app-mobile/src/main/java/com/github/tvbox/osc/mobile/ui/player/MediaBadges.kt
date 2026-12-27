@@ -4,11 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -20,7 +23,8 @@ import androidx.compose.ui.unit.sp
  * 规格只认实际播放流：分辨率取视频真实尺寸，HDR/编码/音频取当前选中音视频轨的
  * 标签文字，识别不到就不显示，绝不按片名或站源名猜规格。
  * 平台从线路名、当前集地址和详情元信息里认官方平台，认不到不显示。
- * 徽章包两套：彩色（透明描边彩字）、白色（透明描边白字）。
+ * 内置徽章包两套：彩色（透明描边彩字）、白色（透明描边白字）；
+ * 自定义徽章包（BadgePacks）有图标用图标绘制，缺图回退文字。
  */
 
 internal data class SpecBadge(val text: String, val color: Color)
@@ -120,29 +124,71 @@ internal fun mediaPlatformBadge(vararg hints: String): PlatformBadge? {
 }
 
 @Composable
-internal fun SpecBadgeRow(badges: List<SpecBadge>, whitePack: Boolean, modifier: Modifier = Modifier) {
+internal fun SpecBadgeRow(
+    badges: List<SpecBadge>,
+    whitePack: Boolean,
+    modifier: Modifier = Modifier,
+    pack: BadgePack? = null,
+) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         badges.forEach { badge ->
-            val color = if (whitePack) Color.White else badge.color
-            Text(
-                badge.text,
-                color = color,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(Color.Black.copy(alpha = 0.35f))
-                    .border(1.dp, color.copy(alpha = 0.85f), RoundedCornerShape(5.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+            val entry = pack?.find(badge.text)
+            val icon = entry?.iconFile ?: entry?.imageUrl
+            if (icon != null) {
+                AsyncImage(
+                    model = icon,
+                    contentDescription = badge.text,
+                    contentScale = ContentScale.FillHeight,
+                    modifier = Modifier.height(18.dp),
+                )
+            } else {
+                val color = parseBadgeColor(entry?.textColorHex)
+                    ?: parseBadgeColor(entry?.borderColorHex)
+                    ?: parseBadgeColor(entry?.colorHex)
+                    ?: if (whitePack) Color.White else badge.color
+                val bg = parseBadgeColor(entry?.colorHex)?.takeIf { it.alpha > 0.05f }
+                    ?: Color.Black.copy(alpha = 0.35f)
+                Text(
+                    badge.text,
+                    color = color,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(bg)
+                        .border(1.dp, color.copy(alpha = 0.85f), RoundedCornerShape(5.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
         }
     }
 }
 
 @Composable
-internal fun PlatformBadgeView(badge: PlatformBadge, whitePack: Boolean, modifier: Modifier = Modifier) {
-    val color = if (whitePack) Color.White else badge.color
+internal fun PlatformBadgeView(
+    badge: PlatformBadge,
+    whitePack: Boolean,
+    modifier: Modifier = Modifier,
+    pack: BadgePack? = null,
+) {
+    val entry = pack?.find(badge.name)
+    val icon = entry?.iconFile ?: entry?.imageUrl
+    if (icon != null) {
+        AsyncImage(
+            model = icon,
+            contentDescription = badge.name,
+            contentScale = ContentScale.FillHeight,
+            modifier = modifier.height(22.dp),
+        )
+        return
+    }
+    val color = parseBadgeColor(entry?.textColorHex)
+        ?: parseBadgeColor(entry?.borderColorHex)
+        ?: parseBadgeColor(entry?.colorHex)
+        ?: if (whitePack) Color.White else badge.color
+    val bg = parseBadgeColor(entry?.colorHex)?.takeIf { it.alpha > 0.05f }
+        ?: Color.Black.copy(alpha = 0.35f)
     Text(
         badge.name,
         color = color,
@@ -151,7 +197,7 @@ internal fun PlatformBadgeView(badge: PlatformBadge, whitePack: Boolean, modifie
         maxLines = 1,
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(Color.Black.copy(alpha = 0.35f))
+            .background(bg)
             .border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp),
     )

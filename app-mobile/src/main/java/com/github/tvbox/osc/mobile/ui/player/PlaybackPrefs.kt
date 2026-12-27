@@ -48,6 +48,7 @@ object PlaybackPrefs {
     private const val KEY_BADGE_SHOW_SPEC = "mobile_badge_show_spec"
     private const val KEY_BADGE_SHOW_PLATFORM = "mobile_badge_show_platform"
     private const val KEY_BADGE_PACK = "mobile_badge_pack"
+    private const val KEY_BADGE_PACK_ID = "mobile_badge_pack_id"
 
     const val STYLE_CLASSIC = 0
     const val STYLE_CINEMA = 1
@@ -306,7 +307,13 @@ object PlaybackPrefs {
         get() = badgeShowPlatformState.value
         set(value) { badgeShowPlatformState.value = value; Hawk.put(KEY_BADGE_SHOW_PLATFORM, value) }
 
-    /** 徽章包：0 彩色（透明描边彩字），1 白色（透明描边白字） */
+    /** 自定义徽章包 id（BadgePacks 导入的包）；空 = 用内置彩色/白色包 */
+    private val badgePackIdState = mutableStateOf(runCatching { Hawk.get(KEY_BADGE_PACK_ID, "") }.getOrDefault(""))
+    var badgePackId: String
+        get() = badgePackIdState.value
+        set(value) { badgePackIdState.value = value; Hawk.put(KEY_BADGE_PACK_ID, value) }
+
+    /** 内置徽章包：0 彩色（透明描边彩字），1 白色（透明描边白字） */
     private val badgePackState = mutableIntStateOf(runCatching { Hawk.get(KEY_BADGE_PACK, 0) }.getOrDefault(0))
     var badgePack: Int
         get() = badgePackState.intValue
@@ -327,7 +334,7 @@ object PlaybackPrefs {
             KEY_AUTO_FULLSCREEN, KEY_FULLSCREEN_ORIENTATION, KEY_CELLULAR_HINT, KEY_DANMAKU_TOAST, KEY_PAN_LINK_CHECK, KEY_DOUBLE_TAP, KEY_SEEK_STEP,
             KEY_LONG_PRESS_SPEED, KEY_GESTURE_SEEK, KEY_GESTURE_LEVEL,
             KEY_BADGE_ENABLED, KEY_BADGE_IN_PLAYER, KEY_BADGE_FOLLOW_CONTROLS,
-            KEY_BADGE_SHOW_SPEC, KEY_BADGE_SHOW_PLATFORM, KEY_BADGE_PACK,
+            KEY_BADGE_SHOW_SPEC, KEY_BADGE_SHOW_PLATFORM, KEY_BADGE_PACK, KEY_BADGE_PACK_ID,
         ).forEach { Hawk.delete(it) }
         backgroundPlayState.value = false
         crossAreaMiniState.value = true
@@ -338,6 +345,7 @@ object PlaybackPrefs {
         badgeShowSpecState.value = true
         badgeShowPlatformState.value = true
         badgePackState.intValue = 0
+        badgePackIdState.value = ""
         controlStyle = STYLE_CLASSIC
         render = 1
         engine = 2

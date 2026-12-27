@@ -79,7 +79,11 @@ internal class ShortDramaHomeViewModel : ViewModel() {
     fun syncSources(force: Boolean = false) {
         val sources = ShortDramaRepository.sources()
         val selected = ShortDramaRepository.selectedSource()
-        val signature = Hawk.get(HawkConfig.API_URL, "") + "|" + sources.joinToString("|") { "${it.key}:${it.api}:${it.name}" }
+        // 签名带上 ext/type/jar：同 key 站源定义被接口版/本地版互换时也要认出变化并刷新，
+        // 否则底部显示已选本地源、推荐流却还播着旧定义的内容。
+        val signature = Hawk.get(HawkConfig.API_URL, "") + "|" + sources.joinToString("|") {
+            "${it.key}:${it.api}:${it.name}:${it.ext}:${it.type}:${it.jar}"
+        }
         val changed = force || !initialized || signature != sourceSignature || selected?.key.orEmpty() != mutable.value.sourceKey
         initialized = true
         sourceSignature = signature
@@ -92,7 +96,7 @@ internal class ShortDramaHomeViewModel : ViewModel() {
 
     fun selectSource(key: String) {
         ShortDramaRepository.selectSource(key)
-        mutable.update { it.copy(tab = 1) }
+        // 不强制跳剧场：留在当前页，推荐流/剧场都按新选源立即刷新。
         syncSources(force = true)
     }
 
@@ -202,8 +206,10 @@ internal class ShortDramaHomeViewModel : ViewModel() {
         cancelDetailRequests()
         detailCache.clear()
         detailWindow = emptyList()
+        // 推荐流只播底部当前选中的站源：此前混播全部短剧源，底部显示已选
+        // [本地]红果、内容却还是接口红果，必须手动再点一次才切过去。
         feedLoader = ShortDramaFeedLoader(
-            sourceKeys = mutable.value.sources.map { it.key },
+            sourceKeys = listOfNotNull(mutable.value.sourceKey.takeIf { it.isNotEmpty() }),
             loadHome = ShortDramaRepository::home,
             loadCategory = { source, category, page -> ShortDramaRepository.category(source, category, page) },
         )

@@ -287,8 +287,10 @@ object DownloadManager {
                     cleanup.join()
                 }
                 // 最终判定与起播登记同锁，删除/重下不能插进中间
+                // currentCoroutineContext() 是挂起函数，不能在 synchronized 临界区内调用，先在锁外取
+                val self = currentCoroutineContext()[Job]
                 synchronized(startLock) {
-                    pendingStarts.remove(task.id, currentCoroutineContext()[Job])
+                    if (self != null) pendingStarts.remove(task.id, self)
                     val cur = _tasks.value.firstOrNull { it.id == task.id }
                     if (cur != null && cur.state == DownloadState.QUEUED) startInternal(cur)
                 }

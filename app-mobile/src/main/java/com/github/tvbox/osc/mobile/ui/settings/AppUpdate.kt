@@ -20,14 +20,32 @@ object AppUpdate {
     data class Release(val build: Int, val name: String, val apkUrl: String, val notes: String)
 
     suspend fun check(): Release? = withContext(Dispatchers.IO) {
-        val conn = (URL(LatestApi).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10000
-            readTimeout = 15000
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "Koreplay")
+        // 直连 GitHub API 在部分网络不通/超时，依次走加速镜像兜底（与下载同口径）
+        val endpoints = listOf(
+            "https://gh-proxy.com/" + LatestApi,
+            LatestApi,
+            "https://ghfast.top/" + LatestApi,
+        )
+        var fetched: JSONObject? = null
+        for (endpoint in endpoints) {
+            fetched = runCatching {
+                val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 12000
+                    instanceFollowRedirects = true
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "Yingshiche")
+                }
+                try {
+                    if (conn.responseCode != 200) null
+                    else JSONObject(conn.inputStream.bufferedReader().readText())
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull()
+            if (fetched != null) break
         }
-        if (conn.responseCode != 200) return@withContext null
-        val json = JSONObject(conn.inputStream.bufferedReader().readText())
+        val json = fetched ?: return@withContext null
         val tag = json.optString("tag_name")
         val build = tag.substringAfterLast('-').toIntOrNull() ?: return@withContext null
         val assets = json.optJSONArray("assets") ?: return@withContext null

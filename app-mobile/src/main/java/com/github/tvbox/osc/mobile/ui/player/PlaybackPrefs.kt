@@ -1,5 +1,6 @@
 package com.github.tvbox.osc.mobile.ui.player
 
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import com.github.tvbox.osc.util.HawkConfig
@@ -42,6 +43,11 @@ object PlaybackPrefs {
     private const val KEY_GESTURE_SEEK = "mobile_gesture_seek"
     private const val KEY_GESTURE_LEVEL = "mobile_gesture_level"
     private const val KEY_CONTROL_STYLE = "mobile_player_style"
+    private const val KEY_LUT_STYLE = "mobile_lut_style"
+    private const val KEY_LUT_INTENSITY = "mobile_lut_intensity"
+    private const val KEY_LUT_NAME = "mobile_lut_name"
+    private const val KEY_LUT_PATH = "mobile_lut_path"
+    private const val KEY_LUT_MATRIX = "mobile_lut_matrix"
 
     const val STYLE_CLASSIC = 0
     const val STYLE_CINEMA = 1
@@ -272,6 +278,28 @@ object PlaybackPrefs {
         get() = Hawk.get(KEY_GESTURE_LEVEL, true)
         set(value) { Hawk.put(KEY_GESTURE_LEVEL, value) }
 
+    private val lutStyleState = mutableStateOf(Hawk.get(KEY_LUT_STYLE, "off"))
+    var lutStyle: String
+        get() = lutStyleState.value
+        set(value) { lutStyleState.value = value; Hawk.put(KEY_LUT_STYLE, value) }
+
+    private val lutIntensityState = mutableFloatStateOf(Hawk.get(KEY_LUT_INTENSITY, 1f))
+    var lutIntensity: Float
+        get() = lutIntensityState.floatValue
+        set(value) { lutIntensityState.floatValue = value.coerceIn(0f, 1f); Hawk.put(KEY_LUT_INTENSITY, lutIntensityState.floatValue) }
+
+    var lutName: String
+        get() = Hawk.get(KEY_LUT_NAME, "")
+        set(value) { Hawk.put(KEY_LUT_NAME, value) }
+
+    var lutPath: String
+        get() = Hawk.get(KEY_LUT_PATH, "")
+        set(value) { Hawk.put(KEY_LUT_PATH, value) }
+
+    var lutMatrix: List<Float>?
+        get() = Hawk.get<String?>(KEY_LUT_MATRIX, null)?.split(",")?.mapNotNull { it.toFloatOrNull() }
+        set(value) { if (value == null) Hawk.delete(KEY_LUT_MATRIX) else Hawk.put(KEY_LUT_MATRIX, value.joinToString(",")) }
+
     fun reset() {
         Hawk.delete(com.github.tvbox.osc.player.ExoPlayer.VIDEO_DECODE_KEY)
         Hawk.delete(com.github.tvbox.osc.player.ExoPlayer.AUDIO_DECODE_KEY)
@@ -285,12 +313,14 @@ object PlaybackPrefs {
             KEY_NEXT_PRECACHE_LEVEL, KEY_NEXT_SEAMLESS,
             KEY_RESUME_PROGRESS, KEY_REMEMBER_SPEED,
             KEY_AUTO_FULLSCREEN, KEY_FULLSCREEN_ORIENTATION, KEY_CELLULAR_HINT, KEY_DANMAKU_TOAST, KEY_PAN_LINK_CHECK, KEY_DOUBLE_TAP, KEY_SEEK_STEP,
-            KEY_LONG_PRESS_SPEED, KEY_GESTURE_SEEK, KEY_GESTURE_LEVEL,
+            KEY_LONG_PRESS_SPEED, KEY_GESTURE_SEEK, KEY_GESTURE_LEVEL, KEY_LUT_STYLE, KEY_LUT_INTENSITY, KEY_LUT_NAME, KEY_LUT_PATH, KEY_LUT_MATRIX,
         ).forEach { Hawk.delete(it) }
         backgroundPlayState.value = false
         crossAreaMiniState.value = true
         panLinkCheckState.value = true
         controlStyle = STYLE_CLASSIC
+        lutStyleState.value = "off"
+        lutIntensityState.floatValue = 1f
         render = 1
         engine = 2
         ijkCodec = "硬解码"

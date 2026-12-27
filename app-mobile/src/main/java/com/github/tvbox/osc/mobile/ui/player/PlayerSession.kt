@@ -778,6 +778,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         }
         videoView.setUrl(request.url, playHeaders)
         videoView.start()
+        LutGrading.apply(this)
         if (embyForceExo && engine == 2) {
             // EXO initPlayer 会按 Hawk 读音频模式覆盖会话值，起播后补设一次
             // FFmpeg 软解优先并让轨道选择器重选音轨；稍后再补一次防实例未建好。

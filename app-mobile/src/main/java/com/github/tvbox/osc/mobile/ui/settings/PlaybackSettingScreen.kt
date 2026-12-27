@@ -31,6 +31,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -56,6 +57,7 @@ import com.github.tvbox.osc.mobile.ui.player.PipController
 import com.github.tvbox.osc.mobile.data.history.SharedHistoryPrefs
 import com.github.tvbox.osc.mobile.data.history.SharedHistoryStore
 import com.github.tvbox.osc.mobile.ui.player.FullscreenOrientation
+import com.github.tvbox.osc.mobile.ui.player.LutGrading
 import com.github.tvbox.osc.mobile.ui.player.PlaybackPrefs
 import com.github.tvbox.osc.util.DanmuHelper
 import com.github.tvbox.osc.util.PlayerHelper
@@ -174,6 +176,17 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
     val gestureSeek = remember(resetKey) { Pref(PlaybackPrefs.gestureSeek) { PlaybackPrefs.gestureSeek = it } }
     val gestureLevel = remember(resetKey) { Pref(PlaybackPrefs.gestureLevel) { PlaybackPrefs.gestureLevel = it } }
     val controlStyle = remember(resetKey) { Pref(PlaybackPrefs.controlStyle) { PlaybackPrefs.controlStyle = it } }
+    val lutStyle = remember(resetKey) { Pref(PlaybackPrefs.lutStyle) { PlaybackPrefs.lutStyle = it } }
+    val lutIntensity = remember(resetKey) { Pref(PlaybackPrefs.lutIntensity) { PlaybackPrefs.lutIntensity = it } }
+    val lutImporter = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            LutGrading.importCube(context, uri)
+                .onSuccess { lutStyle.set("custom"); Toast.makeText(context, "已导入 LUT：$it", Toast.LENGTH_SHORT).show() }
+                .onFailure { Toast.makeText(context, it.message ?: "导入失败", Toast.LENGTH_SHORT).show() }
+        }
+    }
 
     val ijkCodecs = remember {
         runCatching { com.github.tvbox.osc.api.ApiConfig.get().ijkCodes?.map { it.name } }
@@ -265,6 +278,20 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
             }
             SettingsBlock(title = "默认画面比例", divider = false) {
                 SettingsChoices(ScaleChoices.map { it.value to it.label }, scale.value, { scale.set(it) }, columns = 3)
+            }
+        }
+
+        SettingsGroup("LUT 调色", footer = "MPV 导入的 .cube 用完整 LUT；EXO/IJK 为近似调色。强度只影响内置与近似调色。") {
+            SettingsBlock(title = "调色风格", hint = if (lutStyle.value == "custom") "当前自定义：${PlaybackPrefs.lutName}" else "播放中切换即时生效") {
+                SettingsChoices(LutGrading.styles, lutStyle.value, { lutStyle.set(it) }, columns = 4)
+            }
+            if (lutStyle.value != "off") {
+                SettingsBlock(title = "强度 ${(lutIntensity.value * 100).toInt()}%") {
+                    Slider(value = lutIntensity.value, onValueChange = { lutIntensity.set(it) }, valueRange = 0f..1f)
+                }
+            }
+            SettingsBlock(title = "导入 .cube LUT", divider = false) {
+                TextButton(onClick = { lutImporter.launch(arrayOf("*/*")) }) { Text("选择 .cube 文件导入") }
             }
         }
 

@@ -8,6 +8,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("LUT调色", "2026-12-27", "新增 LUT 调色：播放设置或播放页更多设置里选电影/鲜艳/暖色/冷色/黑白，强度可调，还可导入 .cube 文件。MPV 用完整 LUT，EXO/IJK 近似调色。"),
         Entry("在线更新检查失败修复", "2026-12-27", "修复在线更新检查失败：检查新版时自动换线路重试，网络不通也能查到新版。"),
         Entry("下载按剧分组存放", "2026-12-27", "下载改为按剧分组：同一部剧的各集放同一目录、下载列表按剧分组显示，找集更方便。已下载的会自动迁移，不用重下。"),
         Entry("崩溃日志改影视车修黑屏闪退", "2026-12-27", "崩溃日志改成影视车品牌，导出包名同步更新。修复黑屏检测时偶发闪退。"),

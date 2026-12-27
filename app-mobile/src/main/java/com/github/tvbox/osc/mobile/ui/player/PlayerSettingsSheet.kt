@@ -61,6 +61,7 @@ internal fun PlayerSettingsPanel(
     anchorTop: Dp? = null,
     visible: Boolean = true,
 ) {
+    val context = LocalContext.current
     var page by remember { mutableStateOf(SettingsPage.Root) }
     val back: (() -> Unit)? = if (page == SettingsPage.Root) null else ({ page = SettingsPage.Root })
 
@@ -110,6 +111,18 @@ internal fun PlayerSettingsPanel(
                 detail = if (PlaybackPrefs.cinema) "影院" else "经典",
                 icon = Icons.Rounded.Palette,
             ) { page = SettingsPage.Style }
+            PanelDivider()
+            PanelRow(
+                title = "LUT 调色",
+                detail = LutGrading.label(PlaybackPrefs.lutStyle),
+                icon = Icons.Rounded.Palette,
+            ) {
+                val ids = LutGrading.styles.map { it.first }
+                val next = ids[(ids.indexOf(PlaybackPrefs.lutStyle) + 1).mod(ids.size)]
+                PlaybackPrefs.lutStyle = next
+                val ok = LutGrading.apply(session)
+                Toast.makeText(context, if (ok) "LUT：${LutGrading.label(next)}" else "当前内核/系统不支持 LUT 调色", Toast.LENGTH_SHORT).show()
+            }
             PanelDivider()
             PanelRow("重载视频", icon = Icons.Rounded.Refresh) {
                 session.reload()

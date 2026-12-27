@@ -63,6 +63,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
     private volatile boolean mPrepared;
     private volatile boolean mReleased;
     private volatile boolean mBuffering;
+    private volatile boolean mSeekPending;
     private float mSpeed = 1f;
     private volatile boolean mHwFallbackTried;
     private volatile boolean mStreamRetryTried;
@@ -162,7 +163,8 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         mMpv.setOptionString("gpu-context", "android");
         // 硬解链降级：直出失败自动换 copy 模式，再不行 mpv 内部回退软解，
         // 避免 4K HEVC 硬解初始化失败直接 END_FILE_ERROR 黑屏
-        mMpv.setOptionString("hwdec", "mediacodec,mediacodec-copy");
+        // copy优先：直出Surface seek flush后间歇黑屏有声(3840直链)，copy经vo重绘更稳
+        mMpv.setOptionString("hwdec", "mediacodec-copy,mediacodec");
         mMpv.setOptionString("hwdec-codecs", "all");
         mMpv.setOptionString("scale", "bilinear");
         mMpv.setOptionString("cscale", "bilinear");
@@ -450,7 +452,8 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
     @Override
     public void seekTo(long time) {
         if (mMpv == null) return;
-        mMpv.command(new String[]{"seek", String.valueOf(Math.max(0, time) / 1000.0), "absolute"});
+        mSeekPending = true;
+        mMpv.command(new String[]{"seek", String.valueOf(Math.max(0, time) / 1000.0), "absolute+exact"});
     }
 
     @Override
@@ -565,6 +568,13 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
                 if (mPlayerEventListener != null) mPlayerEventListener.onPrepared();
             });
         } else if (eventId == EVENT_PLAYBACK_RESTART) {
+            if (mSeekPending) {
+                mSeekPending = false;
+                // seek后重绑Surface强制vo重绘，治间歇黑屏有声
+                if (mMpv != null && mSurface != null && mSurface.isValid()) {
+                    try { mMpv.detachSurface(); mMpv.attachSurface(mSurface); } catch (Throwable ignored) {}
+                }
+            }
             post(() -> {
                 if (mPlayerEventListener != null) {
                     mPlayerEventListener.onInfo(MEDIA_INFO_RENDERING_START, 0);

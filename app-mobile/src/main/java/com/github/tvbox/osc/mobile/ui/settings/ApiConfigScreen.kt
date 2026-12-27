@@ -404,7 +404,8 @@ fun ApiConfigScreen(
             },
             onReorder = { orderedKeys, done ->
                 vm.reorderCustomSources(orderedKeys) { ok ->
-                    if (ok && LocalScriptSourceStore.isAggregate(vm.activeUrl.value)) onApplied()
+                    // 非聚合接口也要重铺首页，否则自定义排序后首页还是旧顺序
+                    if (ok) onApplied()
                     done(ok)
                 }
             },

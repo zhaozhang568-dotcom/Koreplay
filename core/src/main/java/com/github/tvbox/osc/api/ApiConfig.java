@@ -1717,6 +1717,56 @@ public class ApiConfig {
         }
     }
 
+    /**
+     * 非聚合接口时自定义站源排序：只重排当前站源表里自定义源占的位置，
+     * 当前接口自带站源的相对顺序不动；注入快照顺序同步更新，重启后仍是新顺序。
+     */
+    public boolean reorderInjectedSources(List<String> orderedKeys) {
+        if (orderedKeys == null || orderedKeys.isEmpty()) {
+            return false;
+        }
+        synchronized (this) {
+            Set<String> wanted = new LinkedHashSet<>(orderedKeys);
+            List<SourceBean> slots = new ArrayList<>();
+            for (String key : orderedKeys) {
+                SourceBean bean = sourceBeanList.get(key);
+                if (bean != null && !slots.contains(bean)) slots.add(bean);
+            }
+            if (slots.size() <= 1) {
+                return false;
+            }
+            LinkedHashMap<String, SourceBean> reordered = new LinkedHashMap<>(sourceBeanList.size());
+            int next = 0;
+            for (Map.Entry<String, SourceBean> entry : sourceBeanList.entrySet()) {
+                if (wanted.contains(entry.getKey())) {
+                    SourceBean bean = slots.get(next++);
+                    reordered.put(bean.getKey(), bean);
+                } else {
+                    reordered.put(entry.getKey(), entry.getValue());
+                }
+            }
+            boolean changed = !new ArrayList<>(sourceBeanList.keySet())
+                    .equals(new ArrayList<>(reordered.keySet()));
+            if (changed) {
+                sourceBeanList.clear();
+                sourceBeanList.putAll(reordered);
+                searchSourceBeanList = new ArrayList<>();
+            }
+            List<SourceBean> snapshots = injectedSources();
+            List<SourceBean> sorted = new ArrayList<>(snapshots.size());
+            for (String key : orderedKeys) {
+                for (SourceBean bean : snapshots) {
+                    if (key.equals(bean.getKey()) && !sorted.contains(bean)) sorted.add(bean);
+                }
+            }
+            for (SourceBean bean : snapshots) {
+                if (!sorted.contains(bean)) sorted.add(bean);
+            }
+            if (!sorted.equals(snapshots)) saveInjectedSources(sorted);
+            return changed;
+        }
+    }
+
     /** 从当前内存站点列表移除指定 key，并刷新搜索源缓存。 */
     public boolean removeSource(String key) {
         if (key == null || key.isEmpty()) {

@@ -181,8 +181,14 @@ class ApiConfigViewModel : ViewModel() {
             val changed = withContext(Dispatchers.IO) {
                 LocalScriptSourceStore.reorderRecordsByKeys(orderedKeys)
             }
-            if (changed && LocalScriptSourceStore.isAggregate(_activeUrl.value)) {
-                ApiConfig.get().reorderSources(orderedKeys)
+            if (changed) {
+                // 聚合接口整表重排；非聚合接口只重排注入的自定义源占位，
+                // 否则首页站源顺序一直是旧快照，排序要重启才生效。
+                if (LocalScriptSourceStore.isAggregate(_activeUrl.value)) {
+                    ApiConfig.get().reorderSources(orderedKeys)
+                } else {
+                    ApiConfig.get().reorderInjectedSources(orderedKeys)
+                }
             }
             onDone(changed)
         }

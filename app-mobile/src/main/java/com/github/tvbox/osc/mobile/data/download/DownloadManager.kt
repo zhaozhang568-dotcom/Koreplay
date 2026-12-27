@@ -44,6 +44,8 @@ data class DownloadTask(
  * 手动下载：只在用户点「下载」时启动，绝不自动下载下一集，
  * 与 NextEpisodePreloader 下一集预缓存完全独立（不同目录/队列，不冲突）。
  * 直链 Range 断点续传；HLS 分片续传 + AES-128 解密 + 本地 m3u8 离线播放。
+ * 目录结构：downloads/剧名/集文件（HLS 分片在剧名目录下的隐藏子目录），
+ * 同一部剧的各集放同一目录，不再一集一个哈希目录。旧结构自动迁移。
  * 重启后任务停在暂停，等用户手动继续。
  */
 object DownloadManager {
@@ -62,6 +64,77 @@ object DownloadManager {
     private fun root(): File {
         val ctx = appContext ?: error("DownloadManager 未初始化")
         return File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "downloads").apply { mkdirs() }
+    }
+
+    private fun sanitize(name: String, fallback: String): String =
+        name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trim('.')
+            .take(80).ifBlank { fallback }
+
+    /** 同一部剧同一目录：downloads/剧名/ */
+    private fun showDir(task: DownloadTask): File =
+        File(root(), sanitize(task.title, "未命名")).apply { mkdirs() }
+
+    /** 集文件名（不含扩展名）；同剧同集不同来源时加短 id 防撞名。 */
+    private fun episodeBase(task: DownloadTask): String {
+        val base = sanitize(task.episodeName, "正片")
+        val clash = _tasks.value.any {
+            it.id != task.id && sanitize(it.title, "未命名") == sanitize(task.title, "未命名") &&
+                sanitize(it.episodeName, "正片") == base
+        }
+        return if (clash) "$base (${task.id.take(6)})" else base
+    }
+
+    private fun segmentDir(task: DownloadTask): File =
+        File(showDir(task), ".${episodeBase(task)}.segments").apply { mkdirs() }
+
+    /** 旧结构 downloads/<id>/... 迁移到 downloads/剧名/集文件，返回新 localPath（无迁移返回空）。 */
+    private fun migrateLegacy(task: DownloadTask): String {
+        val legacy = File(root(), task.id)
+        if (!legacy.isDirectory) return ""
+        val dir = showDir(task); val base = episodeBase(task)
+        var newPath = ""
+        legacy.listFiles()?.forEach { f ->
+            when {
+                f.isFile && f.name.startsWith("video.") -> {
+                    val target = File(dir, "$base.${f.name.substringAfterLast('.')}")
+                    if (!target.exists() && f.renameTo(target)) newPath = target.absolutePath
+                }
+                f.isFile && f.name == "index.m3u8" -> {
+                    val segDir = segmentDir(task)
+                    legacy.listFiles()?.filter { it.isFile && it.name.startsWith("seg_") }
+                        ?.forEach { seg -> seg.renameTo(File(segDir, seg.name)) }
+                    val target = File(dir, "$base.m3u8")
+                    if (!target.exists()) {
+                        target.writeText(f.readText().lines().joinToString("\n") { line ->
+                            if (line.startsWith("seg_")) ".${base}.segments/$line" else line
+                        })
+                        f.delete(); newPath = target.absolutePath
+                    }
+                }
+            }
+        }
+        if (legacy.listFiles().isNullOrEmpty()) legacy.delete()
+        return newPath
+    }
+
+    private fun deleteTaskFiles(task: DownloadTask?) {
+        if (task == null) return
+        runCatching { File(root(), task.id).deleteRecursively() }
+        runCatching {
+            val dir = showDir(task); val base = sanitize(task.episodeName, "正片")
+            val suffixed = "$base (${task.id.take(6)})"
+            File(dir, ".$suffixed.segments").deleteRecursively()
+            val otherUsesBase = _tasks.value.any {
+                it.id != task.id && sanitize(it.title, "未命名") == sanitize(task.title, "未命名") &&
+                    sanitize(it.episodeName, "正片") == base
+            }
+            if (!otherUsesBase) File(dir, ".$base.segments").deleteRecursively()
+            dir.listFiles()?.filter {
+                it.isFile && (it.name.startsWith("$suffixed.") ||
+                    (!otherUsesBase && it.name.startsWith("$base.")))
+            }?.forEach { it.delete() }
+            if (dir.listFiles().isNullOrEmpty()) dir.delete()
+        }
     }
 
     fun totalSizeBytes(): Long = runCatching {
@@ -96,14 +169,15 @@ object DownloadManager {
 
     fun delete(id: String) {
         jobs.remove(id)?.cancel()
+        val task = _tasks.value.firstOrNull { it.id == id }
         _tasks.value = _tasks.value.filterNot { it.id == id }
-        scope.launch { runCatching { File(root(), id).deleteRecursively() }; persist() }
+        scope.launch { deleteTaskFiles(task); persist() }
     }
 
     fun clearFinished() {
         val done = _tasks.value.filter { it.state == DownloadState.DONE }
         _tasks.value = _tasks.value.filterNot { it.state == DownloadState.DONE }
-        scope.launch { done.forEach { runCatching { File(root(), it.id).deleteRecursively() } }; persist() }
+        scope.launch { done.forEach { deleteTaskFiles(it) }; persist() }
     }
 
     private fun start(task: DownloadTask) {
@@ -112,10 +186,15 @@ object DownloadManager {
         jobs[task.id] = scope.launch {
             try {
                 update(task.id) { it.copy(state = DownloadState.DOWNLOADING, error = "") }
-                val dir = File(root(), task.id).apply { mkdirs() }
+                migrateLegacy(task)
+                val dir = showDir(task)
                 val isHls = task.url.substringBefore('?').endsWith(".m3u8", true)
                 val local = if (isHls) downloadHls(task, dir) else downloadFile(task, dir)
-                val size = dir.walkTopDown().filter { it.isFile && it.name != "tasks.json" }.sumOf { it.length() }
+                val localFile = File(local)
+                val size = if (local.endsWith(".m3u8", true))
+                    localFile.length() + segmentDir(task).walkTopDown()
+                        .filter { it.isFile }.sumOf { it.length() }
+                else localFile.length()
                 update(task.id) {
                     it.copy(state = DownloadState.DONE, localPath = local, downloadedBytes = size,
                         totalBytes = if (it.totalBytes > 0) it.totalBytes else size,
@@ -132,8 +211,9 @@ object DownloadManager {
     }
 
     private fun downloadFile(task: DownloadTask, dir: File): String {
-        val ext = task.url.substringBefore('?').substringAfterLast('.', "mp4").take(5).ifBlank { "mp4" }
-        val file = File(dir, "video.$ext")
+        val ext = task.url.substringBefore('?').substringAfterLast('.', "mp4")
+            .filter { it.isLetterOrDigit() }.take(5).ifBlank { "mp4" }
+        val file = File(dir, "${episodeBase(task)}.$ext")
         var downloaded = if (file.exists()) file.length() else 0L
         val conn = open(task.url, task.headers)
         if (downloaded > 0) conn.setRequestProperty("Range", "bytes=$downloaded-")
@@ -200,15 +280,19 @@ object DownloadManager {
                 }
                 line.startsWith("#EXT-X-ENDLIST") || line.isEmpty() -> Unit
                 line.startsWith("#") -> outLines += line
-                else -> { outLines += "seg_${segments.size}.ts"; segments += resolve(playlistUrl, line) }
+                else -> {
+                    outLines += ".${episodeBase(task)}.segments/seg_${segments.size}.ts"
+                    segments += resolve(playlistUrl, line)
+                }
             }
         }
         check(segments.isNotEmpty()) { "HLS 无分片" }
         val key = keyUrl?.let { fetchBytes(it, task.headers) }
         var doneBytes = 0L
         update(task.id) { it.copy(segmentsTotal = segments.size) }
+        val segDir = segmentDir(task)
         segments.forEachIndexed { idx, segUrl ->
-            val segFile = File(dir, "seg_$idx.ts")
+            val segFile = File(segDir, "seg_$idx.ts")
             if (!segFile.exists() || segFile.length() == 0L) {
                 var bytes = fetchBytes(segUrl, task.headers)
                 if (key != null) {
@@ -220,13 +304,14 @@ object DownloadManager {
                     cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key.copyOf(16), "AES"), IvParameterSpec(iv.copyOf(16)))
                     bytes = cipher.doFinal(bytes)
                 }
-                val tmp = File(dir, "seg_$idx.tmp"); tmp.writeBytes(bytes); tmp.renameTo(segFile)
+                val tmp = File(segDir, "seg_$idx.tmp"); tmp.writeBytes(bytes); tmp.renameTo(segFile)
             }
             doneBytes += segFile.length(); val d = doneBytes
             update(task.id) { it.copy(segmentsDone = idx + 1, downloadedBytes = d) }
         }
         outLines += "#EXT-X-ENDLIST"
-        val local = File(dir, "index.m3u8"); local.writeText(outLines.joinToString("\n"))
+        val local = File(dir, "${episodeBase(task)}.m3u8")
+        local.writeText(outLines.joinToString("\n"))
         return local.absolutePath
     }
 
@@ -294,10 +379,14 @@ object DownloadManager {
                     o.optString("localPath"), o.optString("error"), o.optLong("createdAt"),
                 )
             }
+            _tasks.value = list
             _tasks.value = list.map {
-                if (it.state == DownloadState.DOWNLOADING || it.state == DownloadState.QUEUED)
-                    it.copy(state = DownloadState.PAUSED) else it
+                val moved = runCatching { migrateLegacy(it) }.getOrDefault("")
+                val t = if (moved.isNotBlank()) it.copy(localPath = moved) else it
+                if (t.state == DownloadState.DOWNLOADING || t.state == DownloadState.QUEUED)
+                    t.copy(state = DownloadState.PAUSED) else t
             }
+            persist()
         }
     }
 }

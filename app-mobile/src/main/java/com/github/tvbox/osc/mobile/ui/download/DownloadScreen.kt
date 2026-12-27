@@ -46,7 +46,7 @@ fun DownloadScreen(onBack: () -> Unit, onPlayOffline: (DownloadTask) -> Unit) {
             TextButton(onClick = onBack) { Text("返回") }
             Column(Modifier.weight(1f)) {
                 Text("下载与缓存", style = MaterialTheme.typography.titleLarge)
-                Text("手动下载 · 共 ${formatBytes(total)} · 不自动下载下一集",
+                Text("手动下载 · 共 ${formatBytes(total)} · 按剧分组存放",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -59,35 +59,54 @@ fun DownloadScreen(onBack: () -> Unit, onPlayOffline: (DownloadTask) -> Unit) {
             Text("还没有下载。详情页选好集，点「下载当前集」手动开启。",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(tasks, key = { it.id }) { task ->
-                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Text("${task.title} · ${task.episodeName}", style = MaterialTheme.typography.titleMedium)
-                    val status = when (task.state) {
-                        DownloadState.QUEUED -> "排队中"
-                        DownloadState.DOWNLOADING -> "下载中 ${(task.progress * 100).toInt()}%" +
-                            if (task.segmentsTotal > 0) "（${task.segmentsDone}/${task.segmentsTotal} 片）" else ""
-                        DownloadState.PAUSED -> "已暂停 ${(task.progress * 100).toInt()}%"
-                        DownloadState.DONE -> "已完成 · 可离线播放"
-                        DownloadState.FAILED -> "失败：${task.error}"
+        // 按剧分组：同一部剧的各集放一组，组内按集号排序
+        val groups = tasks.groupBy { it.title.ifBlank { "未命名" } }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            items(groups.entries.toList(), key = { it.key }) { (title, episodes) ->
+                Column(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.weight(1f))
+                        Text("${episodes.size} 集 · ${formatBytes(episodes.sumOf { it.downloadedBytes })}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text("$status · ${formatBytes(task.downloadedBytes)}" +
-                        if (task.totalBytes > 0) " / ${formatBytes(task.totalBytes)}" else "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(progress = { task.progress }, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        when (task.state) {
-                            DownloadState.DOWNLOADING, DownloadState.QUEUED ->
-                                OutlinedButton(onClick = { DownloadManager.pause(task.id) }) { Text("暂停") }
-                            DownloadState.PAUSED, DownloadState.FAILED ->
-                                Button(onClick = { DownloadManager.resume(task.id) }) { Text("继续下载") }
-                            DownloadState.DONE ->
-                                Button(onClick = { onPlayOffline(task) }) { Text("离线播放") }
+                    episodes.sortedWith(compareBy(
+                        { Regex("\\d+").find(it.episodeName)?.value?.toIntOrNull() ?: Int.MAX_VALUE },
+                        { it.episodeName },
+                    )).forEach { task ->
+                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Text(task.episodeName.ifBlank { "正片" },
+                                style = MaterialTheme.typography.titleMedium)
+                            val status = when (task.state) {
+                                DownloadState.QUEUED -> "排队中"
+                                DownloadState.DOWNLOADING -> "下载中 ${(task.progress * 100).toInt()}%" +
+                                    if (task.segmentsTotal > 0) "（${task.segmentsDone}/${task.segmentsTotal} 片）" else ""
+                                DownloadState.PAUSED -> "已暂停 ${(task.progress * 100).toInt()}%"
+                                DownloadState.DONE -> "已完成 · 可离线播放"
+                                DownloadState.FAILED -> "失败：${task.error}"
+                            }
+                            Text("$status · ${formatBytes(task.downloadedBytes)}" +
+                                if (task.totalBytes > 0) " / ${formatBytes(task.totalBytes)}" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(6.dp))
+                            LinearProgressIndicator(progress = { task.progress },
+                                modifier = Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                when (task.state) {
+                                    DownloadState.DOWNLOADING, DownloadState.QUEUED ->
+                                        OutlinedButton(onClick = { DownloadManager.pause(task.id) }) { Text("暂停") }
+                                    DownloadState.PAUSED, DownloadState.FAILED ->
+                                        Button(onClick = { DownloadManager.resume(task.id) }) { Text("继续下载") }
+                                    DownloadState.DONE ->
+                                        Button(onClick = { onPlayOffline(task) }) { Text("离线播放") }
+                                }
+                                OutlinedButton(onClick = { DownloadManager.delete(task.id) }) { Text("删除") }
+                            }
                         }
-                        OutlinedButton(onClick = { DownloadManager.delete(task.id) }) { Text("删除") }
                     }
                 }
             }

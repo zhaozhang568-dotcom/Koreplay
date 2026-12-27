@@ -490,7 +490,7 @@ private fun QuickInstallRow(
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             PluginActionTile(
                 title = "本地导入",
-                subtitle = "选择本地 .koreplugin 文件",
+                subtitle = "选择本地影视车插件包（.koreplugin）",
                 icon = Icons.Rounded.FolderOpen,
                 accent = Color(0xFF22C55E),
                 onClick = onChooseFile,
@@ -499,7 +499,7 @@ private fun QuickInstallRow(
             )
             PluginActionTile(
                 title = "直链安装",
-                subtitle = "粘贴 HTTP / HTTPS 下载地址",
+                subtitle = "粘贴插件包下载链接",
                 icon = Icons.Rounded.AddLink,
                 accent = Color(0xFFF97316),
                 onClick = onOpenDirectLink,
@@ -522,7 +522,7 @@ private fun QuickInstallRow(
             )
             PluginActionTile(
                 title = "直链安装",
-                subtitle = "粘贴下载链",
+                subtitle = "粘贴插件包链接",
                 icon = Icons.Rounded.AddLink,
                 accent = Color(0xFFF97316),
                 onClick = onOpenDirectLink,
@@ -624,7 +624,7 @@ private fun InstalledPluginList(
             PluginEmptyState(
                 icon = Icons.Rounded.Extension,
                 title = "还没有安装插件",
-                message = "点击上方「浏览插件市场」一键获取所需组件，或通过本地导入 / 直链安装直接装配。",
+                message = "可从插件市场一键安装，也可本地导入影视车插件包，或粘贴下载链接直链安装。",
                 action = {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PluginButton(
@@ -773,7 +773,7 @@ private fun DirectLinkInstallDialog(
         title = "直链安装插件",
         icon = Icons.Rounded.AddLink,
         tone = PluginTone.Accent,
-        message = "粘贴官方签名 .koreplugin 包的 HTTP / HTTPS 下载地址，将自动校验并安装。",
+        message = "粘贴影视车插件包（.koreplugin）的 HTTP / HTTPS 下载链接，下载完成后将自动校验完整性与兼容性并安装。请只安装可信来源的插件包。",
         confirmText = "下载并安装",
         onConfirm = submit,
         confirmEnabled = address.isNotBlank() && !busy,
@@ -783,8 +783,8 @@ private fun DirectLinkInstallDialog(
         PluginTextField(
             value = address,
             onValueChange = { address = it },
-            label = "插件下载地址",
-            placeholder = "https://.../plugin.koreplugin",
+            label = "插件包下载链接",
+            placeholder = "https://example.com/plugin.koreplugin",
             leading = Icons.Rounded.Link,
             enabled = !busy,
             singleLine = false,
@@ -882,7 +882,7 @@ private fun PluginOperationProgressDialog(
         PluginOperation.INSTALLING -> Triple(
             Icons.Rounded.VerifiedUser,
             progress?.total?.takeIf { it > 1 }?.let { "正在校验并安装 (${progress.received} / $it)" } ?: "正在校验并安装…",
-            "正在核对官方签名与本体接口兼容性",
+            "正在核对插件包完整性与兼容性",
         )
         else -> Triple(
             Icons.Rounded.DeleteOutline,

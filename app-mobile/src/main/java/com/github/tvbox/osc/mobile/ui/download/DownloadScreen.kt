@@ -339,6 +339,9 @@ private fun EpisodeList(episodes: List<DownloadTask>, onPlayOffline: (DownloadTa
         { Regex("\\d+").find(it.episodeName)?.value?.toIntOrNull() ?: Int.MAX_VALUE },
         { it.episodeName },
     ))
+    // 必须用 Column 纵向排：此前 Row 与 LazyColumn 是 Box 的两个子项，
+    // 集数/删除整剧行与第一集叠在同一位置（截图重叠）
+    Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text("${episodes.size} 集 · ${DownloadManager.formatBytes(episodes.sumOf { it.downloadedBytes })}",
@@ -349,7 +352,7 @@ private fun EpisodeList(episodes: List<DownloadTask>, onPlayOffline: (DownloadTa
             Text("删除整剧")
         }
     }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(sorted, key = { it.id }) { task ->
             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Text(task.episodeName.ifBlank { "正片" },
@@ -385,5 +388,6 @@ private fun EpisodeList(episodes: List<DownloadTask>, onPlayOffline: (DownloadTa
                 }
             }
         }
+    }
     }
 }

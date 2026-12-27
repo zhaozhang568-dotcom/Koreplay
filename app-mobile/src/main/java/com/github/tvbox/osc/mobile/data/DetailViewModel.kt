@@ -81,6 +81,7 @@ class DetailViewModel : ViewModel() {
         val title: String, val episodeName: String, val url: String,
         val headers: Map<String, String>, val poster: String,
         val sizeBytes: Long, val estimated: Boolean, val showDownloadedBytes: Long,
+        val category: String = "",
     )
     private val _pendingDownload = MutableStateFlow<PendingDownload?>(null)
     val pendingDownload: StateFlow<PendingDownload?> = _pendingDownload.asStateFlow()
@@ -91,6 +92,7 @@ class DetailViewModel : ViewModel() {
         com.github.tvbox.osc.mobile.data.download.DownloadManager.enqueue(
             context, pending.title, pending.episodeName, pending.url, pending.headers,
             poster = pending.poster, knownSizeBytes = pending.sizeBytes,
+            category = pending.category,
         )
         android.widget.Toast.makeText(context,
             "已开始下载：${pending.episodeName}（设置→下载与缓存看进度）",
@@ -1047,11 +1049,24 @@ class DetailViewModel : ViewModel() {
                             com.github.tvbox.osc.mobile.data.download.DownloadManager.probeSize(req.url, req.headers)
                         val showBytes = com.github.tvbox.osc.mobile.data.download.DownloadManager.tasks.value
                             .filter { it.title == info.name }.sumOf { it.downloadedBytes }
+                        // 分类推断：短剧源直接短剧；其次详情类型；认不出按总集数兜底
+                        val sourceBean = runCatching {
+                            ApiConfig.get().getSource(info.sourceKey)
+                        }.getOrNull()
+                        val category = when {
+                            sourceBean != null && runCatching {
+                                com.github.tvbox.osc.mobile.data.shortdrama
+                                    .ShortDramaRepository.isShortDramaSource(sourceBean)
+                            }.getOrDefault(false) -> "短剧"
+                            else -> com.github.tvbox.osc.mobile.data.download
+                                .DownloadManager.normalizeCategory(info.type)
+                                .ifBlank { if (playSource.episodes.size <= 1) "电影" else "电视剧" }
+                        }
                         _pendingDownload.value = PendingDownload(
                             title = info.name, episodeName = episode.name, url = req.url,
                             headers = req.headers, poster = info.pic,
                             sizeBytes = size, estimated = estimated,
-                            showDownloadedBytes = showBytes,
+                            showDownloadedBytes = showBytes, category = category,
                         )
                     }
                 }

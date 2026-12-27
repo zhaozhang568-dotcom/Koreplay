@@ -32,6 +32,8 @@ data class DownloadTask(
     val segmentsDone: Int = 0, val segmentsTotal: Int = 0,
     val localPath: String = "", val error: String = "", val poster: String = "",
     val createdAt: Long = System.currentTimeMillis(),
+    /** 下载分类（短剧/电影/电视剧/动漫/综艺等），空=未知，只进「全部」。 */
+    val category: String = "",
 ) {
     val progress: Float get() = when {
         state == DownloadState.DONE -> 1f
@@ -142,20 +144,41 @@ object DownloadManager {
         root().walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }.getOrDefault(0)
 
+    /** 把源给的类型/分类归一到下载页分类；认不出（剧情/爱情等题材）返回空。 */
+    fun normalizeCategory(raw: String): String {
+        val s = raw.trim()
+        return when {
+            s.isEmpty() -> ""
+            "漫剧" in s -> "漫剧"
+            "短剧" in s || "微短" in s -> "短剧"
+            "动漫" in s || "动画" in s || "番剧" in s || "国漫" in s || "日漫" in s -> "动漫"
+            "综艺" in s || "真人秀" in s -> "综艺"
+            "纪录" in s -> "纪录片"
+            "电影" in s || "影片" in s || "院线" in s -> "电影"
+            "电视剧" in s || "剧集" in s || "连续剧" in s || "国产剧" in s ||
+                "港台剧" in s || "韩剧" in s || "日剧" in s || "美剧" in s ||
+                "英剧" in s || "泰剧" in s || "网剧" in s || "网络剧" in s -> "电视剧"
+            else -> ""
+        }
+    }
+
     fun enqueue(context: Context, title: String, episodeName: String, url: String,
-                headers: Map<String, String>, poster: String = "", knownSizeBytes: Long = 0): String {
+                headers: Map<String, String>, poster: String = "", knownSizeBytes: Long = 0,
+                category: String = ""): String {
         init(context)
         val id = md5("$title|$episodeName|$url")
         val existing = _tasks.value.firstOrNull { it.id == id }
         if (existing != null) {
             update(id) { it.copy(
                 poster = it.poster.ifBlank { poster },
+                category = it.category.ifBlank { normalizeCategory(category) },
                 totalBytes = if (it.totalBytes > 0) it.totalBytes else knownSizeBytes) }
             if (existing.state == DownloadState.PAUSED || existing.state == DownloadState.FAILED) resume(id)
             return id
         }
         val task = DownloadTask(id, title, episodeName, url, headers,
-            totalBytes = knownSizeBytes, poster = poster)
+            totalBytes = knownSizeBytes, poster = poster,
+            category = normalizeCategory(category))
         _tasks.value = listOf(task) + _tasks.value
         persist(); start(task)
         return id
@@ -442,7 +465,7 @@ object DownloadManager {
                     put("downloadedBytes", t.downloadedBytes); put("totalBytes", t.totalBytes)
                     put("segmentsDone", t.segmentsDone); put("segmentsTotal", t.segmentsTotal)
                     put("localPath", t.localPath); put("error", t.error); put("createdAt", t.createdAt)
-                    put("poster", t.poster)
+                    put("poster", t.poster); put("category", t.category)
                 })
             }
             File(root(), "tasks.json").writeText(arr.toString())
@@ -458,12 +481,18 @@ object DownloadManager {
                 val headers = mutableMapOf<String, String>()
                 o.optJSONObject("headers")?.let { h -> h.keys().forEach { k -> headers[k] = h.optString(k) } }
                 list += DownloadTask(
-                    o.optString("id"), o.optString("title"), o.optString("episodeName"),
-                    o.optString("url"), headers,
-                    runCatching { DownloadState.valueOf(o.optString("state")) }.getOrDefault(DownloadState.PAUSED),
-                    o.optLong("downloadedBytes"), o.optLong("totalBytes"),
-                    o.optInt("segmentsDone"), o.optInt("segmentsTotal"),
-                    o.optString("localPath"), o.optString("error"), o.optLong("createdAt"), o.optString("poster"),
+                    id = o.optString("id"), title = o.optString("title"),
+                    episodeName = o.optString("episodeName"),
+                    url = o.optString("url"), headers = headers,
+                    state = runCatching { DownloadState.valueOf(o.optString("state")) }
+                        .getOrDefault(DownloadState.PAUSED),
+                    downloadedBytes = o.optLong("downloadedBytes"),
+                    totalBytes = o.optLong("totalBytes"),
+                    segmentsDone = o.optInt("segmentsDone"),
+                    segmentsTotal = o.optInt("segmentsTotal"),
+                    localPath = o.optString("localPath"), error = o.optString("error"),
+                    poster = o.optString("poster"), createdAt = o.optLong("createdAt"),
+                    category = o.optString("category"),
                 )
             }
             _tasks.value = list

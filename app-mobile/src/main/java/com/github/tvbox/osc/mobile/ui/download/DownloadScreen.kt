@@ -1,8 +1,11 @@
 package com.github.tvbox.osc.mobile.ui.download
 
 import androidx.activity.compose.BackHandler
+import android.os.StatFs
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -35,11 +39,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.github.tvbox.osc.mobile.data.download.DownloadManager
@@ -47,8 +53,9 @@ import com.github.tvbox.osc.mobile.data.download.DownloadState
 import com.github.tvbox.osc.mobile.data.download.DownloadTask
 
 /**
- * 我的下载（截图式合并）：已下载/下载中分开，按剧一张卡
- * （海报+剧名+已下载X集·大小+管理），点卡片/管理进二级看每集。
+ * 我的下载（照搬截图）：居中标题+编辑，已下载/下载中页签，分类横滑，
+ * 按剧一张卡（海报带分类角标+剧名+已下载X集·大小+管理），
+ * 底部已占用/可用空间。点卡片/管理进二级看每集；编辑可多选整剧删除。
  */
 @Composable
 fun DownloadScreen(onBack: () -> Unit, onPlayOffline: (DownloadTask) -> Unit) {
@@ -56,85 +63,205 @@ fun DownloadScreen(onBack: () -> Unit, onPlayOffline: (DownloadTask) -> Unit) {
     LaunchedEffect(Unit) { DownloadManager.init(context) }
     val tasks by DownloadManager.tasks.collectAsStateWithLifecycle()
     var total by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(tasks) { total = DownloadManager.totalSizeBytes() }
+    var available by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(tasks) {
+        total = DownloadManager.totalSizeBytes()
+        available = runCatching {
+            val dir = context.getExternalFilesDir(null) ?: context.filesDir
+            StatFs(dir.absolutePath).availableBytes
+        }.getOrDefault(0L)
+    }
     // 0=已下载 1=下载中（含暂停/失败，方便继续）
     var tab by remember { mutableIntStateOf(0) }
+    var category by remember { mutableStateOf("全部") }
     var selectedTitle by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf(false) }
+    var checked by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val doneTasks = tasks.filter { it.state == DownloadState.DONE }
     val activeTasks = tasks.filter { it.state != DownloadState.DONE }
     val tabTasks = if (tab == 0) doneTasks else activeTasks
-    val groups = tabTasks.groupBy { it.title.ifBlank { "未命名" } }
-    val selected = selectedTitle?.let { title -> groups[title]?.let { title to it } }
-    LaunchedEffect(selectedTitle, groups.keys) {
-        if (selectedTitle != null && selectedTitle !in groups) selectedTitle = null
+    val allGroups = tabTasks.groupBy { it.title.ifBlank { "未命名" } }
+    // 分类横滑：固定分类常驻，有漫剧/纪录片等额外分类时跟在后面
+    val present = allGroups.values.map { categoryOf(it) }.filter { it.isNotBlank() }.toSet()
+    val categories = listOf("全部", "短剧", "电影", "电视剧", "动漫", "综艺") +
+        listOf("漫剧", "纪录片").filter { it in present }
+    val groups = if (category == "全部") allGroups
+        else allGroups.filterValues { categoryOf(it) == category }
+    val selected = selectedTitle?.let { title -> allGroups[title]?.let { title to it } }
+    LaunchedEffect(selectedTitle, allGroups.keys) {
+        if (selectedTitle != null && selectedTitle !in allGroups) selectedTitle = null
     }
-    BackHandler(enabled = selected != null) { selectedTitle = null }
+    BackHandler(enabled = selected != null || editing) {
+        if (selected != null) selectedTitle = null
+        else { editing = false; checked = emptySet() }
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { if (selected != null) selectedTitle = null else onBack() }) {
-                Text("返回")
-            }
-            Column(Modifier.weight(1f)) {
-                Text(if (selected != null) selected.first else "我的下载",
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("共占用 ${DownloadManager.formatBytes(total)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (selected == null && doneTasks.isNotEmpty()) {
-                TextButton(onClick = { DownloadManager.clearFinished() }) { Text("清空已完成") }
+        // 顶栏：<  我的下载（居中）  编辑
+        Box(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            Text("‹", fontSize = 30.sp,
+                modifier = Modifier.align(Alignment.CenterStart)
+                    .clickable {
+                        if (selected != null) selectedTitle = null
+                        else if (editing) { editing = false; checked = emptySet() }
+                        else onBack()
+                    }
+                    .padding(horizontal = 6.dp))
+            Text(if (selected != null) selected.first else "我的下载",
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 64.dp))
+            if (selected == null) {
+                Text(if (editing) "完成" else "编辑",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                        .clickable {
+                            editing = !editing
+                            if (!editing) checked = emptySet()
+                        }
+                        .padding(horizontal = 6.dp, vertical = 4.dp))
             }
         }
 
         if (selected != null) {
-            EpisodeList(selected.second, onPlayOffline)
+            Box(Modifier.weight(1f)) { EpisodeList(selected.second, onPlayOffline) }
         } else {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            // 页签：已下载 / 下载中，选中粗体+下划线
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly) {
-                listOf("已下载" to doneTasks.size, "下载中" to activeTasks.size)
-                    .forEachIndexed { index, (label, count) ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable { tab = index }
-                                .padding(horizontal = 24.dp, vertical = 4.dp)) {
-                            Text(if (count > 0) "$label $count" else label,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = if (tab == index) FontWeight.Bold else FontWeight.Normal,
-                                color = if (tab == index) MaterialTheme.colorScheme.onSurface
-                                    else MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.height(4.dp))
-                            Box(Modifier.size(width = 28.dp, height = 3.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(if (tab == index) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceVariant))
-                        }
+                listOf("已下载", "下载中").forEachIndexed { index, label ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable {
+                                tab = index; checked = emptySet()
+                            }
+                            .padding(horizontal = 28.dp, vertical = 4.dp)) {
+                        Text(label, fontSize = 19.sp,
+                            fontWeight = if (tab == index) FontWeight.Bold else FontWeight.Normal,
+                            color = if (tab == index) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(6.dp))
+                        Box(Modifier.size(width = 30.dp, height = 3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(if (tab == index) MaterialTheme.colorScheme.onSurface
+                                else Color.Transparent))
                     }
+                }
+            }
+            // 分类横滑：选中浅橙底橙字，未选中浅灰
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                .padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                categories.forEach { name ->
+                    val selectedChip = category == name
+                    Box(Modifier.clip(RoundedCornerShape(10.dp))
+                        .background(if (selectedChip) Color(0xFFFF7A1A).copy(alpha = 0.14f)
+                            else MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { category = name; checked = emptySet() }
+                        .padding(horizontal = 20.dp, vertical = 9.dp)) {
+                        Text(name, fontSize = 16.sp,
+                            fontWeight = if (selectedChip) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selectedChip) Color(0xFFFF7A1A)
+                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
             if (groups.isEmpty()) {
-                Text(if (tab == 0) "还没有已下载的。详情页选好集，点下载图标手动开启。"
-                        else "没有下载中的任务。",
+                Text(when {
+                        allGroups.isNotEmpty() -> "这个分类下还没有下载。"
+                        tab == 0 -> "还没有已下载的。详情页选好集，点下载图标手动开启。"
+                        else -> "没有下载中的任务。"
+                    },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 16.dp))
             }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LazyColumn(Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(groups.entries.toList(), key = { it.key }) { (title, episodes) ->
-                    ShowCard(title, episodes, done = tab == 0) { selectedTitle = title }
+                    ShowCard(title, episodes, done = tab == 0,
+                        editing = editing, checked = title in checked,
+                        onToggleCheck = {
+                            checked = if (title in checked) checked - title else checked + title
+                        }) { selectedTitle = title }
                 }
             }
+            if (editing) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        checked = if (checked.size == groups.size) emptySet()
+                            else groups.keys.toSet()
+                    }) { Text(if (checked.size == groups.size && groups.isNotEmpty()) "取消全选" else "全选") }
+                    if (tab == 0 && doneTasks.isNotEmpty()) {
+                        TextButton(onClick = {
+                            DownloadManager.clearFinished()
+                            editing = false; checked = emptySet()
+                        }) { Text("清空已完成") }
+                    }
+                    TextButton(enabled = checked.isNotEmpty(), onClick = {
+                        checked.forEach { title ->
+                            allGroups[title]?.forEach { DownloadManager.delete(it.id) }
+                        }
+                        checked = emptySet(); editing = false
+                    }) {
+                        Text("删除所选${if (checked.isNotEmpty()) "（${checked.size}）" else ""}",
+                            color = if (checked.isNotEmpty()) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            // 底部：已占用 / 可用空间
+            Text("已占用 ${if (total > 0) DownloadManager.formatBytes(total) else "0 B"} / " +
+                    "可用空间 ${DownloadManager.formatBytes(available)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+                    .padding(top = 6.dp, bottom = 14.dp))
         }
     }
 }
 
-/** 按剧一张卡：海报 + 剧名 + 已下载X集·大小 + 管理按钮。 */
+/** 一部剧的分类：任务存了分类用存的；旧任务没存时按集数/单集大小保守推断，认不出返回空（只进全部）。 */
+private fun categoryOf(episodes: List<DownloadTask>): String {
+    episodes.firstOrNull { it.category.isNotBlank() }?.let {
+        return DownloadManager.normalizeCategory(it.category).ifBlank { it.category }
+    }
+    val sizes = episodes.map { maxOf(it.totalBytes, it.downloadedBytes) }.filter { it > 0 }
+    if (sizes.isEmpty()) return ""
+    val avg = sizes.average()
+    return when {
+        episodes.size >= 2 && avg < 120L * 1024 * 1024 -> "短剧"
+        episodes.size >= 2 -> "电视剧"
+        avg > 300L * 1024 * 1024 -> "电影"
+        else -> ""
+    }
+}
+
+/** 按剧一张卡：海报（带分类角标）+ 剧名 + 已下载X集·大小 + 管理按钮。 */
 @Composable
-private fun ShowCard(title: String, episodes: List<DownloadTask>, done: Boolean, onOpen: () -> Unit) {
+private fun ShowCard(title: String, episodes: List<DownloadTask>, done: Boolean,
+    editing: Boolean = false, checked: Boolean = false,
+    onToggleCheck: () -> Unit = {}, onOpen: () -> Unit) {
     val poster = episodes.firstOrNull { it.poster.isNotBlank() }?.poster.orEmpty()
     val downloaded = episodes.sumOf { it.downloadedBytes }
     val totalSize = episodes.sumOf { maxOf(it.totalBytes, it.downloadedBytes) }
-    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 10.dp),
+    Row(Modifier.fillMaxWidth()
+            .clickable { if (editing) onToggleCheck() else onOpen() }
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
+        if (editing) {
+            Box(Modifier.size(24.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (checked) Color(0xFFFF7A1A) else Color.Transparent)
+                .border(1.5.dp,
+                    if (checked) Color(0xFFFF7A1A) else MaterialTheme.colorScheme.outline,
+                    RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center) {
+                if (checked) Text("✓", color = Color.White, fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(12.dp))
+        }
         Box(Modifier.size(width = 72.dp, height = 96.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant),
@@ -146,16 +273,25 @@ private fun ShowCard(title: String, episodes: List<DownloadTask>, done: Boolean,
                 Text(title.take(1), style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            val badge = categoryOf(episodes)
+            if (badge.isNotBlank()) {
+                Text(badge, color = Color.White, fontSize = 10.sp,
+                    modifier = Modifier.align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp))
+            }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium,
+            Text(title, fontSize = 19.sp,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(6.dp))
             Text(
                 if (done) "已下载${episodes.size}集 · ${DownloadManager.formatBytes(downloaded)}"
                 else "下载中${episodes.size}集 · ${DownloadManager.formatBytes(downloaded)} / ${DownloadManager.formatBytes(totalSize)}",
-                style = MaterialTheme.typography.bodySmall,
+                fontSize = 15.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!done) {
                 Spacer(Modifier.height(8.dp))
@@ -164,8 +300,15 @@ private fun ShowCard(title: String, episodes: List<DownloadTask>, done: Boolean,
                     modifier = Modifier.fillMaxWidth())
             }
         }
-        Spacer(Modifier.width(10.dp))
-        OutlinedButton(onClick = onOpen) { Text("管理") }
+        if (!editing) {
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable(onClick = onOpen)
+                .padding(horizontal = 20.dp, vertical = 10.dp)) {
+                Text("管理", fontSize = 16.sp)
+            }
+        }
     }
 }
 

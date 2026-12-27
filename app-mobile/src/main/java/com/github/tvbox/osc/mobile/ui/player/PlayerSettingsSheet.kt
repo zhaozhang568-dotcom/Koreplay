@@ -117,11 +117,11 @@ internal fun PlayerSettingsPanel(
                 detail = LutGrading.label(PlaybackPrefs.lutStyle),
                 icon = Icons.Rounded.Palette,
             ) {
-                val ids = LutGrading.styles.map { it.first }
+                val ids = LutGrading.styles.map { it.first }.filter { it != "custom" || PlaybackPrefs.lutMatrix != null }
                 val next = ids[(ids.indexOf(PlaybackPrefs.lutStyle) + 1).mod(ids.size)]
                 PlaybackPrefs.lutStyle = next
                 val ok = LutGrading.apply(session)
-                Toast.makeText(context, if (ok) "LUT：${LutGrading.label(next)}" else "当前内核/系统不支持 LUT 调色", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, if (ok) "LUT：${LutGrading.label(next)}" else "LUT 未生效：SurfaceView 渲染或系统版本不支持，请在播放设置切 TextureView", Toast.LENGTH_SHORT).show()
             }
             PanelDivider()
             PanelRow("重载视频", icon = Icons.Rounded.Refresh) {

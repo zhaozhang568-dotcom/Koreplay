@@ -70,15 +70,19 @@ object LutGrading {
         val name = queryName(context, uri).ifBlank { "自定义LUT" }
         val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
             ?: error("读不到文件")
+        require(text.length <= 12_000_000) { ".cube 文件过大" }
         var size = 0
+        var skip1d = 0
         val entries = ArrayList<FloatArray>()
         text.lineSequence().forEach { raw ->
             val line = raw.trim()
             when {
                 line.startsWith("LUT_3D_SIZE") -> size = line.split(Regex("\\s+")).last().toIntOrNull() ?: 0
+                line.startsWith("LUT_1D_SIZE") -> skip1d = line.split(Regex("\\s+")).last().toIntOrNull() ?: 0
                 line.isEmpty() || line.startsWith("#") || line.startsWith("TITLE") ||
                     line.startsWith("DOMAIN") || line.startsWith("LUT_1D") -> Unit
                 else -> {
+                    if (skip1d > 0) { skip1d--; return@forEach }
                     val p = line.split(Regex("\\s+")).mapNotNull { it.toFloatOrNull() }
                     if (p.size >= 3) entries.add(floatArrayOf(p[0], p[1], p[2]))
                 }
@@ -90,7 +94,7 @@ object LutGrading {
         val file = File(dir, name.replace(Regex("[^\\w\\-.]"), "_").let { if (it.endsWith(".cube", true)) it else "$it.cube" })
         file.writeText(text)
         PlaybackPrefs.lutPath = file.absolutePath
-        PlaybackPrefs.lutName = name.removeSuffix(".cube")
+        PlaybackPrefs.lutName = name.replace(Regex("(?i)\\.cube$"), "")
         PlaybackPrefs.lutMatrix = fitMatrix(size, entries).toList()
         PlaybackPrefs.lutStyle = "custom"
         PlaybackPrefs.lutName
@@ -155,21 +159,26 @@ object LutGrading {
      */
     fun apply(session: PlayerSession): Boolean {
         val style = PlaybackPrefs.lutStyle
+        // 先清 MPV 上次的 lut 滤镜（带标签，只删自己的），避免切风格叠加
+        if (session.engine == 3) mpvCommand(session, "vf", "remove", "@lut")
         if (style == "off") {
-            if (Build.VERSION.SDK_INT >= 31) session.host.setRenderEffect(null)
-            mpvCommand(session, "vf", "clr", "")
+            if (Build.VERSION.SDK_INT >= 31) session.videoView.setRenderEffect(null)
             return true
         }
-        if (session.engine == 3 && style == "custom" && PlaybackPrefs.lutPath.isNotBlank()) {
+        // MPV 完整 cube 仅强度拉满时走 lut3d，强度<100% 走矩阵近似才能调强度
+        if (session.engine == 3 && style == "custom" && PlaybackPrefs.lutPath.isNotBlank()
+            && PlaybackPrefs.lutIntensity >= 0.99f && File(PlaybackPrefs.lutPath).exists()) {
             val path = PlaybackPrefs.lutPath.replace("'", "\\'")
-            if (mpvCommand(session, "vf", "set", "lavfi=[lut3d=file='$path']")) {
-                if (Build.VERSION.SDK_INT >= 31) session.host.setRenderEffect(null)
+            if (mpvCommand(session, "vf", "add", "@lut:lavfi=[lut3d=file='$path']")) {
+                if (Build.VERSION.SDK_INT >= 31) session.videoView.setRenderEffect(null)
                 return true
             }
         }
         val m = matrix(style, PlaybackPrefs.lutIntensity) ?: return false
         if (Build.VERSION.SDK_INT < 31) return false
-        session.host.setRenderEffect(
+        // SurfaceView 画面不走 View 渲染，RenderEffect 只会染弹幕字幕：如实报不支持
+        if (PlaybackPrefs.render == 1 && session.engine != 3) return false
+        session.videoView.setRenderEffect(
             RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(ColorMatrix(m))),
         )
         return true

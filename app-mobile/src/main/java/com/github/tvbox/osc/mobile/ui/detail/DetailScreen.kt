@@ -932,10 +932,22 @@ fun DetailScreen(
                 it.state == com.github.tvbox.osc.mobile.data.download.DownloadState.QUEUED) &&
                 it.title == state.info?.name
         }
-        if (dl != null) {
+        if (dl != null && !pip) {
+            // 位置上提到播放器正下方（陪看机器人卡片收起处），避开下方选集区防误点；
+            // 全屏没有选集区，放顶部状态栏下方，同样不压底部播放控件
+            val dlPlayerBottom = statusTop + (if (split) playerWidth else usableWidth) * 9f / 16f
             Column(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = if (fullscreen) 48.dp else 96.dp, start = 16.dp, end = 16.dp)
-                    .fillMaxWidth().zIndex(4f)
+                (when {
+                    fullscreen -> Modifier.align(Alignment.TopCenter)
+                        .padding(top = statusTop + 52.dp, start = 16.dp, end = 16.dp)
+                        .widthIn(max = 560.dp).fillMaxWidth()
+                    split -> Modifier.align(Alignment.TopStart)
+                        .padding(top = dlPlayerBottom + 8.dp, start = startInset + 12.dp)
+                        .width((playerWidth - 24.dp).coerceAtLeast(200.dp))
+                    else -> Modifier.align(Alignment.TopCenter)
+                        .padding(top = dlPlayerBottom + 8.dp, start = 16.dp, end = 16.dp)
+                        .fillMaxWidth()
+                }).zIndex(4f)
                     .clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.65f))
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {

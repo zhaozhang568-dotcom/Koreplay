@@ -412,8 +412,24 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     }
 
     var onHistoryProgress: ((media: PlayRequest, position: Long, duration: Long) -> Unit)? = null
+    var onHistoryCompleted: ((media: PlayRequest, position: Long, duration: Long) -> Unit)? = null
     private var mediaRequest: PlayRequest? = null
     private var history: PlaybackHistory.Session? = null
+    private var completionReported = false
+
+    private fun reportHistoryCompleted(at: Long = position) {
+        val media = mediaRequest ?: return
+        if (media !== request || media.isLive || !userStartedPlayback || completionReported) return
+        if (at <= 0 || duration <= 0) return
+        completionReported = true
+        val completed = onHistoryCompleted
+        if (completed != null) {
+            completed(media, at, duration)
+        } else {
+            // 兼容只注册旧进度回调的调用方；完成信号仍只通知一次。
+            onHistoryProgress?.invoke(media, at, duration)
+        }
+    }
 
     private fun progressKey(request: PlayRequest): String {
         val entry = request.historyEntry
@@ -431,7 +447,10 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
             if (url != progressKey(media)) return
             CacheManager.save(url, progress)
             history?.save(progress, duration)
-            if (duration > 0) onHistoryProgress?.invoke(media, progress.coerceAtLeast(0L), duration)
+            // EOF 会先清零续播缓存。跳过片尾后的释放也不应覆盖已发出的完成事件。
+            if (progress > 0 && duration > 0 && !completionReported && userStartedPlayback) {
+                onHistoryProgress?.invoke(media, progress, duration)
+            }
         }
 
         override fun getSavedProgress(url: String): Long {
@@ -569,9 +588,14 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                                 if (!refreshLivePlayback()) message = playbackErrorMessage()
                             } else message = playbackErrorMessage()
                         }
-                        repeat == RepeatMode.One -> videoView.replay(true)
-                        PlaybackPrefs.autoNext -> onCompleted?.invoke()
-                        else -> message = "播放完毕"
+                        else -> {
+                            reportHistoryCompleted()
+                            when {
+                                repeat == RepeatMode.One -> replayEpisode()
+                                PlaybackPrefs.autoNext -> onCompleted?.invoke()
+                                else -> message = "播放完毕"
+                            }
+                        }
                     }
                 }
                 // 预置画面：doikki 的 pause 只有真在播时才吃，没吃住就等下一次
@@ -674,7 +698,6 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         canReparse = request.origin != null
         if (request.autoplay && previous?.title != request.title) playToken++
         pauseOnPrepared = !request.autoplay
-        userStartedPlayback = request.autoplay
         title = request.title
         mediaPoster = request.poster.trim()
         singer = request.singer.trim()
@@ -742,6 +765,10 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         videoView.setProgressManager(if (request.isLive) null else progress)
         videoView.setScreenScaleType(scale)
         mediaRequest = request
+        completionReported = false
+        userStartedPlayback = request.autoplay
+        duration = 0L
+        position = 0L
         history = PlaybackHistory.Session(request)
         videoView.setProgressKey(progressKey(request))
         android.util.Log.i("Tvbox-runtime", "echo-play-headers: " + request.headers)
@@ -920,6 +947,14 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         danmakuOn = DanmuHelper.isOpen()
     }
 
+    private fun replayEpisode() {
+        introApplied = false
+        outroStopped = false
+        completionReported = false
+        position = 0L
+        videoView.replay(true)
+    }
+
     fun togglePlay() {
         pauseOnPrepared = false
         userStartedPlayback = true
@@ -1055,6 +1090,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         dismissSegment(part)
         if (part.kind == "next") {
             segments = segments - part
+            reportHistoryCompleted(now)
             next()
         } else {
             seekPlayerTo(part.end)
@@ -1700,7 +1736,12 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         val previous = this.request
         updateWatchTime(playing = false, flush = true)
         if (previous != null && !previous.isLive) {
-            progress.saveProgress(progressKey(previous), duration.coerceAtLeast(position))
+            // 此时 VideoView 已指向下一集，只能用上一次采到的旧集位置。
+            // 普通手动切集也是 SEEK，不能按播完处理。
+            if (reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                reportHistoryCompleted()
+            }
+            progress.saveProgress(progressKey(previous), position)
         }
         queuedSeamlessToken = null
         queuedSeamlessRequest = null
@@ -1736,6 +1777,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         introApplied = skipIntro > 0 && reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
         outroStopped = false
         mediaRequest = adopted
+        completionReported = false
         history = PlaybackHistory.Session(adopted)
         videoView.setProgressKey(progressKey(adopted))
         runCatching {
@@ -1805,10 +1847,8 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     }
 
     fun release() {
-        userStartedPlayback = false
         inPipMode = false
         inMiniMode = false
-        onHistoryProgress = null
         onCompleted = null
         onRefreshLive = null
         onPreloadTick = null
@@ -1836,6 +1876,9 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         danmuController = null
         runCatching { subtitleView.destroy() }
         releasePlayer()
+        onHistoryProgress = null
+        onHistoryCompleted = null
+        userStartedPlayback = false
     }
 
     private fun beanSelected(list: List<TrackInfoBean>) = list.any { it.selected }
@@ -2871,13 +2914,17 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
             }
         }
         // 片尾：进区间停住，有下一集交给页面续播（跳过片尾）；若 L3 无缝队列已就绪则直接同实例瞬切
-        if (request?.isLive != true && skipOutro > 0 && !outroStopped && duration > 0 &&
+        if (request?.isLive != true && skipOutro > 0 && !outroStopped && userStartedPlayback &&
+            videoView.isPlaying && duration > (skipIntro + skipOutro) * 1000L &&
             position >= duration - skipOutro * 1000L
         ) {
             outroStopped = true
-            if (PlaybackPrefs.autoNext && repeat != RepeatMode.One &&
-                trySeekToSeamlessNext(skipIntro * 1000L)
-            ) {
+            reportHistoryCompleted()
+            if (repeat == RepeatMode.One) {
+                replayEpisode()
+                return
+            }
+            if (PlaybackPrefs.autoNext && trySeekToSeamlessNext(skipIntro * 1000L)) {
                 message = "已跳过片尾"
                 return
             }
@@ -2888,13 +2935,11 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         }
         // 设了跳过片头但未设跳过片尾时，临近尾帧前 250ms 通过同实例 seekTo(1, skipIntro) 直接落到下一集片头后，避免闪出片头帧
         if (request?.isLive != true && skipOutro == 0 && skipIntro > 0 && !outroStopped &&
-            duration > 2_000L && position >= duration - 250L &&
+            userStartedPlayback && videoView.isPlaying && duration > 2_000L && position >= duration - 250L &&
             PlaybackPrefs.autoNext && repeat != RepeatMode.One && queuedSeamlessToken != null
         ) {
-            if (trySeekToSeamlessNext(skipIntro * 1000L)) {
-                outroStopped = true
-                return
-            }
+            reportHistoryCompleted()
+            if (trySeekToSeamlessNext(skipIntro * 1000L)) return
         }
         buffered = videoView.bufferedPercentage
         playing = videoView.isPlaying

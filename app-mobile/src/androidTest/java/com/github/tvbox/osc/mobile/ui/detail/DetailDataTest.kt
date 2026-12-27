@@ -1,6 +1,13 @@
 package com.github.tvbox.osc.mobile.ui.detail
 
 import android.net.Uri
+import com.github.tvbox.osc.mobile.data.PlaybackHistory
+import com.github.tvbox.osc.mobile.data.PlayRequest
+import com.github.tvbox.osc.mobile.data.history.SharedHistoryPrefs
+import com.github.tvbox.osc.mobile.data.history.SharedHistoryStore
+import com.github.tvbox.osc.mobile.data.history.WorkIdentity
+import com.github.tvbox.osc.mobile.ui.player.PlaybackPrefs
+import com.github.tvbox.osc.bean.VodInfo
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -95,6 +102,117 @@ class DetailDataTest {
         server.close()
     }
 
+    private var resumeTest = false
+
+    private fun withResume(
+        episode: Int = 1,
+        position: Long = 42000,
+        targetYear: Int = 2026,
+        verify: (WorkIdentity) -> Unit,
+    ) {
+        val previousAuto = PlaybackPrefs.autoPlay
+        val previousEnabled = SharedHistoryPrefs.enabled
+        val title = "测试片名" + server.port
+        val identity = WorkIdentity(null, title, 2026)
+        try {
+            resumeTest = true
+            PlaybackPrefs.autoPlay = true
+            SharedHistoryPrefs.enabled = true
+            val info = VodInfo().apply {
+                id = "origin"
+                sourceKey = "source-a"
+                name = title
+                year = 2026
+                playFlag = "A"
+                playIndex = episode - 1
+                watchedEpisodeName = "第" + episode + "集"
+                watchedEpisodeIndex = episode - 1
+                watchedEpisodeCount = 2
+            }
+            val request = PlayRequest(title, "http://127.0.0.1/test.mp4", emptyMap(),
+                historyEntry = info, historyApi = "fixture", sharedSourceName = "测试源A")
+            PlaybackHistory.Session(request).apply {
+                start()
+                save(position, 100000L)
+            }
+            runBlocking { PlaybackHistory.read("fixture", "source-a", "origin") }
+            assertEquals(position, SharedHistoryStore.lookup(identity)?.progress?.positionMs)
+            server.reply = { uri ->
+                if (uri.getQueryParameter("play") != null) {
+                    """{"parse":0,"url":"http://127.0.0.1:1/test.mp4"}"""
+                } else payload(vod("self", title).put("vod_year", targetYear.toString()).put("vod_play_from", "B")
+                    .put("vod_play_url", "EP01\$one#EP02\$two"))
+            }
+            verify(identity)
+        } finally {
+            PlaybackPrefs.autoPlay = previousAuto
+            SharedHistoryPrefs.enabled = previousEnabled
+        }
+    }
+
+    private fun awaitPosition(expected: Long) {
+        compose.waitUntil(8000) { vm.state.value.inlinePlay != null && !vm.state.value.resolving }
+        assertEquals(expected, vm.state.value.inlinePlay!!.startPositionMs)
+    }
+
+    @Test fun sharedUnconfirmedDoesNotSeek() = withResume {
+        show()
+        awaitPosition(0)
+        assertTrue(vm.state.value.sharedResumeHint.isNotEmpty())
+        compose.onNodeWithText("不是同一部").performClick()
+        assertEquals(null, SharedHistoryStore.lookup(it))
+    }
+
+    @Test fun sharedConfirmedSeeksOnlyOnce() = withResume(2) {
+        show()
+        awaitPosition(0)
+        compose.onNodeWithText("疑似同一部", substring = true).performClick()
+        compose.waitUntil(8000) { vm.state.value.playingEpisodeIndex == 1 }
+        awaitPosition(42000)
+        assertTrue(vm.state.value.sharedResumeHint.isEmpty())
+        assertTrue(SharedHistoryStore.lookup(it)!!.strong)
+        compose.runOnIdle { vm.play(0) }
+        compose.waitUntil(8000) { vm.state.value.playingEpisodeIndex == 0 }
+        compose.runOnIdle { vm.play(1) }
+        compose.waitUntil(8000) { vm.state.value.playingEpisodeIndex == 1 }
+        awaitPosition(0)
+    }
+
+    @Test fun sharedDeletionAndConflictingTmdbIds() = withResume { identity ->
+        val progress = SharedHistoryStore.lookup(identity)!!.progress.copy(updatedAt = System.currentTimeMillis() + 1)
+        val movie = identity.copy(tmdbId = server.port.toLong(), movie = true)
+        val origin = SharedHistoryStore.origin("fixture", "source-a", "origin")
+        SharedHistoryStore.record(movie, progress, "A", origin)
+        assertTrue(SharedHistoryStore.lookup(movie)!!.strong)
+        assertEquals(null, SharedHistoryStore.lookup(movie.copy(movie = false)))
+        assertEquals(null, SharedHistoryStore.lookup(movie.copy(tmdbId = movie.tmdbId!! + 1)))
+        SharedHistoryStore.remove("other")
+        assertEquals(progress, SharedHistoryStore.lookup(movie)?.progress)
+        SharedHistoryStore.remove("fixture", "source-a", "origin")
+        assertEquals(null, SharedHistoryStore.lookup(movie))
+        assertEquals(null, SharedHistoryStore.lookup(identity))
+    }
+
+    @Test fun sharedDifferentYearStartsFromZero() = withResume(targetYear = 1990) {
+        show()
+        awaitPosition(0)
+        assertTrue(vm.state.value.sharedResumeHint.isEmpty())
+    }
+
+    @Test fun sharedDisabledSkipsResume() = withResume {
+        SharedHistoryPrefs.enabled = false
+        show()
+        awaitPosition(0)
+        assertTrue(vm.state.value.sharedResumeHint.isEmpty())
+    }
+
+    @Test fun sharedFinishedStartsNextEpisode() = withResume(position = 96000) {
+        SharedHistoryStore.confirmWeak(it)
+        show()
+        awaitPosition(0)
+        assertEquals(1, vm.state.value.playingEpisodeIndex)
+    }
+
     private fun show() {
         compose.setContent {
             val state by vm.state.collectAsState()
@@ -103,7 +221,10 @@ class DetailDataTest {
                     DetailScreen(
                         state = state, showKey = sourceKey, onBack = {}, onRetry = vm::retry,
                         onSelectSource = vm::selectSource, onSelectEpisode = vm::selectEpisode,
-                        onPlay = { pickedEpisodes += it }, onToggleReversed = vm::toggleReversed,
+                        onPlay = { if (resumeTest) vm.play(it) else pickedEpisodes += it },
+                        onConfirmSharedResume = vm::confirmSharedResume,
+                        onRejectSharedResume = vm::rejectSharedResume,
+                        onToggleReversed = vm::toggleReversed,
                         onToggleEpisodeLayout = vm::toggleEpisodeLayout,
                         onToggleSummary = vm::toggleSummary,
                         onLoadRecommend = vm::loadRecommend, onQuickSearch = vm::quickSearchMulti,
@@ -181,7 +302,29 @@ class DetailDataTest {
         assertTrue(searches.all { it.getQueryParameter("wd") == "测试片名" })
     }
 
-    private fun withMatchedSeries(seasonGate: CountDownLatch? = null, failFirst: Boolean = false, verify: (String) -> Unit) {
+    @Test fun sharedTmdbResumesAcrossDifferentTitles() {
+        val autoPlay = PlaybackPrefs.autoPlay
+        val enabled = SharedHistoryPrefs.enabled
+        try {
+            PlaybackPrefs.autoPlay = true
+            SharedHistoryPrefs.enabled = true
+            withMatchedSeries(seedResume = true) {
+                awaitPosition(42000)
+                assertEquals(1, vm.state.value.playingEpisodeIndex)
+                assertTrue(vm.state.value.sharedResumeHint.isEmpty())
+            }
+        } finally {
+            PlaybackPrefs.autoPlay = autoPlay
+            SharedHistoryPrefs.enabled = enabled
+        }
+    }
+
+    private fun withMatchedSeries(
+        seasonGate: CountDownLatch? = null,
+        failFirst: Boolean = false,
+        seedResume: Boolean = false,
+        verify: (String) -> Unit,
+    ) {
         val failSeason = AtomicBoolean(failFirst)
         val tvId = kotlin.random.Random.nextInt(1_000_000_000, Int.MAX_VALUE)
         val seasonPath = "/3/tv/$tvId/season/1"
@@ -193,11 +336,20 @@ class DetailDataTest {
             TmdbStore.accessToken = "local-fixture"
             TmdbStore.integrationEnabled = true
             TmdbStore.saveMatch(sourceKey, "self", TmdbStore.SavedMatch(tvId, false, "测试剧", null, null))
+            if (seedResume) {
+                SharedHistoryStore.record(
+                    WorkIdentity(tvId.toLong(), "另一个译名", 2026),
+                    com.github.tvbox.osc.mobile.data.history.SharedProgress(2, 42000, 100000, System.currentTimeMillis()),
+                    "测试源A",
+                )
+            }
             val first = "档案 S01E01 4K\$one#档案 S01E02 4K\$two"
             val second = "第2集\$two#第1集\$one"
             server.reply = { uri ->
                 when (uri.path) {
-                    "/api" -> payload(vod("self", "测试片名").put("vod_play_from", "A\$\$\$B")
+                    "/api" -> if (seedResume && uri.getQueryParameter("play") != null) {
+                        """{"parse":0,"url":"http://127.0.0.1:1/test.mp4"}"""
+                    } else payload(vod("self", "测试片名").put("vod_play_from", "A\$\$\$B")
                         .put("vod_play_url", "$first\$\$\$$second")
                         .put("vod_flags", JSONArray("""[{"flag":"A","episodes":[{"name":"档案 S01E01 4K","url":"one","subtitle":"站源自己的简介"},{"name":"档案 S01E02 4K","url":"two"}]}]""")))
                     "/3/tv/$tvId" -> """{"seasons":[{"season_number":1,"episode_count":2}]}"""

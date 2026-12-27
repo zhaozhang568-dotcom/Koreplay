@@ -102,6 +102,8 @@ class BackgroundEpisodePlaybackTest {
                     onSelectSource = vm::selectSource,
                     onSelectEpisode = vm::selectEpisode,
                     onPlay = vm::play,
+                    onConfirmSharedResume = vm::confirmSharedResume,
+                    onRejectSharedResume = vm::rejectSharedResume,
                     onToggleReversed = vm::toggleReversed,
                     onToggleEpisodeLayout = vm::toggleEpisodeLayout,
                     onToggleSummary = vm::toggleSummary,
@@ -318,6 +320,42 @@ class BackgroundEpisodePlaybackTest {
         val saved = checkNotNull(readHistory())
         assertEquals(0, saved.playIndex)
         assertTrue(saved.playPosition >= 11_000L)
+    }
+
+    @Test fun sharedResumeAfterChangingSiteAndReordering() {
+        val other = "$sourceKey-other"
+        try {
+            instrumentation.runOnMainSync {
+                Hawk.put("mobile_resume_progress", true)
+                checkNotNull(activePlayer()).seekTo(13_000L)
+            }
+            await("Seek failed") { activePlayer()!!.videoView.currentPosition >= 13_000L }
+            server.order = listOf(3, 2, 1)
+            instrumentation.runOnMainSync {
+                checkNotNull(activePlayer()).stopForSwitch()
+                sources[other] = SourceBean().apply {
+                    key = other
+                    name = "第二个站源"
+                    type = 4
+                    api = "http://127.0.0.1:${server.port}/api"
+                    ext = ""
+                }
+                vm.open(
+                    VodItem("show", "后台测试剧", "", "", 2026, "电视剧", "", other, ""),
+                    "第二个站源", {}, { throw AssertionError(it) },
+                )
+            }
+            await("Missing cross-site hint") { vm.state.value.sharedResumeEpisode == 2 }
+            instrumentation.runOnMainSync { vm.confirmSharedResume() }
+            await("Wrong episode or position after changing sites") {
+                vm.state.value.playingEpisodeIndex == 2 && activePlayer()?.playing == true &&
+                    activePlayer()!!.videoView.currentPosition >= 13_000L
+            }
+            assertEquals("episode-1", server.playRequests.last())
+        } finally {
+            instrumentation.runOnMainSync { sources.remove(other) }
+            RoomDataManger.deleteVodRecord(other, VodInfo().apply { id = "show" })
+        }
     }
 
     @Test fun reopeningAfterReorderUsesEpisodeNameAndRoomPosition() {

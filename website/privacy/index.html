@@ -86,7 +86,7 @@
       <section>
         <h3>4. What synchronization changes</h3>
         <p>While connected, Koreplay can add or remove titles from your Trakt watchlist, read watched progress and your personal episode calendar, and add or remove episode watch history. Tracking and untracking a show can also unhide or hide it in your Trakt calendar.</p>
-        <p>For a show you are tracking, a matched episode is automatically marked watched when playback reaches at least 85% of a video whose duration is at least 60 seconds. This watched state is synchronized with Trakt while connected. Unmatched episodes are not reported by this automatic rule. Existing local-only tracking entries can be sent using the separate “Upload local tracking” action.</p>
+        <p>For a show you are tracking, a matched episode is automatically marked watched when playback reaches at least 85% of a video whose duration is at least 60 seconds, when playback completes, or when configured end credits are skipped. This watched state is synchronized with Trakt while connected. Unmatched episodes are not reported by this automatic rule. Existing local-only tracking entries can be sent using the separate “Upload local tracking” action.</p>
         <p>Synchronization may run when you open the app, account page, or calendar, or change tracking information. Pending actions may be stored locally for a later retry. This integration synchronizes account tracking with Trakt; it does not sign you in to TMDB or Douban to synchronize your watch history there.</p>
       </section>
       <section>
@@ -136,7 +136,7 @@
         <h3>3. 可选的 Trakt 授权与同步</h3>
         <p>Trakt 连接由你主动开启。默认通过浏览器打开 Trakt 的 OAuth + PKCE 授权页面，也提供设备码授权。Trakt 密码输入在 Trakt 页面，Koreplay 不要求你在软件内填写该密码。授权后，访问令牌与刷新令牌保存在本机应用偏好数据中，以维持连接。</p>
         <p>接入会读取并保存 Trakt 用户名、显示名称、头像地址、VIP 状态、待看数量限制，以及追更所需的待看列表、剧集观看状态、个人日历、影视条目标识与同步状态。这些数据用于显示已连接账号及同步追更内容。浏览器待授权信息有效期为 15 分钟，完成或取消该流程时会清除；过期后不能继续使用，清除应用存储也会移除残留授权数据。</p>
-        <p>连接期间，你的操作可以增删 Trakt 待看条目、增删剧集观看记录，并读取观看进度与个人日历。追更或取消追更还可能取消隐藏或隐藏该剧的 Trakt 日历条目。已追更且能匹配到季集号的内容，在视频时长不少于 60 秒、播放达到 85% 时自动标记已看，并在连接状态下同步到 Trakt。无法匹配季集号的内容不会按此规则上报。既有的本机独有追更可通过“上传本机追更”单独上传。</p>
+        <p>连接期间，你的操作可以增删 Trakt 待看条目、增删剧集观看记录，并读取观看进度与个人日历。追更或取消追更还可能取消隐藏或隐藏该剧的 Trakt 日历条目。已追更且能匹配到季集号的内容，在视频时长不少于 60 秒、播放达到 85%、自然播完或跳过已设置的片尾时自动标记已看，并在连接状态下同步到 Trakt。无法匹配季集号的内容不会按此规则上报。既有的本机独有追更可通过“上传本机追更”单独上传。</p>
         <p>打开软件、账号页、周历或改变追更信息时可能触发同步，待同步操作可保存在本机以便重试。目前账号追更状态与 Trakt 同步，不会登录 TMDB 或豆瓣并把观看历史同步到它们的账号。</p>
       </section>
       <section>

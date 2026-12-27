@@ -1696,6 +1696,8 @@ fun MobileRoot() {
                     onSelectQuality = detailVm::selectQuality,
                     onSelectEpisode = detailVm::selectEpisode,
                     onPlay = detailVm::play,
+                    onConfirmSharedResume = detailVm::confirmSharedResume,
+                    onRejectSharedResume = detailVm::rejectSharedResume,
                     onRefreshLive = detailVm::refreshLivePlayback,
                     onPreloadProgress = detailVm::onPreloadProgress,
                     onAttachSeamlessDriver = detailVm::attachSeamlessDriver,

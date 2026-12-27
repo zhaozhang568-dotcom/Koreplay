@@ -147,7 +147,11 @@ class PlaybackProgress(
     val episodeIndex: Int?,
     val position: Long,
     val duration: Long,
-)
+) {
+    /** 播放器确认播完或跳过片尾。position 始终保留实际播放位置。 */
+    var completed: Boolean = false
+        internal set
+}
 
 fun interface PlaybackListener {
     fun onProgress(progress: PlaybackProgress)

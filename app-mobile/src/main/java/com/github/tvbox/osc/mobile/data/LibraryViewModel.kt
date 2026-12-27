@@ -1,5 +1,6 @@
 package com.github.tvbox.osc.mobile.data
 
+import com.github.tvbox.osc.mobile.data.history.SharedHistoryStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
@@ -157,12 +158,16 @@ class LibraryViewModel : ViewModel() {
     fun deleteHistory(item: HistoryItem) {
         viewModelScope.launch(Dispatchers.IO) {
             AppDataManager.get().vodRecordDao.delete(item.historyApi, item.vodInfo.sourceKey, item.vodInfo.id)
+            SharedHistoryStore.remove(item.historyApi, item.vodInfo.sourceKey.orEmpty(), item.vodInfo.id)
         }
     }
 
     fun clearHistory() {
         val apiUrl = _state.value.historyApi ?: return
-        viewModelScope.launch(Dispatchers.IO) { AppDataManager.get().vodRecordDao.deleteAll(apiUrl) }
+        viewModelScope.launch(Dispatchers.IO) {
+            AppDataManager.get().vodRecordDao.deleteAll(apiUrl)
+            SharedHistoryStore.remove(apiUrl)
+        }
     }
 
     private fun parseVodInfo(json: String?): VodInfo? = runCatching {

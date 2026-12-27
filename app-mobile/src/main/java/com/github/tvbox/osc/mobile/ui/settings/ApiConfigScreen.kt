@@ -159,9 +159,12 @@ fun ApiConfigScreen(
                 return@syncLocalScriptSources
             }
             val isAggregateActive = LocalScriptSourceStore.isAggregate(vm.activeUrl.value)
-            val switchedOrReloaded = (reloadIfActive && isAggregateActive) ||
-                (result.changed && (isAggregateActive || wasAggregateActive)) ||
-                (wasAggregateActive != isAggregateActive)
+            // 非聚合接口时本地脚本只注入 ApiConfig 站源表，首页 sites 是旧状态快照；
+            // 进接口页的自动同步可能已先登记新文件，手动刷新时 changed=false，
+            // 若不通知首页重铺就会刷不出来、重启才出现。手动刷新/有增删都重铺。
+            val switchedOrReloaded = result.readable && (showFeedback || result.changed ||
+                (reloadIfActive && isAggregateActive) ||
+                (wasAggregateActive != isAggregateActive))
             if (switchedOrReloaded) {
                 onApplied()
             }

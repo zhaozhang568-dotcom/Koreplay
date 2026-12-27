@@ -182,7 +182,10 @@ public class RemoteServer extends NanoHTTPD {
                         synchronized (LocalConfigSources.IO_LOCK) {
                             if (localFile.exists()) {
                                 if (localFile.isFile()) {
-                                    return NanoHTTPD.newChunkedResponse(NanoHTTPD.Response.Status.OK, "application/octet-stream", new FileInputStream(localFile));
+                                    // sources.json 等本地文件每次刷新都要读最新内容，禁止 HTTP 缓存旧副本
+                                    Response response = NanoHTTPD.newChunkedResponse(NanoHTTPD.Response.Status.OK, "application/octet-stream", new FileInputStream(localFile));
+                                    response.addHeader("Cache-Control", "no-store");
+                                    return response;
                                 } else {
                                     return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.OK, NanoHTTPD.MIME_PLAINTEXT, fileList(root, f));
                                 }

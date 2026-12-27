@@ -42,6 +42,12 @@ object PlaybackPrefs {
     private const val KEY_GESTURE_SEEK = "mobile_gesture_seek"
     private const val KEY_GESTURE_LEVEL = "mobile_gesture_level"
     private const val KEY_CONTROL_STYLE = "mobile_player_style"
+    private const val KEY_BADGE_ENABLED = "mobile_badge_enabled"
+    private const val KEY_BADGE_IN_PLAYER = "mobile_badge_in_player"
+    private const val KEY_BADGE_FOLLOW_CONTROLS = "mobile_badge_follow_controls"
+    private const val KEY_BADGE_SHOW_SPEC = "mobile_badge_show_spec"
+    private const val KEY_BADGE_SHOW_PLATFORM = "mobile_badge_show_platform"
+    private const val KEY_BADGE_PACK = "mobile_badge_pack"
 
     const val STYLE_CLASSIC = 0
     const val STYLE_CINEMA = 1
@@ -272,6 +278,40 @@ object PlaybackPrefs {
         get() = Hawk.get(KEY_GESTURE_LEVEL, true)
         set(value) { Hawk.put(KEY_GESTURE_LEVEL, value) }
 
+    // 媒体徽章（播放设置 → 徽章包）：包一层 Compose 状态，改完正在播放的画面立即生效。
+    // 默认全开、彩色包；关掉总开关后全站不再绘制徽章。
+    private val badgeEnabledState = mutableStateOf(runCatching { Hawk.get(KEY_BADGE_ENABLED, true) }.getOrDefault(true))
+    var badgeEnabled: Boolean
+        get() = badgeEnabledState.value
+        set(value) { badgeEnabledState.value = value; Hawk.put(KEY_BADGE_ENABLED, value) }
+
+    private val badgeInPlayerState = mutableStateOf(runCatching { Hawk.get(KEY_BADGE_IN_PLAYER, true) }.getOrDefault(true))
+    var badgeInPlayer: Boolean
+        get() = badgeInPlayerState.value
+        set(value) { badgeInPlayerState.value = value; Hawk.put(KEY_BADGE_IN_PLAYER, value) }
+
+    /** 规格徽章随播放控件显示或隐藏（只管规格徽章，平台 Logo 不受影响） */
+    private val badgeFollowControlsState = mutableStateOf(runCatching { Hawk.get(KEY_BADGE_FOLLOW_CONTROLS, true) }.getOrDefault(true))
+    var badgeFollowControls: Boolean
+        get() = badgeFollowControlsState.value
+        set(value) { badgeFollowControlsState.value = value; Hawk.put(KEY_BADGE_FOLLOW_CONTROLS, value) }
+
+    private val badgeShowSpecState = mutableStateOf(runCatching { Hawk.get(KEY_BADGE_SHOW_SPEC, true) }.getOrDefault(true))
+    var badgeShowSpec: Boolean
+        get() = badgeShowSpecState.value
+        set(value) { badgeShowSpecState.value = value; Hawk.put(KEY_BADGE_SHOW_SPEC, value) }
+
+    private val badgeShowPlatformState = mutableStateOf(runCatching { Hawk.get(KEY_BADGE_SHOW_PLATFORM, true) }.getOrDefault(true))
+    var badgeShowPlatform: Boolean
+        get() = badgeShowPlatformState.value
+        set(value) { badgeShowPlatformState.value = value; Hawk.put(KEY_BADGE_SHOW_PLATFORM, value) }
+
+    /** 徽章包：0 彩色（透明描边彩字），1 白色（透明描边白字） */
+    private val badgePackState = mutableIntStateOf(runCatching { Hawk.get(KEY_BADGE_PACK, 0) }.getOrDefault(0))
+    var badgePack: Int
+        get() = badgePackState.intValue
+        set(value) { badgePackState.intValue = value.coerceIn(0, 1); Hawk.put(KEY_BADGE_PACK, badgePackState.intValue) }
+
     fun reset() {
         Hawk.delete(com.github.tvbox.osc.player.ExoPlayer.VIDEO_DECODE_KEY)
         Hawk.delete(com.github.tvbox.osc.player.ExoPlayer.AUDIO_DECODE_KEY)
@@ -286,10 +326,18 @@ object PlaybackPrefs {
             KEY_RESUME_PROGRESS, KEY_REMEMBER_SPEED,
             KEY_AUTO_FULLSCREEN, KEY_FULLSCREEN_ORIENTATION, KEY_CELLULAR_HINT, KEY_DANMAKU_TOAST, KEY_PAN_LINK_CHECK, KEY_DOUBLE_TAP, KEY_SEEK_STEP,
             KEY_LONG_PRESS_SPEED, KEY_GESTURE_SEEK, KEY_GESTURE_LEVEL,
+            KEY_BADGE_ENABLED, KEY_BADGE_IN_PLAYER, KEY_BADGE_FOLLOW_CONTROLS,
+            KEY_BADGE_SHOW_SPEC, KEY_BADGE_SHOW_PLATFORM, KEY_BADGE_PACK,
         ).forEach { Hawk.delete(it) }
         backgroundPlayState.value = false
         crossAreaMiniState.value = true
         panLinkCheckState.value = true
+        badgeEnabledState.value = true
+        badgeInPlayerState.value = true
+        badgeFollowControlsState.value = true
+        badgeShowSpecState.value = true
+        badgeShowPlatformState.value = true
+        badgePackState.intValue = 0
         controlStyle = STYLE_CLASSIC
         render = 1
         engine = 2

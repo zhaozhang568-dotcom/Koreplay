@@ -21,7 +21,10 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -174,6 +177,12 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
     val gestureSeek = remember(resetKey) { Pref(PlaybackPrefs.gestureSeek) { PlaybackPrefs.gestureSeek = it } }
     val gestureLevel = remember(resetKey) { Pref(PlaybackPrefs.gestureLevel) { PlaybackPrefs.gestureLevel = it } }
     val controlStyle = remember(resetKey) { Pref(PlaybackPrefs.controlStyle) { PlaybackPrefs.controlStyle = it } }
+    val badgeEnabled = remember(resetKey) { Pref(PlaybackPrefs.badgeEnabled) { PlaybackPrefs.badgeEnabled = it } }
+    val badgeInPlayer = remember(resetKey) { Pref(PlaybackPrefs.badgeInPlayer) { PlaybackPrefs.badgeInPlayer = it } }
+    val badgeFollowControls = remember(resetKey) { Pref(PlaybackPrefs.badgeFollowControls) { PlaybackPrefs.badgeFollowControls = it } }
+    val badgeShowSpec = remember(resetKey) { Pref(PlaybackPrefs.badgeShowSpec) { PlaybackPrefs.badgeShowSpec = it } }
+    val badgeShowPlatform = remember(resetKey) { Pref(PlaybackPrefs.badgeShowPlatform) { PlaybackPrefs.badgeShowPlatform = it } }
+    val badgePack = remember(resetKey) { Pref(PlaybackPrefs.badgePack) { PlaybackPrefs.badgePack = it } }
 
     val ijkCodecs = remember {
         runCatching { com.github.tvbox.osc.api.ApiConfig.get().ijkCodes?.map { it.name } }
@@ -214,6 +223,70 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                     { controlStyle.set(it) },
                 )
             }
+        }
+
+        SettingsGroup(
+            "徽章包",
+            footer = "关闭「启用媒体徽章」后，全站不再绘制徽章。规格徽章在播放器左上、平台 Logo 在右上角，两个开关各开各关；随播放控件只管规格徽章。规格按实际播放流识别，识别不到不显示。",
+        ) {
+            SettingsSwitchRow(
+                title = "启用媒体徽章",
+                icon = Icons.Rounded.Star,
+                iconColor = SettingsTint.Red,
+                checked = badgeEnabled.value,
+                onCheckedChange = badgeEnabled::set,
+            )
+            SettingsSwitchRow(
+                title = "在播放器中显示",
+                icon = Icons.Rounded.PlayCircle,
+                iconColor = SettingsTint.Green,
+                checked = badgeInPlayer.value,
+                enabled = badgeEnabled.value,
+                onCheckedChange = badgeInPlayer::set,
+            )
+            SettingsSwitchRow(
+                title = "随播放控件显示或隐藏",
+                icon = Icons.Rounded.Visibility,
+                iconColor = SettingsTint.Green,
+                checked = badgeFollowControls.value,
+                enabled = badgeEnabled.value && badgeInPlayer.value,
+                onCheckedChange = badgeFollowControls::set,
+            )
+            SettingsSwitchRow(
+                title = "显示规格徽章",
+                icon = Icons.Rounded.HighQuality,
+                iconColor = SettingsTint.Purple,
+                subtitle = "分辨率 / HDR / 编码 / 音频，按实际播放流识别",
+                checked = badgeShowSpec.value,
+                enabled = badgeEnabled.value && badgeInPlayer.value,
+                onCheckedChange = badgeShowSpec::set,
+            )
+            SettingsSwitchRow(
+                title = "显示平台 Logo",
+                icon = Icons.Rounded.PlayCircle,
+                iconColor = SettingsTint.Red,
+                subtitle = "腾讯视频 / 爱奇艺 / 优酷 / 芒果TV / 哔哩哔哩等，认不到不显示",
+                checked = badgeShowPlatform.value,
+                enabled = badgeEnabled.value && badgeInPlayer.value,
+                onCheckedChange = badgeShowPlatform::set,
+            )
+            SettingsRow(
+                title = "彩色",
+                subtitle = "透明描边彩字 · 官方平台角标",
+                icon = Icons.Rounded.Star,
+                iconColor = SettingsTint.Purple,
+                value = if (badgePack.value == 0) "已选择" else null,
+                onClick = { badgePack.set(0) },
+            )
+            SettingsRow(
+                title = "白色",
+                subtitle = "透明描边白字 · 白色平台角标",
+                icon = Icons.Rounded.Star,
+                iconColor = SettingsTint.Purple,
+                value = if (badgePack.value == 1) "已选择" else null,
+                onClick = { badgePack.set(1) },
+                divider = false,
+            )
         }
 
         SettingsGroup("渲染与解码", footer = "渲染、内核和缓冲在下次起播时生效，点播和直播通用。") {

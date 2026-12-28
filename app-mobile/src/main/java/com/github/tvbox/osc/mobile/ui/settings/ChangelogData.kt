@@ -8,6 +8,7 @@ object ChangelogData {
     data class Entry(val hash: String, val date: String, val message: String)
 
     val entries: List<Entry> = listOf(
+        Entry("短剧源新版自动顶替旧版", "2026-12-28", "修复本地短剧源换文件名升级后新旧两份同时存在、推荐还走旧源：同家族只保留最新版，选中状态自动迁到新版，不用改名覆盖。"),
         Entry("MPV快进黑屏修复", "2026-12-28", "修复 MPV 播 4K 直链快进后间歇黑屏只有声音：快进后画面自动恢复显示。"),
         Entry("版本升1.7.1", "2026-12-28", "版本号由1.7.0提升至1.7.1，在线更新可识别新版；本版含 MPV 带证书包正经校验、MPV 直链打开失败修复。"),
         Entry("MPV带证书包正经校验", "2026-12-28", "MPV 现在自带证书包播 https 直链，正常链接正经校验；证书对不上的网盘直链开流失败会自动关校验重试，不用手动换内核。"),

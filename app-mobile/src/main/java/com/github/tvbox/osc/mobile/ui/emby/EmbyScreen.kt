@@ -253,7 +253,7 @@ private fun LibraryView(onOpen: (EmbyClient.Item) -> Unit, onProxy: () -> Unit, 
             items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("没有内容", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            else if (selectedLib == null && !searching) -> GalleryHome(
+            selectedLib == null && !searching -> GalleryHome(
                 libraries = libraries,
                 items = items,
                 onOpen = onOpen,

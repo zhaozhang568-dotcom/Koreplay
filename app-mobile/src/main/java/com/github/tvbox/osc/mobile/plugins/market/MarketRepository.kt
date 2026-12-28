@@ -45,10 +45,10 @@ internal class MarketRepository(private val context: Context) {
     private val cacheLock = Any()
     private val network = MarketNetwork()
     // 浏览插件市场直接用影视车自己的市场，地址预填好，不需要用户自己填写；
-    // 旧版本保存的空白或官方 Koreplay 市场地址自动迁移覆盖为影视车官网清单。
+    // 旧版本保存的空白、官方 Koreplay 或第三方（JmwPower 等）市场地址自动迁移覆盖为影视车官网清单。
     val sourceUrl: String get() {
         val saved = preferences.getString("source", DEFAULT_MARKET_SOURCE).orEmpty().trim()
-        if (saved.isNotBlank() && !isOfficialMarketSource(saved)) return saved
+        if (saved.isNotBlank() && !isForeignMarketSource(saved)) return saved
         if (saved != DEFAULT_MARKET_SOURCE) {
             preferences.edit().putString("source", DEFAULT_MARKET_SOURCE).putLong("checkedAt", 0).apply()
             synchronized(cacheLock) { cache.delete() }
@@ -70,7 +70,7 @@ internal class MarketRepository(private val context: Context) {
 
     fun saveSource(source: String, prefix: String) = synchronized(cacheLock) {
         // 留空或填官方地址都直接落到影视车自己的市场，不需要用户自己填写。
-        val effective = source.trim().takeIf { it.isNotBlank() && !isOfficialMarketSource(it) } ?: DEFAULT_MARKET_SOURCE
+        val effective = source.trim().takeIf { it.isNotBlank() && !isForeignMarketSource(it) } ?: DEFAULT_MARKET_SOURCE
         marketDownloadAddress(effective, prefix)
         val changed = effective != sourceUrl
         preferences.edit().putString("source", effective).putString("proxy", prefix).putLong("checkedAt", 0).commit()
@@ -81,6 +81,11 @@ internal class MarketRepository(private val context: Context) {
     fun cachedCatalog(): MarketCatalog? = synchronized(cacheLock) {
         if (sourceUrl.isBlank() || !cache.isFile) null else
             runCatching { parseMarketCatalog(cache.readText(), sourceUrl) }.getOrNull()
+                ?.takeIf { catalog ->
+                    // 旧第三方市场缓存（JmwPower 等）直接丢弃，避免顶着影视车地址显示别家市场。
+                    val name = catalog.name.lowercase()
+                    "jmw" !in name && "dsplayer" !in name
+                } ?: run { cache.delete(); null }
     }
 
     suspend fun loadCatalog(source: String, prefix: String): MarketCatalog {
@@ -228,9 +233,11 @@ internal class MarketRepository(private val context: Context) {
         return true
     }
 
-    private fun isOfficialMarketSource(source: String): Boolean {
+    private fun isForeignMarketSource(source: String): Boolean {
         val value = source.lowercase()
-        return "ingriddaleusag-dotcom" in value || "koreplay-site" in value
+        if ("yingshiche.pages.dev" in value) return false
+        return "ingriddaleusag-dotcom" in value || "koreplay-site" in value ||
+            "jmwpower" in value || "dsplayer" in value || value.endsWith("catalog.json")
     }
 
     companion object {

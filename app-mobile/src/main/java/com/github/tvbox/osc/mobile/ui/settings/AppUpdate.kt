@@ -115,7 +115,7 @@ object AppUpdate {
                         connectTimeout = 15000
                         readTimeout = 30000
                         instanceFollowRedirects = true
-                        setRequestProperty("User-Agent", "Koreplay")
+                        setRequestProperty("User-Agent", "Yingshiche")
                     }
                     if (conn.responseCode !in 200..299) error("HTTP " + conn.responseCode)
                     val total = conn.contentLengthLong

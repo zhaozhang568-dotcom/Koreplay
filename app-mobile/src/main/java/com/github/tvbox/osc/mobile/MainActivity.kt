@@ -53,6 +53,7 @@ import com.github.tvbox.osc.mobile.plugins.market.PluginMarketScreen
 import com.github.tvbox.osc.mobile.plugins.manager.files.FileBrowserScreen
 import com.github.tvbox.osc.mobile.plugins.manager.files.FileBrowserViewModel
 import com.github.tvbox.osc.mobile.plugins.manager.files.BrowserFile
+import com.github.tvbox.osc.mobile.ui.settings.AppUpdate
 import com.github.tvbox.osc.mobile.ui.theme.KoreplayTheme
 import com.github.tvbox.osc.mobile.ui.theme.ThemeState
 import com.github.tvbox.osc.mobile.ui.theme.isDark
@@ -85,6 +86,7 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
     private var showingHostManager = false
     private var homeUpdateUiRegistered = false
     private var legacyHomeUpdateDialog: android.app.AlertDialog? = null
+    private var appUpdateDialog: android.app.AlertDialog? = null
     /**
      * When the main UI plugin is mounted, the host manager is shown as a Compose
      * overlay so opening it does not replace MobileRoot and lose its navigation
@@ -181,6 +183,9 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
             _pendingPush.compareAndSet(request, null)
         }
 
+        /** 每个进程只自动查一次，切后台再回来、转屏重建都不重复弹。 */
+        private val appUpdateCheckedThisProcess = java.util.concurrent.atomic.AtomicBoolean(false)
+
         private val _externalScriptUris = MutableSharedFlow<List<Uri>>(
             replay = 1,
             extraBufferCapacity = 8,
@@ -246,6 +251,7 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
         }
         pluginMarket.refresh()
         observeLegacyHomeUpdates()
+        checkAppUpdateOnLaunch()
         if (!com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability("ui")) {
             if (savedInstanceState?.getBoolean("host-manager") == true) showPluginManager(savedInstanceState.getBoolean("host-market")) else showFileBrowser()
             return
@@ -319,6 +325,83 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
                 if (intent.data?.scheme.equals("push", ignoreCase = true)) enqueuePush(intent.dataString)
             }
             com.github.tvbox.osc.event.Actions.PUSH -> enqueuePush(intent.getStringExtra("url"))
+        }
+    }
+
+
+    /** 打开 App 后后台查一次正式版；有新版才弹框，稍后下次冷启动再提醒。 */
+    private fun checkAppUpdateOnLaunch() {
+        if (com.github.tvbox.osc.mobile.BuildConfig.DEBUG) return
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                if (appUpdateCheckedThisProcess.get()) return@repeatOnLifecycle
+                // 等首屏和启动弹窗先落稳，避免刚打开就被更新框盖住。
+                delay(3500)
+                if (!appUpdateCheckedThisProcess.compareAndSet(false, true)) return@repeatOnLifecycle
+                val release = runCatching { AppUpdate.check() }.getOrNull() ?: return@repeatOnLifecycle
+                if (isFinishing || isDestroyed || appUpdateDialog?.isShowing == true) return@repeatOnLifecycle
+                if (!AppUpdate.shouldAutoPrompt(this@MainActivity, release)) return@repeatOnLifecycle
+                showAppUpdateDialog(release)
+            }
+        }
+    }
+
+    private fun showAppUpdateDialog(release: AppUpdate.Release) {
+        val currentVersion = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        }.getOrDefault("")
+        val newVersionLabel = if (release.version.isNotBlank()) "v${release.version}" else "build ${release.build}"
+        val notes = release.notes
+            .replace(Regex("(?m)^#{1,6}\\s*"), "")
+            .replace(Regex("\\[([^]]+)]\\([^)]+\\)"), "$1")
+            .replace("**", "")
+            .trim()
+            .take(1200)
+            .ifBlank { "修复已知问题并提升稳定性。" }
+        val message = buildString {
+            if (currentVersion.isNotBlank()) append("当前版本 v").append(currentVersion).append("\\n")
+            append("新版本 ").append(newVersionLabel)
+            if (release.version.isNotBlank()) append("（build ").append(release.build).append("）")
+            append("\\n\\n").append(notes)
+        }
+        var downloading = false
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("发现新版本 $newVersionLabel")
+            .setMessage(message)
+            .setPositiveButton("立即更新", null)
+            .setNegativeButton("稍后", null)
+            .setNeutralButton("不再提醒此版本") { _, _ -> AppUpdate.ignoreBuild(this, release) }
+            .setOnDismissListener { if (appUpdateDialog === it) appUpdateDialog = null }
+            .create()
+        appUpdateDialog = dialog
+        dialog.show()
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (downloading) return@setOnClickListener
+            downloading = true
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).isEnabled = false
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).isEnabled = false
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).isEnabled = false
+            dialog.setMessage(message + "\\n\\n准备下载...")
+            lifecycleScope.launch {
+                runCatching {
+                    AppUpdate.downloadAndInstall(this@MainActivity, release) { progress ->
+                        if (dialog.isShowing) dialog.setMessage(message + "\\n\\n" + progress)
+                    }
+                }.onSuccess {
+                    if (dialog.isShowing) dialog.dismiss()
+                }.onFailure {
+                    downloading = false
+                    if (dialog.isShowing) {
+                        dialog.setMessage(message + "\\n\\n下载失败，请检查网络后重试。")
+                        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).apply {
+                            text = "重试更新"
+                            isEnabled = true
+                        }
+                        dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).isEnabled = true
+                        dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).isEnabled = true
+                    }
+                }
+            }
         }
     }
 
@@ -617,6 +700,8 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
     override fun onDestroy() {
         legacyHomeUpdateDialog?.dismiss()
         legacyHomeUpdateDialog = null
+        appUpdateDialog?.dismiss()
+        appUpdateDialog = null
         onSpiderFinish = null
         uiPlugin?.unmount(this)
         uiPlugin = null

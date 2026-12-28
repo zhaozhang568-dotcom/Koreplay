@@ -254,9 +254,9 @@ private class Tab private constructor(
         val Channel = Tab("channel", "频道", Icons.Outlined.LiveTv, Icons.Rounded.LiveTv, 30)
         val ShortDrama = Tab("shortDrama", "短剧", Icons.Outlined.Movie, Icons.Rounded.Movie, 40)
         val Settings = Tab("settings", "设置", Icons.Outlined.Settings, Icons.Rounded.Settings, 100)
-        /** VPM 固定「扩展」tab：全部模块集中在一个列表页，不再每模块占一个底栏按钮。 */
+        /** VPM「扩展」页标识：入口藏进设置（Page.VpmExtensions），不再进底栏。 */
         val Extensions = Tab("vpmExtensions", "扩展", Icons.Rounded.Extension, Icons.Rounded.Extension, 50)
-        private val builtins = listOf(Home, Emby, Music, Channel, ShortDrama, Settings) // AI 不进底栏，从设置/AI助手进；扩展 tab 有启用模块时才追加
+        private val builtins = listOf(Home, Emby, Music, Channel, ShortDrama, Settings) // AI 不进底栏，从设置/AI助手进；VPM 扩展也不进底栏，从设置→扩展模块进
 
         fun of(tab: com.github.tvbox.osc.mobile.extension.NavTab) =
             Tab("ext:" + tab.id, tab.label, tab.icon, tab.activeIcon, tab.order, tab)
@@ -268,7 +268,7 @@ private class Tab private constructor(
     }
 }
 
-private enum class Page { Tabs, Detail, ApiList, LiveConfig, TmdbConfig, TmdbSourceMatch, Extension, SpecialSources, ThemeSetting, RfwTheme, NavigationSetting, DanmakuStyleSetting, PlaybackSetting, AiSubtitle, EpisodeRuleSetting, WallpaperSetting, Changelog, Contributors, Sponsors, CacheManage, Downloads, LogSettings, BackupSync, WallpaperLibrary, NodeWebview, Search, Favorite, History, SourceFolder }
+private enum class Page { Tabs, Detail, ApiList, LiveConfig, TmdbConfig, TmdbSourceMatch, Extension, SpecialSources, ThemeSetting, RfwTheme, NavigationSetting, DanmakuStyleSetting, PlaybackSetting, AiSubtitle, EpisodeRuleSetting, WallpaperSetting, Changelog, Contributors, Sponsors, CacheManage, Downloads, LogSettings, BackupSync, VpmExtensions, WallpaperLibrary, NodeWebview, Search, Favorite, History, SourceFolder }
 
 /** TMDB 页面栈：Detail 可叠加 Person/Season/新 Detail */
 internal sealed interface TmdbRoute {
@@ -358,11 +358,8 @@ fun MobileRoot() {
             .onFailure { vpmLog("moduleTabs failed", it) }
             .getOrDefault(emptyList())
     }
-    val vpmModules by VpmRuntime.modules.collectAsStateWithLifecycle()
-    val vpmTabEntries = remember(vpmModules) {
-        if (vpmModules.any { it.enabled && it.hasEntry }) listOf(Tab.Extensions)
-        else emptyList()
-    }
+    // VPM 入口藏进设置（设置→扩展模块），不再占底栏；模块列表页走 Page.VpmExtensions。
+    val vpmTabEntries: List<Tab> = emptyList()
     var showVpmEntries by remember { mutableStateOf(false) }
     var vpmLongPressTarget by remember {
         mutableStateOf<Pair<VodItem, List<VpmMenu>>?>(null)
@@ -1413,7 +1410,7 @@ fun MobileRoot() {
             Page.WallpaperLibrary, Page.DanmakuStyleSetting, Page.AiSubtitle,
             Page.EpisodeRuleSetting, Page.TmdbConfig, Page.TmdbSourceMatch,
             Page.SpecialSources, Page.Changelog, Page.Contributors,
-            Page.CacheManage, Page.LogSettings, Page.BackupSync -> "host.settings"
+            Page.CacheManage, Page.LogSettings, Page.BackupSync, Page.VpmExtensions -> "host.settings"
             else -> "host.vod"
         }
     }
@@ -1606,7 +1603,7 @@ fun MobileRoot() {
                 page == Page.LiveConfig ||
                 page == Page.Extension ||
                 page == Page.WallpaperSetting || page == Page.SpecialSources || page == Page.ThemeSetting || page == Page.RfwTheme || page == Page.DanmakuStyleSetting || page == Page.PlaybackSetting || page == Page.AiSubtitle ||
-                page == Page.Changelog || page == Page.Contributors || page == Page.Sponsors || page == Page.CacheManage || page == Page.Downloads || page == Page.LogSettings || page == Page.BackupSync ||
+                page == Page.Changelog || page == Page.Contributors || page == Page.Sponsors || page == Page.CacheManage || page == Page.Downloads || page == Page.LogSettings || page == Page.BackupSync || page == Page.VpmExtensions ||
                 page == Page.Search || page == Page.Favorite || page == Page.History -> {
                 navForward = false
                 page = Page.Tabs
@@ -1964,6 +1961,10 @@ fun MobileRoot() {
                                 onLogSettings = {
                                     navForward = true
                                     page = Page.LogSettings
+                                },
+                                onVpmExtensions = {
+                                    navForward = true
+                                    page = Page.VpmExtensions
                                 },
                             )
 
@@ -2431,6 +2432,13 @@ fun MobileRoot() {
                     navForward = false
                     page = Page.Tabs
                 })
+            }
+
+            // VPM 扩展模块列表：入口在设置里，不占底栏
+            Page.VpmExtensions -> WallpaperBackground(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().tabContentPadding()) {
+                    com.github.tvbox.osc.mobile.plugins.vpm.VpmExtensionsScreen()
+                }
             }
 
             Page.Changelog -> WallpaperBackground(Modifier.fillMaxSize()) {

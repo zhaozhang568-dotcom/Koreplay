@@ -3,12 +3,7 @@ package com.github.tvbox.osc.mobile.ext.comic
 import com.github.tvbox.osc.mobile.reading.ui.ReadingFullscreen
 
 /**
- * 阅读器是否正在占用整屏。
- *
- * 由 [PluginEntry] 登记的 NavTab.hideNavigation 读取，[com.github.tvbox.osc.mobile.ext.comic.ui.ComicReaderScreen]
- * 进入时置 true、退出时置 false，宿主会在重组时收起底部导航。
- * 状态托管在宿主（com.github.tvbox.osc.mobile.reading.ui.ReadingFullscreen），与小说/听书共用一处，
- * 避免扩展之间互相引用。
+ * 漫画阅读器全屏与二级页导航栏隐藏状态，托管于宿主 [ReadingFullscreen]。
  */
 object ComicFullscreen {
     private const val TAG = "comic"
@@ -18,4 +13,13 @@ object ComicFullscreen {
         set(value) {
             ReadingFullscreen.set(TAG, value)
         }
+
+    var navHidden: Boolean
+        get() = ReadingFullscreen.isNavHidden(TAG)
+        set(value) {
+            ReadingFullscreen.setNavHidden(TAG, value)
+        }
+
+    val shouldHideHostNav: Boolean
+        get() = ReadingFullscreen.shouldHideHostNav(TAG)
 }

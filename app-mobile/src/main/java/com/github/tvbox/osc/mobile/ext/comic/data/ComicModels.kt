@@ -9,6 +9,7 @@ data class ComicSource(
     val api: String,
     val header: Map<String, String> = emptyMap(),
     val ext: String = "",
+    @Transient val episodeBook: com.github.tvbox.osc.mobile.data.EpisodeReading? = null,
 )
 
 /** 分类页签 */

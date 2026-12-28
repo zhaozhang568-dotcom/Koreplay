@@ -46,12 +46,16 @@ enum class NovelFont(val key: String, val label: String) {
     }
 }
 
-enum class NovelTheme(val key: String, val label: String, val bg: Color, val fg: Color) {
-    Paper("paper", "纸黄", Color(0xFFF6EEDC), Color(0xFF3A3226)),
-    White("white", "白纸", Color(0xFFFDFDFD), Color(0xFF222222)),
-    Green("green", "护眼", Color(0xFFCCE8CF), Color(0xFF23301F)),
-    Night("night", "夜间", Color(0xFF121212), Color(0xFFB9B9B9)),
+enum class NovelTheme(val key: String, val label: String, val bg: Color, val fg: Color, val accent: Color) {
+    Paper("paper", "米黄", Color(0xFFF6EFE0), Color(0xFF2E261D), Color(0xFFA85B32)),
+    White("white", "素白", Color(0xFFFAFAFC), Color(0xFF1E2026), Color(0xFF2E5C8A)),
+    Green("green", "护眼", Color(0xFFD6EBD6), Color(0xFF1D2D1E), Color(0xFF28664B)),
+    Sepia("sepia", "羊皮", Color(0xFFEBE0CB), Color(0xFF35291B), Color(0xFF8F5528)),
+    Night("night", "墨夜", Color(0xFF121316), Color(0xFFC5C7CF), Color(0xFFE2B583)),
+    Slate("slate", "静蓝", Color(0xFF141B26), Color(0xFFBCC7DA), Color(0xFF8FB4E8)),
     ;
+
+    val isNight: Boolean get() = this == Night || this == Slate
 
     companion object {
         fun of(key: String): NovelTheme = entries.firstOrNull { it.key == key } ?: Paper
@@ -77,6 +81,21 @@ enum class NovelBgFit(val key: String, val label: String) {
 
     companion object {
         fun of(key: String): NovelBgFit = entries.firstOrNull { it.key == key } ?: Cover
+    }
+}
+
+/** 小说翻页模式：仿真 3D 卷页 / 覆盖滑动 / 左右平移 / 上下滚动 */
+enum class NovelFlipMode(val key: String, val label: String) {
+    Simulation("simulation", "仿真"),
+    Cover("cover", "覆盖"),
+    Slide("slide", "平移"),
+    Scroll("scroll", "滚动"),
+    ;
+
+    val isPaged: Boolean get() = this != Scroll
+
+    companion object {
+        fun of(key: String): NovelFlipMode = entries.firstOrNull { it.key == key } ?: Simulation
     }
 }
 
@@ -120,6 +139,7 @@ object NovelStore {
     private const val KEY_BG_FIT = "novel_bg_fit"
     private const val KEY_FONT_KEY = "novel_font_key"
     private const val KEY_FONTS = "novel_custom_fonts_v1"
+    private const val KEY_FLIP_MODE = "novel_flip_mode"
     private const val KEY_TTS_ENGINE = "novel_tts_engine"
     private const val KEY_TTS_SPEED = "novel_tts_speed"
 
@@ -253,6 +273,10 @@ object NovelStore {
     fun theme(): NovelTheme = NovelTheme.of(read(KEY_THEME))
 
     fun setTheme(theme: NovelTheme) = write(KEY_THEME, theme.key)
+
+    fun flipMode(): NovelFlipMode = NovelFlipMode.of(read(KEY_FLIP_MODE))
+
+    fun setFlipMode(mode: NovelFlipMode) = write(KEY_FLIP_MODE, mode.key)
 
     /** 自选背景图（应用私有目录里的文件路径）；空串表示用主题纯色 */
     fun bgImage(): String = read(KEY_BG_IMAGE)

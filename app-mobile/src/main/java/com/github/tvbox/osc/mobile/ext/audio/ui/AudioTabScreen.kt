@@ -1,11 +1,16 @@
 package com.github.tvbox.osc.mobile.ext.audio.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.github.tvbox.osc.mobile.ext.audio.AudioFullscreen
 import com.github.tvbox.osc.mobile.ext.audio.data.AudioPlayback
 import com.github.tvbox.osc.mobile.ext.audio.data.AudioProgress
 import com.github.tvbox.osc.mobile.ext.audio.data.AudioRepository
@@ -26,13 +32,14 @@ import com.github.tvbox.osc.mobile.reading.data.ReadingDetail
 import com.github.tvbox.osc.mobile.reading.data.ReadingItem
 import com.github.tvbox.osc.mobile.reading.data.ReadingSource
 import com.github.tvbox.osc.mobile.reading.ui.DownloadCenterScreen
+import com.github.tvbox.osc.mobile.reading.ui.ReadingDomain
 import com.github.tvbox.osc.mobile.reading.ui.ReadingLoading
-import com.github.tvbox.osc.mobile.reading.ui.ReadingShelfScreen
 import com.github.tvbox.osc.mobile.reading.ui.ReadingSearchScreen
+import com.github.tvbox.osc.mobile.reading.ui.ReadingShelfScreen
 import com.github.tvbox.osc.mobile.reading.ui.rememberReadingSearchState
 import kotlinx.coroutines.launch
 
-/** 听书 tab 内部路由：首页 → 详情 → 播放器，外加搜索与历史 */
+/** 听书 tab 内部路由：首页 → 专辑详情 → 沉浸播放器，外加搜索、收藏书架、下载与历史 */
 internal sealed interface AudioRoute {
     object Home : AudioRoute
     object Search : AudioRoute
@@ -50,7 +57,7 @@ internal fun AudioTabScreen(bottomPadding: Dp) {
     val scope = rememberCoroutineScope()
     var route by remember { mutableStateOf<AudioRoute>(AudioRoute.Home) }
     var resuming by remember { mutableStateOf(false) }
-    // 从悬浮播放条进来：直接落到播放页
+
     LaunchedEffect(AudioPlayback.openRequest) {
         if (AudioPlayback.openRequest && AudioPlayback.alive) {
             AudioPlayback.openRequest = false
@@ -59,6 +66,7 @@ internal fun AudioTabScreen(bottomPadding: Dp) {
             AudioPlayback.openRequest = false
         }
     }
+
     val searchState = rememberReadingSearchState(state.sources, state.source, "听书") { source, word, page ->
         AudioRepository.search(source, word, page)
     }
@@ -100,91 +108,105 @@ internal fun AudioTabScreen(bottomPadding: Dp) {
         }
     }
 
-    // 有迷你播放条时，列表底部多让出一块，避免最后一条被压住
     val miniBarShown = route != AudioRoute.Play && AudioPlayback.alive
-    val contentPadding = if (miniBarShown) bottomPadding + 78.dp else bottomPadding
+    val homeBottomPadding = if (miniBarShown) bottomPadding + 78.dp else bottomPadding
+    val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val subpageBottom = if (miniBarShown) systemBottom + 78.dp else systemBottom
 
-    BackHandler(enabled = route != AudioRoute.Home) {        state.revision += 1
-        route = when (val current = route) {
+    LaunchedEffect(route) {
+        AudioFullscreen.navHidden = route != AudioRoute.Home
+    }
+    DisposableEffect(Unit) {
+        onDispose { AudioFullscreen.navHidden = false }
+    }
+
+    BackHandler(enabled = route != AudioRoute.Home) {
+        state.revision += 1
+        route = when (route) {
             AudioRoute.Play -> AudioPlayback.item?.let { AudioRoute.Detail(it) } ?: AudioRoute.Home
             else -> AudioRoute.Home
         }
     }
 
     Box(Modifier.fillMaxSize()) {
-        when (val current = route) {
-            AudioRoute.Home -> AudioHomeScreen(
-                state = state,
-                bottomPadding = contentPadding,
-                onOpen = { item -> route = AudioRoute.Detail(item) },
-                onSearch = { route = AudioRoute.Search },
-                onHistory = { route = AudioRoute.History },
-                onShelf = { route = AudioRoute.Shelf },
-                onDownloads = { route = AudioRoute.Downloads },
-            )
+        Crossfade(targetState = route, animationSpec = tween(180), label = "audioRoute") { current ->
+            when (current) {
+                AudioRoute.Home -> AudioHomeScreen(
+                    state = state,
+                    bottomPadding = homeBottomPadding,
+                    onOpen = { item -> route = AudioRoute.Detail(item) },
+                    onResume = ::resume,
+                    onOpenPlayer = { if (AudioPlayback.alive) route = AudioRoute.Play },
+                    onSearch = { route = AudioRoute.Search },
+                    onHistory = { route = AudioRoute.History },
+                    onShelf = { route = AudioRoute.Shelf },
+                    onDownloads = { route = AudioRoute.Downloads },
+                )
 
-            AudioRoute.Shelf -> ReadingShelfScreen(
-                title = "书架",
-                items = AudioStore.shelf(),
-                bottomPadding = contentPadding,
-                onBack = {
-                    state.revision += 1
-                    route = AudioRoute.Home
-                },
-                onOpen = { item -> route = AudioRoute.Detail(item) },
-                onRemove = { item ->
-                    AudioStore.toggleShelf(item)
-                    state.revision += 1
-                },
-            )
+                AudioRoute.Shelf -> ReadingShelfScreen(
+                    title = "听书收藏",
+                    items = AudioStore.shelf(),
+                    bottomPadding = subpageBottom,
+                    onBack = {
+                        state.revision += 1
+                        route = AudioRoute.Home
+                    },
+                    onOpen = { item -> route = AudioRoute.Detail(item) },
+                    onRemove = { item ->
+                        AudioStore.toggleShelf(item)
+                        state.revision += 1
+                    },
+                    domain = ReadingDomain.Audio,
+                    progressHint = { item -> AudioStore.progress(item.sourceKey, item.id)?.hint },
+                )
 
-            AudioRoute.Downloads -> DownloadCenterScreen(
-                bottomPadding = contentPadding,
-                onBack = { route = AudioRoute.Home },
-            )
+                AudioRoute.Downloads -> DownloadCenterScreen(
+                    bottomPadding = subpageBottom,
+                    onBack = { route = AudioRoute.Home },
+                )
 
-            AudioRoute.Search -> ReadingSearchScreen(
-                state = searchState,
-                kind = "听书",
-                bottomPadding = contentPadding,
-                onBack = { route = AudioRoute.Home },
-                onOpen = { item -> route = AudioRoute.Detail(item) },
-            )
+                AudioRoute.Search -> ReadingSearchScreen(
+                    state = searchState,
+                    kind = "听书",
+                    bottomPadding = subpageBottom,
+                    onBack = { route = AudioRoute.Home },
+                    onOpen = { item -> route = AudioRoute.Detail(item) },
+                    domain = ReadingDomain.Audio,
+                )
 
-            AudioRoute.History -> AudioHistoryScreen(
-                bottomPadding = contentPadding,
-                onBack = { route = AudioRoute.Home },
-                onResume = ::resume,
-            )
+                AudioRoute.History -> AudioHistoryScreen(
+                    bottomPadding = subpageBottom,
+                    onBack = { route = AudioRoute.Home },
+                    onResume = ::resume,
+                )
 
-            is AudioRoute.Detail -> AudioDetailScreen(
-                source = sourceOf(current.item.sourceKey),
-                item = current.item,
-                bottomPadding = contentPadding,
-                onBack = {
-                    state.revision += 1
-                    route = AudioRoute.Home
-                },
-                onPlay = { detail, chapterIndex, positionMs ->
-                    start(detail, chapterIndex, positionMs)
-                },
-                onChanged = { state.revision += 1 },
-            )
+                is AudioRoute.Detail -> AudioDetailScreen(
+                    source = sourceOf(current.item.sourceKey),
+                    item = current.item,
+                    bottomPadding = systemBottom,
+                    onBack = {
+                        state.revision += 1
+                        route = AudioRoute.Home
+                    },
+                    onPlay = { detail, chapterIndex, positionMs ->
+                        start(detail, chapterIndex, positionMs)
+                    },
+                    onChanged = { state.revision += 1 },
+                )
 
-            AudioRoute.Play -> AudioPlayerScreen(
-                onBack = {
-                    AudioPlayback.saveProgress()
-                    state.revision += 1
-                    route = AudioPlayback.item?.let { AudioRoute.Detail(it) } ?: AudioRoute.Home
-                },
-            )
+                AudioRoute.Play -> AudioPlayerScreen(
+                    onBack = {
+                        AudioPlayback.saveProgress()
+                        state.revision += 1
+                        route = AudioPlayback.item?.let { AudioRoute.Detail(it) } ?: AudioRoute.Home
+                    },
+                )
+            }
         }
-
-        // 悬浮播放条由宿主根布局统一挂载（切 tab 也不会消失），这里只留底部让位
 
         if (resuming) {
             Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
-                ReadingLoading("正在加载上次进度…")
+                ReadingLoading("正在连接音频进度…")
             }
         }
     }

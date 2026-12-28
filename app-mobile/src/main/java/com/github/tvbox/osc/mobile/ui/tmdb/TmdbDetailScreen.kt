@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -119,6 +120,7 @@ internal fun TmdbDetailScreen(
     onInlineEpisodeClick: () -> Unit = {},
     hazeState: dev.chrisbanes.haze.HazeState? = null,
     previewPlayback: TmdbPreviewPlayback? = null,
+    onSourcePicked: (SourceSearchItem) -> Unit = {},
 ) {
     val binding = TmdbPlaybackBinding.from(tmdbId, isMovie, vodRef)
     val vm: TmdbDetailViewModel = viewModel(key = binding.viewModelKey)
@@ -127,6 +129,14 @@ internal fun TmdbDetailScreen(
     LaunchedEffect(vm, binding, vodRef) { vm.start(tmdbId, isMovie, vodRef) }
 
     val state by vm.state.collectAsStateWithLifecycle()
+    var searching by remember(binding) { mutableStateOf(false) }
+    val searchSources: () -> Unit = { searching = true }
+    if (searching) {
+        TmdbSourceSearchSheet(state.title.ifBlank { vodRef?.vodName.orEmpty() }, { searching = false }) {
+            searching = false
+            onSourcePicked(it)
+        }
+    }
     val context = LocalContext.current
     val screenW = LocalConfiguration.current.screenWidthDp.dp
     val screenH = LocalConfiguration.current.screenHeightDp.dp
@@ -195,6 +205,7 @@ internal fun TmdbDetailScreen(
                     TmdbStyle2Page(
                         tmdbId, isMovie, vm, vodRef, inlineCanShowEpisodes, previewPlayback,
                         tmdbActions, onPlay, onBack, onOpenItem, onOpenEditMatch, onInlineEpisodeClick,
+                        onSearchSource = searchSources,
                         trailers = trailers, onTrailer = { selectedTrailer = it }, previewEnabled = previewEnabled,
                         onOpenPerson = onOpenPerson,
                         onSkip = onSkipTmdb?.takeIf { vodRef != null }, onAction = { openAction = it }, onArtwork = { portraitArtwork.value = it },
@@ -269,6 +280,7 @@ internal fun TmdbDetailScreen(
                 screenHeight = screenH,
                 onBack = onBack,
                 onPlay = onPlay,
+                onSearchSource = searchSources,
                 onEditMatch = onOpenEditMatch,
                 onEpisodes = onInlineEpisodeClick,
                 actions = tmdbActions,
@@ -436,6 +448,7 @@ internal fun TmdbDetailScreen(
             hasVod = vodRef != null,
             hasRefreshable = vm.hasRefreshableArtwork,
             onBack = onBack,
+            onSearchSource = searchSources,
             onEditMatch = onOpenEditMatch,
             onRefresh = {
                 val msg = vm.refreshArtwork(isPortraitScreen, isPortraitScreen)
@@ -522,6 +535,7 @@ private fun TopBar(
     hasVod: Boolean,
     hasRefreshable: Boolean,
     onBack: () -> Unit,
+    onSearchSource: () -> Unit,
     onEditMatch: () -> Unit,
     onRefresh: () -> Unit,
 ) {
@@ -551,6 +565,7 @@ private fun TopBar(
         ) {
             GlassIconButton(icon = Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = "返回", onClick = onBack)
             Spacer(Modifier.weight(1f))
+            GlassIconButton(icon = Icons.Rounded.Search, contentDescription = "搜索站源", onClick = onSearchSource)
             if (hasVod) {
                 GlassIconButton(icon = Icons.Rounded.Edit, contentDescription = "编辑匹配", onClick = onEditMatch)
             }

@@ -17,6 +17,16 @@ data class AudioTrack(val url: String, val title: String = "", val headers: Map<
  */
 object AudioRepository {
 
+    private const val MAX_DETAIL_CACHE = 16
+
+    private val detailCache = object : LinkedHashMap<String, com.github.tvbox.osc.mobile.reading.data.ReadingDetail>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, com.github.tvbox.osc.mobile.reading.data.ReadingDetail>?): Boolean =
+            size > MAX_DETAIL_CACHE
+    }
+
+    fun cachedDetail(source: ReadingSource, id: String): com.github.tvbox.osc.mobile.reading.data.ReadingDetail? =
+        synchronized(detailCache) { detailCache[source.key + "|" + id] }
+
     suspend fun home(source: ReadingSource) =
         withContext(Dispatchers.IO) { DrpyReadingSite.home(source) }
 
@@ -36,7 +46,18 @@ object AudioRepository {
     suspend fun detail(
         source: ReadingSource,
         id: String,
-    ) = withContext(Dispatchers.IO) { DrpyReadingSite.detail(source, id) }
+        forceRefresh: Boolean = false,
+    ) = withContext(Dispatchers.IO) {
+        val key = source.key + "|" + id
+        if (!forceRefresh) {
+            synchronized(detailCache) { detailCache[key] }?.let { return@withContext it }
+        }
+        val loaded = DrpyReadingSite.detail(source, id)
+        if (loaded.chapters.isNotEmpty() || loaded.item.name.isNotBlank()) {
+            synchronized(detailCache) { detailCache[key] = loaded }
+        }
+        loaded
+    }
 
     /** 取一章的音频地址 */
     suspend fun track(

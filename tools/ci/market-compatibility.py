@@ -39,9 +39,11 @@ def host_result(checker, plugin, host):
     abi = plugin["abis"][0]
     if abi not in host["abis"]:
         return None
-    guard = next((f["sha256"] for f in host["files"] if f["path"] == f"lib/{abi}/libmobile_guard.so"), None)
-    if guard is None or guard != plugin.get("guardSha256"):
-        return "incompatible"
+    if host["pluginSystem"].get("acceptsSignedGuardChanges") is not True:
+        path = f"lib/{abi}/libmobile_guard.so"
+        guard = next((item["sha256"] for item in host["files"] if item["path"] == path), None)
+        if not guard or plugin.get("guardSha256") != guard:
+            return "incompatible"
     try:
         checker.check_plugin_compatibility(plugin, host)
     except ValueError:
@@ -94,13 +96,14 @@ def annotate(catalog, *reports):
             previous = plugins.get(package["sha256"], {})
             plugins[package["sha256"]] = {**package, "hostChecks": {
                 **previous.get("hostChecks", {}), **package["hostChecks"]}}
-    host_rows = [r for e in catalog["entries"] if e["kind"] == "host" for r in e["versions"]]
+    entries = catalog.get("currentEntries", catalog["entries"])
+    host_rows = [r for e in entries if e["kind"] == "host" for r in e["versions"]]
     for row in host_rows:
         host = hosts.get(row["sha256"].lower())
         if host and (host["version"] != row["version"].removeprefix("v") or
                      row["abi"] not in ("all", "universal", "any", *host["abis"])):
             raise ValueError("Host catalog row disagrees with its signed APK")
-    for entry in catalog["entries"]:
+    for entry in entries:
         if entry["kind"] != "plugin":
             continue
         for row in entry["versions"]:
@@ -131,7 +134,7 @@ def save(path, data):
 def scan_catalog(path, report_path=None, release_report=None):
     catalog = json.loads(path.read_text(encoding="utf-8"))
     host_paths, plugin_paths = [], []
-    for entry in catalog["entries"]:
+    for entry in catalog.get("currentEntries", catalog["entries"]):
         for row in entry["versions"]:
             package = local_package(path, row)
             if package is not None:

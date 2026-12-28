@@ -66,7 +66,21 @@ class PluginReuseTests(unittest.TestCase):
         self.assertIn("ijk/armeabi-v7a", reused)
         self.assertEqual(decisions[key], "native-or-asset-content-changed")
 
-    def test_guard_change_reseals_even_when_content_digest_is_identical(self):
+    def test_signed_guard_change_preserves_package_only_on_capable_host(self):
+        market = tool("market-compatibility")
+        key = "ijk/arm64-v8a"
+        self.old[key]["guardSha256"] = "a" * 64
+        self.candidates[key]["guardSha256"] = "b" * 64
+        self.catalog["files"] = [{"path": "lib/arm64-v8a/libmobile_guard.so", "sha256": "a" * 64}]
+        self.assertEqual(market.host_result(verify, self.candidates[key], self.catalog), "incompatible")
+        self.catalog["pluginSystem"]["acceptsSignedGuardChanges"] = True
+        self.catalog["files"][0]["sha256"] = "b" * 64
+        self.assertEqual(market.host_result(verify, self.old[key], self.catalog), "passed")
+        self.assertIn(key, self.choose()[0])
+        self.old[key]["compatibility"]["keyId"] = "c" * 64
+        self.assertNotIn(key, self.choose()[0])
+
+    def test_legacy_guard_change_reseals_even_when_content_digest_is_identical(self):
         key = "ijk/arm64-v8a"
         self.old[key]["guardSha256"] = "a" * 64
         self.candidates[key]["guardSha256"] = "b" * 64
@@ -131,6 +145,20 @@ class PluginReuseTests(unittest.TestCase):
         self.eligible.clear()
         self.old.clear()
         self.assertEqual(self.choose()[0], [])
+
+    def test_ui_must_keep_apis_used_by_installed_zhuiju(self):
+        extension = self.plugin("zhuiju", "arm64-v8a")
+        extension["pluginVersion"] = "1.0.12"
+        extension["compatibility"]["imports"]["ui"] = symbols("ui-call")
+        ui = self.candidates["ui/arm64-v8a"]
+        ui["pluginVersion"] = "1.0.23"
+        old = {"zhuiju/arm64-v8a": extension}
+        new = {"ui/arm64-v8a": ui}
+        reuse.check_rolling_upgrade(old, new, verify)
+        ui["compatibility"]["exports"] = symbols("other")
+        for before, after in ((old, new), (new, old)):
+            with self.assertRaisesRegex(ValueError, "zhuiju/arm64-v8a 1.0.12 -> ui .*ui-call"):
+                reuse.check_rolling_upgrade(before, after, verify)
 
     def test_actual_broken_new_package_still_fails(self):
         self.candidates["ui/arm64-v8a"]["compatibility"]["imports"]["media3"] = symbols("nonexistent-call")

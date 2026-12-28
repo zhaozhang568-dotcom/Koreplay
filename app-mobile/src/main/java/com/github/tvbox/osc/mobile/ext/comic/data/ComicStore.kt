@@ -20,6 +20,8 @@ object ComicStore {
     private const val KEY_MODE = "comic_reader_mode"
     private const val KEY_CHAPTER_DESC = "comic_chapter_descending"
     private const val KEY_PRELOAD = "comic_preload_count"
+    private const val KEY_LANDSCAPE_DUAL = "comic_landscape_dual_page"
+    private const val KEY_WEBTOON_CENTERED = "comic_webtoon_centered"
 
     // ---------------- 源 ----------------
 
@@ -163,6 +165,16 @@ object ComicStore {
         read(KEY_PRELOAD).toIntOrNull()?.takeIf { it in PRELOAD_OPTIONS } ?: 6
 
     fun setPreloadCount(count: Int) = write(KEY_PRELOAD, count.coerceIn(0, 8).toString())
+
+    /** 页漫模式下横屏是否启用双页并排（默认开启，更贴近实体单行本分镜） */
+    fun landscapeDualPage(): Boolean = read(KEY_LANDSCAPE_DUAL) != "0"
+
+    fun setLandscapeDualPage(enabled: Boolean) = write(KEY_LANDSCAPE_DUAL, if (enabled) "1" else "0")
+
+    /** 条漫模式下横屏是否居中限制画幅宽度（默认开启，避免宽屏被拉得过大） */
+    fun webtoonCentered(): Boolean = read(KEY_WEBTOON_CENTERED) != "0"
+
+    fun setWebtoonCentered(enabled: Boolean) = write(KEY_WEBTOON_CENTERED, if (enabled) "1" else "0")
 
     // ---------------- JSON 工具 ----------------
 

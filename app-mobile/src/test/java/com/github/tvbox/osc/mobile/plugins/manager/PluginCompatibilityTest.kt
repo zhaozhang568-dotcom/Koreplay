@@ -30,6 +30,23 @@ class PluginCompatibilityTest {
         PluginCompatibility.check(plugin(), catalog())
     }
 
+    @Test fun oldUiAndExtensionAcceptAddedInterfacesButRejectRemovedOnes() {
+        val type = "C|LExample;|17|Ljava/lang/Object;|"
+        val required = symbols(type + "LA;")
+        val expanded = symbols(type + "LA;,LB;")
+        val ui = plugin().put("pluginId", "ui")
+        ui.getJSONObject("compatibility").put("exports", expanded).getJSONObject("imports").put("host", required)
+        val host = catalog()
+        host.getJSONObject("pluginSystem").getJSONObject("apis").put("ui", 1)
+        host.getJSONObject("pluginSystem").put("exports", expanded)
+        PluginCompatibility.check(ui, host)
+        val extension = plugin().put("pluginId", "zhuiju")
+        extension.getJSONObject("compatibility").getJSONObject("imports").put("ui", required)
+        PluginCompatibility.checkPair(extension, ui)
+        ui.getJSONObject("compatibility").put("exports", symbols(type + "LB;"))
+        assertThrows(IllegalArgumentException::class.java) { PluginCompatibility.checkPair(extension, ui) }
+    }
+
     @Test fun addingHostMethodsAndResourcesIsCompatible() {
         val host = catalog()
         host.getJSONObject("pluginSystem").put("exports", symbols("request()V", "newSetting()V"))

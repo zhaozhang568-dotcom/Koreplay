@@ -222,6 +222,8 @@ class ExtensionRegistry {
     private val starts = ArrayList<(android.content.Context) -> Unit>()
     private val doubanSources = ArrayList<DoubanDataSource>()
     private val overlays = ArrayList<RootOverlay>()
+    val readingPositions = mutableListOf<() -> List<com.github.tvbox.osc.mobile.data.ReadingPosition>>()
+    val episodeReaders = mutableMapOf<String, @Composable (com.github.tvbox.osc.mobile.data.EpisodeReading, (Int) -> Unit) -> Unit>()
     private val readers = mutableMapOf<String, ReaderContent>()
     private val workers = ArrayList<DownloadWorker>()
 
@@ -286,6 +288,8 @@ class ExtensionRegistry {
         starts += other.starts
         doubanSources += other.doubanSources
         overlays += other.overlays
+        readingPositions.addAll(other.readingPositions)
+        episodeReaders.putAll(other.episodeReaders)
         readers.putAll(other.readers)
         workers += other.workers
     }

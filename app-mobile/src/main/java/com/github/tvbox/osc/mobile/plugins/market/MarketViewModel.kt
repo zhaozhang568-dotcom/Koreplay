@@ -63,7 +63,8 @@ internal class MarketViewModel(application: Application) : AndroidViewModel(appl
                 hostVersionKnown = installed.hostVersionKnown, hostVersionLabel = installed.hostVersionLabel,
                 releaseInstallSupported = installed.releaseInstallSupported, installationUnsupportedReason = installed.installationUnsupportedReason,
                 hostApi = installed.hostApi, supportedAbis = installed.supportedAbis,
-                deviceAbis = installed.deviceAbis, sdkInt = installed.sdkInt, guardDigests = installed.guardDigests) }
+                deviceAbis = installed.deviceAbis, sdkInt = installed.sdkInt, guardDigests = installed.guardDigests,
+                acceptsSignedGuardChanges = installed.acceptsSignedGuardChanges) }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { /* A missing optional plugin must not make a cached market unavailable. */ }
     }

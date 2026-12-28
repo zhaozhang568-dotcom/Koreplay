@@ -134,6 +134,15 @@ fun Modifier.tabContentPadding(ignoreVisibility: Boolean = false): Modifier {
     } else windowInsetsPadding(horizontalSafeInsets(ignoreVisibility))
 }
 
+// Preserve the Compose descriptors linked by zhuiju 1.0.6.
+@Deprecated("Binary compatibility", level = DeprecationLevel.HIDDEN)
+@Composable
+fun Modifier.tabContentPadding(): Modifier = tabContentPadding(ignoreVisibility = false)
+
+@Deprecated("Binary compatibility", level = DeprecationLevel.HIDDEN)
+@Composable
+fun bottomNavClearance(portrait: Dp): Dp = bottomNavClearance(portrait, ignoreVisibility = false)
+
 /** 列表底部给悬浮底栏留的空：横屏导航在侧边，只留系统导航栏的高度 */
 @Composable
 fun bottomNavClearance(portrait: Dp, ignoreVisibility: Boolean = false): Dp =

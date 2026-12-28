@@ -58,6 +58,7 @@ import com.github.tvbox.osc.mobile.data.history.SharedHistoryPrefs
 import com.github.tvbox.osc.mobile.data.history.SharedHistoryStore
 import com.github.tvbox.osc.mobile.ui.player.FullscreenOrientation
 import com.github.tvbox.osc.mobile.ui.player.LutGrading
+import com.github.tvbox.osc.mobile.ui.player.FallbackWait
 import com.github.tvbox.osc.mobile.ui.player.PlaybackPrefs
 import com.github.tvbox.osc.util.DanmuHelper
 import com.github.tvbox.osc.util.PlayerHelper
@@ -144,6 +145,8 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
     val crossAreaMini = remember(resetKey) { Pref(PlaybackPrefs.crossAreaMini) { PlaybackPrefs.crossAreaMini = it } }
     val audioFocus = remember(resetKey) { Pref(PlaybackPrefs.audioFocus) { PlaybackPrefs.audioFocus = it } }
     val noisyPause = remember(resetKey) { Pref(PlaybackPrefs.noisyPause) { PlaybackPrefs.noisyPause = it } }
+    val fallbackWait = remember(resetKey) { Pref(PlaybackPrefs.fallbackWait) { PlaybackPrefs.fallbackWait = it } }
+    val autoFallback = remember(resetKey) { Pref(PlaybackPrefs.autoFallback) { PlaybackPrefs.autoFallback = it } }
     val autoNext = remember(resetKey) { Pref(PlaybackPrefs.autoNext) { PlaybackPrefs.autoNext = it } }
     val autoSwitchSource = remember(resetKey) { Pref(PlaybackPrefs.autoSwitchSource) { PlaybackPrefs.autoSwitchSource = it } }
     val autoSwitchEngine = remember(resetKey) { Pref(PlaybackPrefs.autoSwitchEngine) { PlaybackPrefs.autoSwitchEngine = it } }
@@ -427,6 +430,26 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                 checked = playerBg.value,
                 onCheckedChange = playerBg::set,
             )
+            SettingsSwitchRow(
+                title = "播放失败自动换源",
+                icon = Icons.Rounded.PlayCircle,
+                iconColor = SettingsTint.Green,
+                subtitle = "点播失败先切换线路，再向其他可搜索站源查询同名影片并续播",
+                checked = autoFallback.value,
+                onCheckedChange = autoFallback::set,
+            )
+            if (autoFallback.value) {
+                SettingsBlock(
+                    title = "自动换源等待时间",
+                    hint = when (fallbackWait.value) {
+                        FallbackWait.DEFAULT -> "首次起播等待 45 秒，播放中缓冲等待 30 秒。明确报错时提前换源。"
+                        FallbackWait.ERROR_ONLY -> "仅在解析失败或播放器报错时换源，持续加载不会触发换源。"
+                        else -> "首次起播和中途缓冲使用相同等待时间。明确报错时提前换源。"
+                    },
+                ) {
+                    SettingsChoices(FallbackWait.entries.map { it to it.label }, fallbackWait.value, fallbackWait::set, columns = 2)
+                }
+            }
             SettingsSwitchRow(
                 title = "自动播放下一集",
                 icon = Icons.Rounded.PlayCircle,

@@ -131,7 +131,7 @@ class HomeViewModel : ViewModel() {
         if (CachePrefs.homeInstant) {
             val apiUrl = HistoryHelper.getApiUrl()
             HomeSnapshotStore.prefetchedNow(apiUrl)?.let { snapshot ->
-                if (ApiConfig.get().sourceBeanList.isEmpty()) applySnapshot(snapshot, emptyList())
+                if (!ApiConfig.get().hasConfigSources()) applySnapshot(snapshot, emptyList())
             }
         }
     }
@@ -176,7 +176,7 @@ class HomeViewModel : ViewModel() {
                 _configurationReady.value = true
                 return@load
             }
-            if (effectiveForce || ApiConfig.get().sourceBeanList.isEmpty()) {
+            if (effectiveForce || !ApiConfig.get().hasConfigSources()) {
                 // 长按 logo / 登录强制刷新：先清站源缓存，再不用缓存重拉接口配置
                 if (effectiveForce) ApiConfig.get().clearAllSources()
                 sourcesReady = false

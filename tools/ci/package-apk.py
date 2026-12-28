@@ -126,6 +126,9 @@ def main():
         raise SystemExit("APK manifest is not the expected non-debuggable release application")
     if str(elements[0]["versionCode"]) != package.group(2) or elements[0]["versionName"] != package.group(3):
         raise SystemExit("APK version does not match Gradle output metadata")
+    expected_version = os.environ.get("EXPECTED_HOST_VERSION", "").strip()
+    if expected_version and package.group(3) != expected_version:
+        raise SystemExit(f"Expected APK versionName {expected_version}, got {package.group(3)}")
     abis = verify_apk_contents(apk, flavor)
     plugin_dir = Path(module, "build/outputs/mobile-plugins", flavor + "Release")
     plugin_paths = sorted(plugin_dir.glob("*/*/*.koreplugin"))

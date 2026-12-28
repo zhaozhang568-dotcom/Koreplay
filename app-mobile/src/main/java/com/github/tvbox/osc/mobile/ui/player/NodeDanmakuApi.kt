@@ -41,6 +41,10 @@ internal object NodeDanmakuApi {
             Log.i(TAG, "no danmuSearchUrl")
             return null
         }
+        return matchAt(base, vodName, episodeName)
+    }
+
+    internal fun matchAt(base: String, vodName: String, episodeName: String): Match? {
         val baseUri = runCatching { URI(base) }.getOrNull() ?: return null
         Log.i(TAG, "base=$base vod=$vodName episode=$episodeName")
 
@@ -71,7 +75,7 @@ internal object NodeDanmakuApi {
             val item = data.optJSONObject(i) ?: continue
             val itemKey = item.optString("Key").trim()
             if (itemKey.isEmpty()) continue
-            if (fallbackKey.isEmpty()) {
+            if (target <= 0 && fallbackKey.isEmpty() && item.optInt("FileNum", 0) <= 1) {
                 fallbackKey = itemKey
                 selectedName = item.optString("Name").trim()
             }
@@ -85,9 +89,10 @@ internal object NodeDanmakuApi {
         }
         if (key.isEmpty()) key = fallbackKey
         if (key.isEmpty()) return null
-        val danmu = baseUri.resolve("../danmu?id=" + encode(key))
+        val danmu = baseUri.resolve(if (baseUri.path.isNullOrEmpty() || baseUri.path == "/") "/danmu" else "../danmu")
+            .toString() + "?id=" + encode(key)
         Log.i(TAG, "old danmu=$danmu name=$selectedName")
-        val xml = DanmakuApi.httpGetString(danmu.toString())
+        val xml = DanmakuApi.httpGetString(danmu)
         if (!xml.contains("<d")) return null
         return Match(xml = xml, name = selectedName, episode = selectedEpisode, host = hostOf(baseUri))
     }
@@ -117,25 +122,41 @@ internal object NodeDanmakuApi {
         val body = DanmakuApi.httpGetString(searchUrl)
         val animes = JSONObject(body).optJSONArray("animes") ?: return null
         val target = episodeNumber(episodeName)
-        var fallback: Pair<JSONObject, JSONObject>? = null
-        for (i in 0 until animes.length()) {
-            val anime = animes.optJSONObject(i) ?: continue
-            val episodes = anime.optJSONArray("episodes") ?: continue
-            if (episodes.length() == 0) continue
-            val episode = chooseEpisode(episodes, episodeName, target)
-            if (fallback == null) {
-                val first = episode ?: episodes.optJSONObject(0) ?: continue
-                fallback = anime to first
-            }
-            val title = anime.optString("animeTitle").trim()
-            if (title.isNotEmpty() && (title.contains(vodName) || vodName.contains(title))) {
-                val chosen = episode ?: episodes.optJSONObject(0) ?: continue
-                return loadV2Comment(address, sourceName, anime, chosen)
+        val title = normalizeAnimeTitle(vodName)
+        if (title.isEmpty()) return null
+        val baseTitle = title.replace(seasonSuffix, "")
+        val season = seasonSuffix.find(title)?.value?.let { EpisodeNumber.season(it) }
+            ?: EpisodeNumber.season(episodeName)
+        // 先查原名，再接受同季的明确季标记。未指定季时只允许第一季。
+        val candidates = (0 until animes.length()).mapNotNull { index ->
+            val anime = animes.optJSONObject(index) ?: return@mapNotNull null
+            val candidate = normalizeAnimeTitle(anime.optString("animeTitle"))
+            val suffix = seasonSuffix.find(candidate)?.value
+            when {
+                candidate == title && (suffix != null || season == null || season == 1) -> 0 to anime
+                target > 0 && suffix != null && candidate.removeSuffix(suffix) == baseTitle &&
+                    EpisodeNumber.season(suffix) == (season ?: 1) -> 1 to anime
+                else -> null
             }
         }
-        val selected = fallback ?: return null
-        return loadV2Comment(address, sourceName, selected.first, selected.second)
+        for ((_, anime) in candidates.sortedBy { it.first }) {
+            val episodes = anime.optJSONArray("episodes") ?: continue
+            val chosen = chooseEpisode(episodes, episodeName, target)
+                ?: (if (target <= 0) episodes.optJSONObject(0) else null)
+                ?: continue
+            loadV2Comment(address, sourceName, anime, chosen)?.let { return it }
+        }
+        return null
     }
+
+    private val seasonSuffix = Regex("""(?:第[0-9零〇一二三四五六七八九十百两]+季|season\d{1,3}|s\d{1,3})$""")
+    private val yearTag = Regex("""[(（【]\s*(?:19|20)\d{2}\s*[)）】]""")
+    private val provider = Regex("""\s+from\s+[a-z0-9_-]+\s*$""", RegexOption.IGNORE_CASE)
+    private val separators = Regex("""[\s()（）【】]+""")
+
+    // 保留括号中的作品类型、续作名以及非中文字符。
+    private fun normalizeAnimeTitle(raw: String): String =
+        raw.replace(provider, "").replace(yearTag, "").replace(separators, "").lowercase()
 
     private fun loadV2Comment(address: String, sourceName: String, anime: JSONObject, episode: JSONObject): Match? {
         val id = episode.optString("episodeId").ifEmpty { episode.optString("id") }
@@ -164,10 +185,13 @@ internal object NodeDanmakuApi {
             val title = item.optString("episodeTitle")
                 .ifEmpty { item.optString("title") }
                 .ifEmpty { item.optString("name") }
-            if (episodeName.isNotBlank() && title.contains(episodeName)) return item
+            if (target <= 0) {
+                if (episodeName.isNotBlank() && title.contains(episodeName)) return item
+                continue
+            }
             val number = item.opt("episodeNumber")?.toString()?.toIntOrNull()?.takeIf { it > 0 }
                 ?: episodeNumber(title)
-            if (target > 0 && number == target) return item
+            if (number == target) return item
         }
         return null
     }
@@ -176,8 +200,8 @@ internal object NodeDanmakuApi {
         val path = base.path.orEmpty().trimEnd('/') + "/api/episodes"
         return URI(
             base.scheme ?: "http", base.userInfo, base.host, base.port,
-            path, "anime=" + encode(vodName.trim()), null,
-        ).toString()
+            path, null, null,
+        ).toString() + "?anime=" + encode(vodName.trim())
     }
 
     private fun origin(uri: URI): String {

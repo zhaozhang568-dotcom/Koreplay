@@ -159,6 +159,7 @@ private fun style2Glyph(name: String, path: String, width: Float = 1.7f, filled:
     ).build()
 private val Style2BackGlyph = style2Glyph("Style2Back", "M15 18l-6-6 6-6", 2.2f)
 private val Style2PlayGlyph = style2Glyph("Style2Play", "M8 5v14l11-7z", filled = true)
+private val Style2EditGlyph = style2Glyph("Style2Edit", "M4 16l12-12 4 4-12 12H4zM14 6l4 4")
 private val Style2MatchGlyph = style2Glyph("Style2Match", "M21 21l-5-5 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0")
 private val Style2EpisodesGlyph = style2Glyph("Style2Episodes", "M4 7h2m4 0h10M4 12h2m4 0h10M4 17h2m4 0h10")
 private val Style2RefreshGlyph = style2Glyph("Style2Refresh", "M20 5v5h-5 M19.4 9a8 8 0 1 0 .2 6")
@@ -179,6 +180,7 @@ internal fun TmdbStyle2Page(
     tmdbId: Int, isMovie: Boolean, vm: TmdbDetailViewModel, vodRef: TmdbVodRef?, canShowEpisodes: Boolean,
     preview: TmdbPreviewPlayback?, actions: List<TmdbAction>, onPlay: () -> Unit, onBack: () -> Unit,
     onOpenItem: (Int, Boolean) -> Unit, onOpenEditMatch: () -> Unit, onEpisodes: () -> Unit,
+    onSearchSource: () -> Unit = {},
     onOpenPerson: (Int) -> Unit, trailers: List<ImdbTrailer>, onTrailer: (ImdbTrailer) -> Unit,
     previewEnabled: Boolean, onSkip: (() -> Unit)?, onAction: (TmdbAction) -> Unit,
     onArtwork: (PortraitSheetArtwork) -> Unit, landscape: Boolean,
@@ -497,7 +499,8 @@ internal fun TmdbStyle2Page(
                         val infoAlignment = if (landscape) Alignment.Start else Alignment.CenterHorizontally
                         val infoTextAlignment = if (landscape) TextAlign.Start else TextAlign.Center
                         val secondary = buildList {
-                            if (vodRef != null) add(Style2HeroAction(Style2MatchGlyph, "编辑匹配", onOpenEditMatch))
+                            add(Style2HeroAction(Style2MatchGlyph, "搜索站源", onSearchSource))
+                            if (vodRef != null) add(Style2HeroAction(Style2EditGlyph, "编辑匹配", onOpenEditMatch))
                             if (canShowEpisodes) add(Style2HeroAction(Style2EpisodesGlyph, "选集", onEpisodes))
                             if (canShowEpisodes || landscape) actions.forEach { action -> add(Style2HeroAction(when (action.id) {
                                 "zhuiju.follow" -> Style2FollowGlyph; "zhuiju.review" -> Style2ReviewGlyph; else -> action.icon

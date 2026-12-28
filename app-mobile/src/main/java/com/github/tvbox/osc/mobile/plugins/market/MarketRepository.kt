@@ -125,6 +125,7 @@ internal class MarketRepository(private val context: Context) {
             deviceAbis = Build.SUPPORTED_ABIS.toList(),
             sdkInt = Build.VERSION.SDK_INT,
             guardDigests = guards,
+            acceptsSignedGuardChanges = host?.optJSONObject("pluginSystem")?.optBoolean("acceptsSignedGuardChanges") == true,
         )
     }
 
@@ -375,7 +376,7 @@ internal fun parseMarketCatalog(raw: String, source: String): MarketCatalog {
     val base = marketHttpUrl(source)
     val root = JSONObject(raw.removePrefix("\uFEFF"))
     require(root.getInt("schemaVersion") == 1) { "不支持的市场 JSON 格式，请使用 schemaVersion: 1" }
-    val items = root.getJSONArray("entries")
+    val items = root.optJSONArray("currentEntries") ?: root.getJSONArray("entries")
     require(items.length() <= 500) { "市场条目过多" }
     val ids = hashSetOf<String>()
     var count = 0

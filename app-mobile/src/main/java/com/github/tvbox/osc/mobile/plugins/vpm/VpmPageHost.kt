@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -101,7 +102,16 @@ internal class VpmPageHost(
         val lightNavigation: Boolean,
     )
 
-    override fun context(): Context = activity
+    /**
+     * 模块建 View 的上下文：官方协议要求宿主为 ModuleUi 提供 Material 主题，
+     * 内嵌页（插槽/皮肤首页/详情内容）宿主 Activity 是 AppCompat 主题，
+     * 故统一包一层 Material3 主题；独立页 Activity 本身已是该主题，重复包无副作用。
+     */
+    private val themedContext: Context by lazy {
+        ContextThemeWrapper(activity, com.github.tvbox.osc.mobile.R.style.VpmModuleTheme)
+    }
+
+    override fun context(): Context = themedContext
 
     override fun moduleViewContext(): Context = VpmRuntime.moduleViewContext(moduleId, activity)
 

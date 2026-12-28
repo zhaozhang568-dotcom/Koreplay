@@ -36,15 +36,6 @@ object PluginCompatibility {
         checkSymbols(compatibility.optString("resources"), system.optString("resources"), "插件需要的界面资源不可用，请更新此插件或本体")
     }
 
-    internal fun checkGuard(plugin: JSONObject, catalog: JSONObject, abi: String) {
-        val path = "lib/$abi/libmobile_guard.so"
-        val entries = catalog.getJSONArray("files")
-        val guard = (0 until entries.length()).asSequence().map(entries::getJSONObject).firstOrNull { it.getString("path") == path }
-        require(guard != null && guard.getString("sha256") == plugin.getString("guardSha256")) {
-            "${plugin.getString("pluginId")} 插件与当前本体的原生库不匹配，请从同一发布页选择对应架构的插件"
-        }
-    }
-
     @JvmStatic
     fun checkPair(consumer: JSONObject, provider: JSONObject) {
         // 未签直装包没有签发兼容信息，不参与符号配对检查。
@@ -56,7 +47,20 @@ object PluginCompatibility {
 
     private fun checkSymbols(required: String?, provided: String, message: String) {
         if (required.isNullOrEmpty()) return
-        require(symbols(provided).containsAll(symbols(required))) { message }
+        val available = symbols(provided)
+        val missing = symbols(required).filterNot { it in available }
+        if (missing.isEmpty()) return
+        // Match the release verifier: classes may implement additional interfaces.
+        // The class name, access flags, superclass and every old interface must remain.
+        require(missing.all { it.startsWith("C|") }) { message }
+        val classes = available.asSequence().filter { it.startsWith("C|") }
+            .associateBy { it.substringBeforeLast('|') }
+        for (symbol in missing) {
+            require(symbol.count { it == '|' } == 4) { message }
+            val offered = requireNotNull(classes[symbol.substringBeforeLast('|')]) { message }
+            val interfaces = offered.substringAfterLast('|').split(',')
+            require(symbol.substringAfterLast('|').split(',').all { it.isEmpty() || it in interfaces }) { message }
+        }
     }
 
     // Startup checks every installed plugin against the host and each other, so the same ~30k-symbol

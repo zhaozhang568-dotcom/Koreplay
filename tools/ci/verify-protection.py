@@ -80,8 +80,32 @@ def canonical_symbol(symbol):
     return symbol[:last_sep + 1] + str(flags & ~0x10)
 
 
+def missing_symbols(required, provided):
+    required_symbols = interface_symbols(required) if required else set()
+    provided_symbols = interface_symbols(provided) if provided else set()
+    missing = set()
+    for symbol in required_symbols - provided_symbols:
+        if symbol.startswith("C|"):
+            parts = symbol.split("|", 4)
+            if len(parts) == 5:
+                name, flags, superclass, interfaces = parts[1:]
+                for candidate in provided_symbols:
+                    offered = candidate.split("|", 4)
+                    if (len(offered) == 5 and offered[0] == "C" and offered[1] == name
+                            and offered[2] == flags and offered[3] == superclass):
+                        needed_interfaces = set(filter(None, interfaces.split(",")))
+                        offered_interfaces = set(filter(None, offered[4].split(",")))
+                        if needed_interfaces <= offered_interfaces:
+                            break
+                else:
+                    missing.add(symbol)
+                continue
+        missing.add(symbol)
+    return missing
+
+
 def require_symbols(required, provided):
-    if required and not interface_symbols(required) <= interface_symbols(provided):
+    if missing_symbols(required, provided):
         raise ValueError("Missing required binary interface")
 
 

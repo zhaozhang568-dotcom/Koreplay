@@ -1,17 +1,23 @@
 package com.github.tvbox.osc.mobile.ext.comic.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,24 +27,29 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,9 +59,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -58,18 +71,21 @@ import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.mobile.ext.comic.data.ComicItem
 import com.github.tvbox.osc.mobile.ext.comic.data.ComicRepository
 import com.github.tvbox.osc.mobile.ext.comic.data.ComicSource
+import com.github.tvbox.osc.mobile.reading.ui.ReadingDomain
+import com.github.tvbox.osc.mobile.reading.ui.ReadingEmpty
+import com.github.tvbox.osc.mobile.reading.ui.ReadingMetaPill
+import com.github.tvbox.osc.mobile.reading.ui.ReadingSearchHistory
+import com.github.tvbox.osc.mobile.reading.ui.isReadingDark
+import com.github.tvbox.osc.mobile.reading.ui.readingAccent
+import com.github.tvbox.osc.mobile.reading.ui.readingCardBorder
+import com.github.tvbox.osc.mobile.reading.ui.readingCardContainer
+import com.github.tvbox.osc.mobile.reading.ui.readingPosterColumns
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
-/**
- * 搜索页状态。
- *
- * 两种模式：
- * - 当前源：只调正在访问的源的 search 接口，结果直接平铺；
- * - 全部源：并发调所有漫画源的 search 接口，左侧列源名，右侧显示选中源（或「全部」聚合）的结果。
- */
+/** 漫画搜索页状态（当前源 / 全部源并发聚合 + 无限翻页） */
 internal class ComicSearchState(
     val sources: List<ComicSource>,
     val current: ComicSource?,
@@ -92,6 +108,16 @@ internal class ComicSearchState(
     val errors = mutableStateMapOf<String, String>()
     val busy = mutableStateMapOf<String, Boolean>()
 
+    var currentPage by mutableIntStateOf(0)
+        private set
+    var currentPages by mutableIntStateOf(1)
+        private set
+    var loadingMore by mutableStateOf(false)
+        private set
+    val pages = mutableStateMapOf<String, Int>()
+    val pagesTotal = mutableStateMapOf<String, Int>()
+    private var word = ""
+
     fun updateKeyword(text: String) {
         keyword = text
     }
@@ -111,27 +137,18 @@ internal class ComicSearchState(
         running = false
         currentItems = emptyList()
         currentError = null
+        currentPage = 0
+        currentPages = 1
         hits.clear()
         errors.clear()
         busy.clear()
+        pages.clear()
+        pagesTotal.clear()
     }
 
     fun totalCount(): Int = if (allMode) hits.values.sumOf { it.size } else currentItems.size
 
     fun countOf(key: String): Int = hits[key]?.size ?: 0
-
-    fun totalPages(): Int = sources.size
-
-    /** 已加载到第几页 / 一共几页（每源一份；pageCount 为 0 表示未知，按「翻到空页」收敛） */
-    var currentPage by mutableIntStateOf(0)
-        private set
-    var currentPages by mutableIntStateOf(1)
-        private set
-    var loadingMore by mutableStateOf(false)
-        private set
-    val pages = mutableStateMapOf<String, Int>()
-    val pagesTotal = mutableStateMapOf<String, Int>()
-    private var word = ""
 
     fun canMoreOf(key: String): Boolean =
         hits[key].orEmpty().isNotEmpty() && (pages[key] ?: 1) < (pagesTotal[key] ?: 1)
@@ -147,6 +164,7 @@ internal class ComicSearchState(
     suspend fun run() {
         val input = keyword.trim()
         if (input.isEmpty() || running) return
+        ReadingSearchHistory.push("漫画", input)
         reset()
         word = input
         searched = true
@@ -164,8 +182,7 @@ internal class ComicSearchState(
                                 pagesTotal[source.key] = it.pageCount.coerceAtLeast(if (it.items.isEmpty()) 1 else 0)
                             }
                             .onFailure {
-                                errors[source.key] =
-                                    it.message?.takeIf(String::isNotBlank) ?: "搜索失败"
+                                errors[source.key] = it.message?.takeIf(String::isNotBlank) ?: "搜索失败"
                             }
                         busy.remove(source.key)
                     }
@@ -190,7 +207,6 @@ internal class ComicSearchState(
         running = false
     }
 
-    /** 滑到底继续翻页 */
     suspend fun loadMore() {
         val input = word
         if (input.isEmpty() || running || loadingMore || !canLoadMore()) return
@@ -253,6 +269,7 @@ internal fun rememberComicSearchState(
     current: ComicSource?,
 ): ComicSearchState = remember(sources, current) { ComicSearchState(sources, current) }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ComicSearchScreen(
     state: ComicSearchState,
@@ -261,36 +278,84 @@ internal fun ComicSearchScreen(
     onOpen: (ComicItem) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
+    val accent = readingAccent(ReadingDomain.Comic)
+    val dark = isReadingDark()
+    var historyRevision by remember { mutableIntStateOf(0) }
+    val history = remember(historyRevision, state.searched) { ReadingSearchHistory.list("漫画") }
+
+    fun triggerSearch() {
+        scope.launch {
+            state.run()
+            historyRevision += 1
+        }
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 2.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.Outlined.ArrowBack, contentDescription = "返回")
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = scheme.onSurface)
             }
-            OutlinedTextField(
-                value = state.keyword,
-                onValueChange = state::updateKeyword,
-                modifier = Modifier.weight(1f).height(50.dp),
-                placeholder = { Text("搜索漫画…", fontSize = 13.sp) },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (state.keyword.isNotEmpty()) {
-                        IconButton(onClick = { state.updateKeyword("") }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "清空")
-                        }
+            Row(
+                Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(scheme.surfaceVariant.copy(alpha = if (dark) 0.54f else 0.72f))
+                    .border(0.7.dp, readingCardBorder(), RoundedCornerShape(50))
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Search, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+                    if (state.keyword.isEmpty()) {
+                        Text("搜索漫画名、作者或关键词…", fontSize = 13.5.sp, color = scheme.onSurfaceVariant, maxLines = 1)
                     }
-                },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodySmall,
-                shape = RoundedCornerShape(14.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { scope.launch { state.run() } }),
-            )
-            TextButton(onClick = { scope.launch { state.run() } }, enabled = !state.running) {
-                Text("搜索", fontSize = 13.sp)
+                    BasicTextField(
+                        value = state.keyword,
+                        onValueChange = state::updateKeyword,
+                        singleLine = true,
+                        cursorBrush = SolidColor(accent),
+                        textStyle = TextStyle(color = scheme.onSurface, fontSize = 14.sp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { triggerSearch() }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (state.keyword.isNotEmpty()) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "清空",
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp).clip(CircleShape).clickable { state.updateKeyword("") },
+                    )
+                }
+            }
+            Box(
+                Modifier
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (state.keyword.isNotBlank() && !state.running) accent else scheme.surfaceVariant.copy(alpha = 0.55f))
+                    .clickable(enabled = state.keyword.isNotBlank() && !state.running) { triggerSearch() }
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "搜索",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (state.keyword.isNotBlank() && !state.running) {
+                        if (accent.luminance() > 0.52f) Color(0xFF14141A) else Color.White
+                    } else {
+                        scheme.onSurfaceVariant
+                    },
+                )
             }
         }
 
@@ -300,22 +365,87 @@ internal fun ComicSearchScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ComicChip(
-                text = state.current?.let { "当前源：${it.name}" } ?: "当前源",
+                text = state.current?.let { "当前源 · ${it.name}" } ?: "当前源",
                 selected = !state.allMode,
                 onClick = { if (state.current != null) state.switchMode(false) },
             )
             ComicChip(
-                text = if (state.sources.size > 1) "全部源（${state.sources.size}）" else "全部源",
+                text = if (state.sources.size > 1) "全部源 (${state.sources.size})" else "全部源",
                 selected = state.allMode,
                 onClick = { state.switchMode(true) },
             )
         }
 
+        HorizontalDivider(
+            modifier = Modifier.padding(top = 4.dp),
+            thickness = 0.5.dp,
+            color = readingCardBorder().copy(alpha = 0.55f),
+        )
+
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                state.running && state.totalCount() == 0 -> ComicLoading("正在搜索…")
+                state.running && state.totalCount() == 0 -> ComicLoading("正在全速搜索…")
 
-                !state.searched -> ComicEmpty("输入关键词后搜索。\n当前源只问一个站，全部源会并发问所有漫画源。")
+                !state.searched -> {
+                    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 18.dp)) {
+                        if (history.isNotEmpty()) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Outlined.History, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "最近搜索",
+                                    modifier = Modifier.weight(1f).padding(start = 6.dp),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.onSurface,
+                                )
+                                Row(
+                                    Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable {
+                                            ReadingSearchHistory.clear("漫画")
+                                            historyRevision += 1
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Icon(Icons.Outlined.DeleteOutline, "清空历史", tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                                    Text("清空", fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                history.forEach { term ->
+                                    Box(
+                                        Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(readingCardContainer())
+                                            .border(0.6.dp, readingCardBorder(), RoundedCornerShape(50))
+                                            .clickable {
+                                                state.updateKeyword(term)
+                                                triggerSearch()
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                                    ) {
+                                        Text(term, fontSize = 13.sp, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(24.dp))
+                        }
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            ReadingEmpty(
+                                text = "输入关键词即可搜漫。\n切换「全部源」可一键并发聚合搜索全部 ${state.sources.size} 个漫画站。",
+                                icon = ReadingDomain.Comic.icon,
+                            )
+                        }
+                    }
+                }
 
                 state.allMode -> AllSourceResult(state, bottomPadding, onOpen)
 
@@ -344,32 +474,35 @@ private fun SingleSourceResult(
     LaunchedEffect(nearEnd) {
         if (nearEnd && state.canLoadMore() && !state.loadingMore) scope.launch { state.loadMore() }
     }
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
-        state = grid,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = 12.dp,
-            end = 12.dp,
-            top = 6.dp,
-            bottom = bottomSpacer(bottomPadding),
-        ),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (error != null) {
-            item(span = { GridItemSpan(maxLineSpan) }) { ComicError(error) {} }
-        } else if (state.currentItems.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                ComicEmpty("这个源没搜到结果。")
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val cols = readingPosterColumns(maxWidth)
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(cols),
+            state = grid,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 14.dp,
+                end = 14.dp,
+                top = 12.dp,
+                bottom = bottomSpacer(bottomPadding),
+            ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (error != null) {
+                item(span = { GridItemSpan(maxLineSpan) }) { ComicError(error) { scope.launch { state.run() } } }
+            } else if (state.currentItems.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    ReadingEmpty("当前源没找到相关漫画，试试切换「全部源」。", icon = Icons.Outlined.SearchOff)
+                }
             }
-        }
-        items(state.currentItems, key = { it.sourceKey + "#" + it.id }) { item ->
-            ComicItemCell(item) { onOpen(item) }
-        }
-        if (state.currentItems.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                ComicLoadMoreFooter(state.loadingMore, state.canMoreCurrent())
+            items(state.currentItems, key = { it.sourceKey + "#" + it.id }) { item ->
+                ComicItemCell(item) { onOpen(item) }
+            }
+            if (state.currentItems.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    ComicLoadMoreFooter(state.loadingMore, state.canMoreCurrent())
+                }
             }
         }
     }
@@ -377,15 +510,23 @@ private fun SingleSourceResult(
 
 @Composable
 private fun ComicLoadMoreFooter(loading: Boolean, more: Boolean) {
-    Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 18.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (loading) {
+            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.8.dp)
+            Spacer(Modifier.width(8.dp))
+        }
         Text(
             text = when {
-                loading -> "加载下一页…"
+                loading -> "正在加载下一页…"
                 more -> "上滑加载更多"
-                else -> "没有更多结果了"
+                else -> "— 已展示全部结果 —"
             },
             fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
         )
     }
 }
@@ -397,96 +538,105 @@ private fun AllSourceResult(
     onOpen: (ComicItem) -> Unit,
 ) {
     val all = state.pickKey.isEmpty()
-    Row(Modifier.fillMaxSize()) {
-        LazyColumn(
-            Modifier
-                .width(96.dp)
-                .fillMaxHeight()
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.20f)),
-            contentPadding = PaddingValues(
-                top = 6.dp,
-                bottom = bottomSpacer(bottomPadding),
-            ),
-        ) {
-            item(key = "__all__") {
-                SourceRailRow(
-                    name = "全部",
-                    count = state.totalCount(),
-                    selected = all,
-                    loading = state.running,
-                ) { state.pick("") }
-            }
-            items(state.sources, key = { it.key }) { source ->
-                SourceRailRow(
-                    name = source.name,
-                    count = state.countOf(source.key),
-                    selected = state.pickKey == source.key,
-                    loading = state.busy[source.key] == true,
-                    failed = state.errors[source.key] != null,
-                ) { state.pick(source.key) }
-            }
-        }
+    val scheme = MaterialTheme.colorScheme
+    val accent = readingAccent(ReadingDomain.Comic)
+    val dark = isReadingDark()
 
-        val keywordWord = state.keyword.trim()
-        val list = if (all) {
-            state.sources.flatMap { source -> state.hits[source.key].orEmpty() }
-        } else {
-            state.hits[state.pickKey].orEmpty()
-        }
-        val error = if (all) null else state.errors[state.pickKey]
-        val title = if (all) "全部结果" else {
-            state.sources.firstOrNull { it.key == state.pickKey }?.name ?: ""
-        }
-        val scope = rememberCoroutineScope()
-        val grid = rememberLazyGridState()
-        val nearEnd by remember {
-            derivedStateOf {
-                val info = grid.layoutInfo
-                val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-                info.totalItemsCount > 0 && last >= info.totalItemsCount - 4
-            }
-        }
-        LaunchedEffect(nearEnd, state.pickKey) {
-            if (nearEnd && state.canLoadMore() && !state.loadingMore) scope.launch { state.loadMore() }
-        }
-
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            state = grid,
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-            contentPadding = PaddingValues(
-                start = 10.dp,
-                end = 10.dp,
-                top = 6.dp,
-                bottom = bottomSpacer(bottomPadding),
-            ),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    text = if (keywordWord.isEmpty()) title else "$title · “$keywordWord” · ${list.size} 部",
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (error != null) {
-                item(span = { GridItemSpan(maxLineSpan) }) { ComicError(error) {} }
-            } else if (list.isEmpty() && !state.running) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    ComicEmpty("这个源没搜到结果。")
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 600.dp
+        val railWidth = if (wide) 148.dp else 94.dp
+        Row(Modifier.fillMaxSize()) {
+            LazyColumn(
+                Modifier
+                    .width(railWidth)
+                    .fillMaxHeight()
+                    .background(scheme.surfaceVariant.copy(alpha = if (dark) 0.24f else 0.34f)),
+                contentPadding = PaddingValues(top = 8.dp, bottom = bottomSpacer(bottomPadding)),
+            ) {
+                item(key = "__all__") {
+                    SourceRailRow("全部聚合", state.totalCount(), all, state.running, accent = accent) { state.pick("") }
+                }
+                items(state.sources, key = { it.key }) { source ->
+                    SourceRailRow(
+                        name = source.name,
+                        count = state.countOf(source.key),
+                        selected = state.pickKey == source.key,
+                        loading = state.busy[source.key] == true,
+                        failed = state.errors[source.key] != null,
+                        accent = accent,
+                    ) { state.pick(source.key) }
                 }
             }
-            items(list, key = { it.sourceKey + "#" + it.id }) { item ->
-                ComicItemCell(item) { onOpen(item) }
+
+            val keywordWord = state.keyword.trim()
+            val list = if (all) {
+                state.sources.flatMap { source -> state.hits[source.key].orEmpty() }
+            } else {
+                state.hits[state.pickKey].orEmpty()
             }
-            if (list.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    ComicLoadMoreFooter(state.loadingMore, state.canLoadMore())
+            val sourceMap = remember(state.sources) { state.sources.associate { it.key to it.name } }
+            val error = if (all) null else state.errors[state.pickKey]
+            val title = if (all) "全部结果" else state.sources.firstOrNull { it.key == state.pickKey }?.name ?: ""
+            val scope = rememberCoroutineScope()
+            val grid = rememberLazyGridState()
+            val nearEnd by remember {
+                derivedStateOf {
+                    val info = grid.layoutInfo
+                    val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                    info.totalItemsCount > 0 && last >= info.totalItemsCount - 4
+                }
+            }
+            LaunchedEffect(nearEnd, state.pickKey) {
+                if (nearEnd && state.canLoadMore() && !state.loadingMore) scope.launch { state.loadMore() }
+            }
+
+            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                val cols = readingPosterColumns(maxWidth, narrowRailPresent = true)
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(cols),
+                    state = grid,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 12.dp,
+                        end = 12.dp,
+                        top = 10.dp,
+                        bottom = bottomSpacer(bottomPadding),
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = if (keywordWord.isEmpty()) title else "$title · “$keywordWord”",
+                                modifier = Modifier.weight(1f),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            ReadingMetaPill(text = "${list.size} 部", accent = accent)
+                        }
+                    }
+                    if (error != null) {
+                        item(span = { GridItemSpan(maxLineSpan) }) { ComicError(error) { scope.launch { state.run() } } }
+                    } else if (list.isEmpty() && !state.running) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            ReadingEmpty("该漫画站未搜到匹配作品。", icon = Icons.Outlined.SearchOff)
+                        }
+                    }
+                    items(list, key = { it.sourceKey + "#" + it.id }) { item ->
+                        ComicItemCell(
+                            item = item,
+                            badgeOverride = if (all) sourceMap[item.sourceKey]?.take(8) ?: item.remarks else item.remarks,
+                        ) { onOpen(item) }
+                    }
+                    if (list.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            ComicLoadMoreFooter(state.loadingMore, state.canLoadMore())
+                        }
+                    }
                 }
             }
         }
@@ -500,38 +650,56 @@ private fun SourceRailRow(
     selected: Boolean,
     loading: Boolean,
     failed: Boolean = false,
+    accent: Color,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Column(
+    val dark = isReadingDark()
+    Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) scheme.primary.copy(alpha = 0.16f) else Color.Transparent)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) accent.copy(alpha = if (dark) 0.18f else 0.12f) else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = name,
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) scheme.primary else scheme.onSurface,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(if (selected) 18.dp else 0.dp)
+                .clip(CircleShape)
+                .background(if (selected) accent else Color.Transparent),
         )
-        Text(
-            text = when {
-                loading -> "…"
-                failed -> "失败"
-                else -> "$count"
-            },
-            modifier = Modifier.padding(top = 2.dp),
-            fontSize = 10.sp,
-            color = if (failed) scheme.error else scheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
+        Column(Modifier.weight(1f).padding(start = 6.dp)) {
+            Text(
+                text = name,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) accent else scheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (loading) CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.4.dp, color = accent)
+                Text(
+                    text = when {
+                        loading -> "搜索中"
+                        failed -> "失败"
+                        else -> "$count 部"
+                    },
+                    fontSize = 10.5.sp,
+                    color = when {
+                        failed -> scheme.error
+                        selected -> accent.copy(alpha = 0.85f)
+                        else -> scheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }

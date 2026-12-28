@@ -9,6 +9,7 @@ import com.github.tvbox.osc.bean.Movie
 import com.github.tvbox.osc.bean.VodInfo
 import com.github.tvbox.osc.cache.RoomDataManger
 import com.github.tvbox.osc.mobile.data.Episode
+import com.github.tvbox.osc.mobile.data.danmakuUrl
 import com.github.tvbox.osc.mobile.data.LivePlaybackPolicy
 import com.github.tvbox.osc.mobile.data.NextEpisodePreloadPolicy
 import com.github.tvbox.osc.mobile.data.NextEpisodePreloader
@@ -931,7 +932,7 @@ class TmdbDetailViewModel : ViewModel() {
                 title = fullTitle,
                 url = url,
                 headers = resolved.headers,
-                danmaku = result.optString("danmaku"),
+                danmaku = result.danmakuUrl(),
                 subtitle = subtitles.firstOrNull()?.url.orEmpty(),
                 externalSubtitles = subtitles,
                 poster = result.optString("pic").ifBlank {

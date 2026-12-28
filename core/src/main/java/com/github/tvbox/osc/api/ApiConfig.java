@@ -2431,6 +2431,11 @@ public class ApiConfig {
         return mDefaultParse;
     }
 
+    /** 模块源可在接口初始化前注册，不能据此判断接口是否已有站点。 */
+    public boolean hasConfigSources() {
+        return !sourceBeanList.isEmpty();
+    }
+
     public List<SourceBean> getSourceBeanList() {
         return copySources();
     }

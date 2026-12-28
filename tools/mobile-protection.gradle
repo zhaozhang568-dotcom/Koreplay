@@ -324,6 +324,13 @@ abstract class SealMobileApk extends DefaultTask {
         // Extension plugins: com.github.tvbox.osc.mobile.ext.<id>.* becomes plugin <id>, nothing else to configure.
         def extension = (name =~ /^com\.github\.tvbox\.osc\.mobile\.ext\.([a-z][a-z0-9]{0,39})\./)
         if (extension.find()) return extension.group(1)
+        // Released zhuiju imports the generated Inter font fields from UI.
+        if (name == 'com.github.tvbox.osc.mobile.R$font') return 'ui'
+        if (name == 'com.github.tvbox.osc.mobile.R' || name.startsWith('com.github.tvbox.osc.mobile.R$')) return 'host'
+        if (name == 'com.github.tvbox.osc.mobile.reading.data.ReadingSource' ||
+            name.startsWith('com.github.tvbox.osc.mobile.data.EpisodeReading') ||
+            name.startsWith('com.github.tvbox.osc.mobile.data.ReadingPosition') ||
+            name.startsWith('com.github.tvbox.osc.mobile.data.ReadingResponse')) return 'host'
         if (name.startsWith('com.github.tvbox.osc.mobile.data.') || name.startsWith('com.github.tvbox.osc.mobile.model.')) return 'ui'
         if (name.startsWith('com.github.tvbox.osc.mobile.')) return 'ui'
         if (name.startsWith('com.chaquo.') || name.startsWith('com.undcover.freedom.pyramid.') || name == 'com.github.catvod.crawler.pyLoader') return 'python'
@@ -1029,7 +1036,7 @@ name.startsWith('com.github.tvbox.osc.mobile.MobileApp') ||
                     versionName: element.versionName, variant: variantName.get(), signerSha256: digest, batchId: batchId,
                     signingCertificate: certificate.encoded.encodeBase64().toString(),
                     abis: abis, capabilities: capabilities, plugins: pluginDescriptors, corePayload: coreDescriptor,
-                    pluginSystem: [schema: 2, hostApi: versions.hostApi, keyId: keyId,
+                    pluginSystem: [schema: 2, hostApi: versions.hostApi, keyId: keyId, acceptsSignedGuardChanges: true,
                         apis: versions.plugins.collectEntries { id, info -> [(id): info.api] },
                         extensionApi: versions.extensionApi,
                         exports: contracts.exports.host, imports: (contracts.imports.host ?: [:]).findAll { !extensions.containsKey(it.key) }],
@@ -1184,6 +1191,12 @@ tasks.register('testIndependentPluginBoundary') {
         assert installerContracts.imports.ui.containsKey('host') : 'The UI plugin must reuse the host helpers'
         assert SealMobileApk.classCapability('La/b;', ['a.b': 'com.github.tvbox.osc.mobile.plugins.OpenSourceStarRepository']) == 'host' :
             'Ownership must also follow the original class name after R8 renaming'
+        assert SealMobileApk.classCapability('Lcom/github/tvbox/osc/mobile/R$style;', [:]) == 'host' : 'Host resources belong to the host'
+        assert SealMobileApk.classCapability('Lcom/github/tvbox/osc/mobile/R$font;', [:]) == 'ui' : 'Existing zhuiju packages import UI fonts'
+        assert SealMobileApk.classCapability('Lcom/github/tvbox/osc/mobile/reading/data/ReadingSource;', [:]) == 'host' : 'VPM reading models belong to the host'
+        assert SealMobileApk.classCapability('Lcom/github/tvbox/osc/mobile/data/EpisodeReading;', [:]) == 'host' : 'VPM reading models belong to the host'
+        assert SealMobileApk.classCapability('Lcom/github/tvbox/osc/mobile/data/ReadingPosition;', [:]) == 'host' : 'VPM reading models belong to the host'
+        assert SealMobileApk.classCapability('Lcom/github/tvbox/osc/mobile/data/ReadingResponse;', [:]) == 'host' : 'VPM reading models belong to the host'
 
         def first = 'Lplayer/Downloader$$ExternalSyntheticLambda1;'
         def second = 'Lplayer/Downloader$$ExternalSyntheticLambda2;'

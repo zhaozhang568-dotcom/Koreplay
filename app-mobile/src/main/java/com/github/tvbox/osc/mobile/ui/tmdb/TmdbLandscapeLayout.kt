@@ -44,6 +44,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
@@ -123,6 +124,7 @@ internal fun TmdbLandscapeLayout(
     screenHeight: Dp,
     onBack: () -> Unit,
     onPlay: () -> Unit,
+    onSearchSource: () -> Unit = {},
     onEditMatch: () -> Unit,
     onEpisodes: () -> Unit,
     actions: List<com.github.tvbox.osc.mobile.extension.TmdbAction>,
@@ -228,6 +230,7 @@ internal fun TmdbLandscapeLayout(
             hasRefreshable = vm.hasRefreshableArtwork,
             onOpenTrailer = trailers.firstOrNull()?.let { first -> { onTrailer(first) } },
             onBack = onBack,
+            onSearchSource = onSearchSource,
             onEditMatch = onEditMatch,
             onRefresh = onRefreshArtwork,
             modifier = Modifier.windowInsetsPadding(cutout),
@@ -481,6 +484,7 @@ private fun TopControls(
     hasRefreshable: Boolean,
     onOpenTrailer: (() -> Unit)?,
     onBack: () -> Unit,
+    onSearchSource: () -> Unit = {},
     onEditMatch: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier,
@@ -513,6 +517,7 @@ private fun TopControls(
                 RoundIcon(Icons.Rounded.Slideshow, "播放预告片", onOpenTrailer)
                 if (hasVod) Spacer(Modifier.width(10.dp))
             }
+            RoundIcon(Icons.Rounded.Search, "搜索站源", onSearchSource)
             if (hasVod) RoundIcon(Icons.Rounded.Edit, "编辑匹配", onEditMatch)
             if (hasRefreshable) {
                 Spacer(Modifier.width(10.dp))

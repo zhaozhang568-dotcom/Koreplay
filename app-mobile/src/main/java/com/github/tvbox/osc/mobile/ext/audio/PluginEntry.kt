@@ -52,7 +52,7 @@ class PluginEntry : MobileExtension {
                 order = 55,
             ) { bottomPadding ->
                 AudioTabScreen(bottomPadding = bottomPadding)
-            }.apply { hideNavigation = { AudioFullscreen.active } },
+            }.apply { hideNavigation = { AudioFullscreen.shouldHideHostNav } },
         )
         // 听书悬浮播放条：挂到宿主的根层，切 tab 也不消失；点它跳回听书 tab
         registry.rootOverlay(

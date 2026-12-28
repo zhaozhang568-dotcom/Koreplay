@@ -12,8 +12,16 @@ on:
         description: '标记为预发布 / Prerelease'
         type: boolean
         default: false
+      verify_only:
+        description: '仅验证构建、增量计划和兼容性，跳过发布与官网同步'
+        type: boolean
+        default: false
+      preview_certificate:
+        description: '验证模式可选：接收本体与 UI 测试包的 X.509 公钥证书（Base64 PEM）'
+        type: string
+        default: ''
       expected_host_version:
-        description: '预期本体版本（可选，不匹配时停止发布）'
+        description: '预期 APK versionName（可选，例如 2.0.0，不匹配时停止发布）'
         type: string
         default: ''
       guard_abis:
@@ -53,11 +61,64 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/ci/release-metadata.py
+          PREVIEW_CERT: ${{ inputs.preview_certificate }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+        run: |
+          if [[ -n "$PREVIEW_CERT" ]]; then
+            [[ "$VERIFY_ONLY" == true ]] || { echo 'Preview requires verify_only'; exit 1; }
+            echo "$PREVIEW_CERT" | base64 -d | openssl x509 -checkend 3600 -noout
+          fi
+          python3 tools/ci/release-metadata.py
+
+  sdk:
+    name: Check public plugin SDK and sample DEX contracts
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ingriddaleusag-dotcom/koreplay-plugin-sdk
+          ref: 25a01fda5ca3e7041db544e77d1c7386c4145b39
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '15859902'
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+      - name: Build SDK debug host, run tests and extract imports from review bundles
+        run: |
+          cat >> gradle/plugin/review-bundle.gradle <<'GRADLE'
+
+          tasks.named('preparePlugin') {
+              doLast {
+                  def spec = pluginSpec()
+                  def catalog = new JsonSlurper().parse(rootProject.file('sdk/contracts.json'))
+                  def contract = dexTools.contracts(payloadFiles(), catalog, spec.pluginId, project.ext.androidPlatformJar)
+                  def target = rootProject.file("sdk-check/${spec.pluginId}.json")
+                  target.parentFile.mkdirs()
+                  target.text = JsonOutput.toJson(contract.imports)
+              }
+          }
+          GRADLE
+          bash gradlew :build --no-daemon --max-workers=2
+          cp sdk/contracts.json sdk-check/contracts.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-contracts-${{ github.run_id }}
+          path: sdk-check/*.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   build:
     name: Build incremental universal release
-    needs: prepare
+    needs: [prepare, sdk]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -250,13 +311,6 @@ jobs:
             python3 tools/ci/mobile-release.py plan --root "$GITHUB_WORKSPACE" \
               --dist "$GITHUB_WORKSPACE/dist" --stage "$RELEASE_OUTPUT_DIR" --published "$RUNNER_TEMP/published-plugins"
           fi
-          python3 - <<'PY'
-          import json, os
-          expected = os.environ.get("EXPECTED_HOST_VERSION", "").strip()
-          actual = json.load(open("build/mobile-release-plan.json"))["versions"]["hostVersion"]
-          if expected and actual != expected:
-              raise SystemExit(f"Host version must remain {expected}, but the release plan produced {actual}; stopping before publication")
-          PY
           python3 tools/ci/mobile-release.py publish --root "$GITHUB_WORKSPACE" \
             --dist "$GITHUB_WORKSPACE/dist" --stage "$RELEASE_OUTPUT_DIR" --published "$RUNNER_TEMP/published-plugins"
           release_dir="$(find dist/releases -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1)"
@@ -280,7 +334,33 @@ jobs:
             exit 0
           fi
           python3 tools/ci/report-batch.py "${artifacts[@]}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdk-contracts-${{ github.run_id }}
+          path: build/sdk-check
+      - name: Verify public SDK and installed plugin upgrades
+        run: python3 tools/ci/verify-upgrade.py --published "$RUNNER_TEMP/published-plugins"
+      - name: Encrypt verified APK and UI plugins for local testing
+        if: inputs.verify_only && inputs.preview_certificate != ''
+        env:
+          PREVIEW_CERT: ${{ inputs.preview_certificate }}
+        run: |
+          echo "$PREVIEW_CERT" | base64 -d > "$RUNNER_TEMP/preview.pem"
+          files=("$RELEASE_OUTPUT_DIR"/*.apk "$RELEASE_OUTPUT_DIR"/plugins/ui/*/*.koreplugin)
+          [[ ${#files[@]} == 3 ]]
+          sha256sum "${files[@]}"
+          zip -0 -j -q - "${files[@]}" | openssl cms -encrypt -binary -aes256 -outform DER \
+            -out build/preview.cms "$RUNNER_TEMP/preview.pem"
+      - uses: actions/upload-artifact@v4
+        if: inputs.verify_only && inputs.preview_certificate != ''
+        with:
+          name: encrypted-preview-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/preview.cms
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
       - name: Publish release assets
+        if: ${{ !inputs.verify_only }}
         env:
           RELEASE_PRERELEASE: ${{ inputs.prerelease }}
         run: |
@@ -293,6 +373,18 @@ jobs:
             --title "Koreplay $RELEASE_TAG" --notes-file "$release_dir/release-notes.md" \
             "${flags[@]}"
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
+      - name: Collect interface manifests for upgrade verification
+        if: ${{ always() && inputs.verify_only }}
+        run: |
+          mkdir -p build/upgrade-check
+          for apk in "$RELEASE_OUTPUT_DIR"/*.apk; do
+            [[ -f "$apk" ]] || continue
+            unzip -p "$apk" assets/koreplay/protection.json > build/upgrade-check/host.json
+          done
+          for plugin in "$RELEASE_OUTPUT_DIR"/plugins/*/*/*.koreplugin; do
+            [[ -f "$plugin" ]] || continue
+            unzip -p "$plugin" plugin.json > "build/upgrade-check/$(basename "$plugin").json"
+          done
       - name: Upload component release decisions
         if: always()
         # Diagnostic storage quota/network failures must not block a valid release or site update.
@@ -304,14 +396,17 @@ jobs:
           retention-days: 7
           path: |
             build/mobile-release-plan.json
+            build/upgrade-check/*.json
             build/mobile-release-versions.json
             dist/baseline/state.json
+            dist/releases/*/market-compatibility.json
           if-no-files-found: ignore
       - name: Remove signing material
         if: always()
         run: rm -f -- keystore.properties "$RUNNER_TEMP/koreplay-release.jks"
 
   publish-site:
+    if: ${{ !inputs.verify_only }}
     name: Update public website and version metadata
     needs: [prepare, build]
     runs-on: ubuntu-24.04

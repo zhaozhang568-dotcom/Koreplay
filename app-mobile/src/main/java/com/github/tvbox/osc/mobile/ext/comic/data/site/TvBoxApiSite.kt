@@ -232,7 +232,7 @@ object TvBoxApiSite {
     }
 
     /** play 返回的 url 可能是 pics:// 列表、JSON 数组、单图 */
-    private fun parsePlayUrl(value: String): List<String> {
+    internal fun parsePlayUrl(value: String): List<String> {
         val raw = value.trim()
         if (raw.isBlank()) return emptyList()
         if (raw.startsWith("pics://")) {

@@ -285,7 +285,6 @@ object PluginPackageInstaller {
             val pluginAbis = manifest.getJSONArray("abis").let { array -> (0 until array.length()).map { array.getString(it) } }
             require(pluginAbis.size == 1 && pluginAbis.single() in supportedAbis) { "请选择与设备匹配的插件版本" }
             val catalog = hostCatalog(context)
-            PluginCompatibility.checkGuard(manifest, catalog, sealedAbi)
             // 发行公钥只存在于 native：这段 Kotlin 被删掉也拿不到插件密钥
             val payloadKey = NativeIdentity.pluginKey(
                 context, id, sealedAbi, manifest.getJSONObject("payload").getString("plainSha256"),

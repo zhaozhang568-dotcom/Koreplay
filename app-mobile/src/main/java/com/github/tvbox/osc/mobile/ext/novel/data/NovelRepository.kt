@@ -38,17 +38,39 @@ object NovelRepository {
     suspend fun search(source: ReadingSource, keyword: String, page: Int): ReadingPageResult =
         withContext(Dispatchers.IO) { DrpyReadingSite.search(source, keyword, page) }
 
-    suspend fun detail(source: ReadingSource, id: String): ReadingDetail = withContext(Dispatchers.IO) {
-        DrpyReadingSite.detail(source, id)
+    private const val MAX_DETAIL_CACHE = 16
+
+    private val detailCache = object : LinkedHashMap<String, ReadingDetail>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ReadingDetail>?): Boolean =
+            size > MAX_DETAIL_CACHE
     }
 
+    fun cachedDetail(source: ReadingSource, id: String): ReadingDetail? =
+        synchronized(detailCache) { detailCache[source.key + "|" + id] }
+
+    suspend fun detail(source: ReadingSource, id: String, forceRefresh: Boolean = false): ReadingDetail =
+        withContext(Dispatchers.IO) {
+            val key = source.key + "|" + id
+            if (!forceRefresh) {
+                synchronized(detailCache) { detailCache[key] }?.let { return@withContext it }
+            }
+            val loaded = DrpyReadingSite.detail(source, id)
+            if (loaded.chapters.isNotEmpty() || loaded.item.name.isNotBlank()) {
+                synchronized(detailCache) { detailCache[key] = loaded }
+            }
+            loaded
+        }
+
+    fun cachedChapter(source: ReadingSource, chapterId: String): NovelContent? =
+        synchronized(cache) { cache[(source.episodeBook?.sessionApi ?: source.key) + "|" + chapterId] }
+
     suspend fun chapter(source: ReadingSource, chapterId: String): NovelContent = withContext(Dispatchers.IO) {
-        val key = source.key + "|" + chapterId
+        val key = (source.episodeBook?.sessionApi ?: source.key) + "|" + chapterId
         synchronized(cache) { cache[key] }?.let { return@withContext it }
-        val loaded = resolve(DrpyReadingSite.playRaw(source, chapterId))
+        val loaded = resolve(source.episodeBook?.load(chapterId) ?: DrpyReadingSite.playRaw(source, chapterId))
         if (loaded.text.isNotBlank()) {
             synchronized(cache) {
-                if (cache.size >= 12) cache.clear()
+                if (cache.size >= 16) cache.clear()
                 cache[key] = loaded
             }
         }

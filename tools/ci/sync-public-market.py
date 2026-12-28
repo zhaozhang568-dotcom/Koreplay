@@ -2,6 +2,7 @@
 """Synchronize a verified formal Koreplay release to Koreplay-site market/."""
 import argparse
 import base64
+import copy
 from datetime import datetime, timezone
 import fnmatch
 import hashlib
@@ -299,6 +300,25 @@ def verify_source_ci_run(src_gh, src_repo, tag, source_sha):
     )
 
 
+def upgrade_catalog_entries(data):
+    # Legacy clients announce the highest version before checking compatibility.
+    # Keep their plugin inventory intact, but share every APK update.
+    legacy = data["entries"]
+    if "currentEntries" not in data:
+        data["currentEntries"] = copy.deepcopy(legacy)
+    current = data["currentEntries"]
+    hosts = [entry for entry in current if entry["kind"] == "host"]
+    check(len(hosts) == 1, "市场必须包含一个本体条目")
+    data["entries"] = hosts + [entry for entry in legacy if entry["kind"] != "host"]
+    entries = {entry["id"]: entry for entry in current}
+    for identity, name in (("novel", "小说"), ("comic", "漫画"), ("audio", "听书")):
+        if identity not in entries:
+            entry = {"id": identity, "name": name, "kind": "plugin", "category": "扩展", "versions": []}
+            current.append(entry)
+            entries[identity] = entry
+    return entries
+
+
 def load_compat_module(repo_root):
     spec = importlib.util.spec_from_file_location("compat", repo_root / "tools/ci/market-compatibility.py")
     module = importlib.util.module_from_spec(spec)
@@ -345,7 +365,7 @@ def prepare_local_outputs(repo_root, work, build_tools, source_release):
     catalog_path = market / "catalog.json"
     data = json.loads(catalog_path.read_bytes())
     before = json.dumps(data, sort_keys=True)
-    entries = {entry["id"]: entry for entry in data["entries"]}
+    entries = upgrade_catalog_entries(data)
     flat_hashes = {}
 
     for rel_file in plan["files"]:
@@ -433,7 +453,7 @@ def prepare_local_outputs(repo_root, work, build_tools, source_release):
         data["updatedAt"] = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     save_json(catalog_path, data)
 
-    rows = [r for entry in data["entries"] for r in entry["versions"]]
+    rows = [r for entry in data["currentEntries"] for r in entry["versions"]]
     check(all(r["url"].startswith("./packages/") for r in rows), "市场索引包含非归档 URL")
     write_lines(market / "SHA256SUMS", [f"{r['sha256']}  {r['url'][2:]}" for r in rows])
     return plan, flat_hashes, audit, len(rows)

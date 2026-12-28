@@ -7,6 +7,7 @@ data class ReadingSource(
     val api: String,
     val header: Map<String, String> = emptyMap(),
     val ext: String = "tvbox",
+    @Transient val episodeBook: com.github.tvbox.osc.mobile.data.EpisodeReading? = null,
 )
 
 data class ReadingClass(val id: String, val name: String)

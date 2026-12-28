@@ -13,6 +13,30 @@ spec.loader.exec_module(mobile_release)
 
 
 class MobileReleaseVersionTests(unittest.TestCase):
+    def test_installed_ui_can_be_checked_after_guard_update(self):
+        class Verifier:
+            def __init__(self):
+                self.checked = False
+
+            @staticmethod
+            def missing_symbols(required, provided):
+                return set()
+
+            def check_plugin_compatibility(self, ui, host):
+                self.checked = True
+
+        verifier = Verifier()
+        ui = {"pluginVersion": "1.0.12", "abis": ["arm64-v8a"],
+              "guardSha256": "a" * 64,
+              "compatibility": {"imports": {"host": None}, "exports": None, "resources": None}}
+        host = {"pluginSystem": {"apis": {"ui": 2}, "exports": None,
+                                   "imports": {"ui": None}, "resources": None},
+                "files": [{"path": "lib/arm64-v8a/libmobile_guard.so", "sha256": "b" * 64}]}
+
+        mobile_release.check_installed_ui(verifier, ui, host, pinned=True)
+
+        self.assertTrue(verifier.checked)
+
     def test_artifact_file_names_include_semantic_version(self):
         self.assertEqual(mobile_release.host_filename("1.0.0"), "Koreplay-mobile-universal-v1.0.0.apk")
         self.assertEqual(mobile_release.plugin_filename("media3", "armeabi-v7a", "1.0.0"),

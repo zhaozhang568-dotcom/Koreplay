@@ -188,6 +188,21 @@ class ProtectionTests(unittest.TestCase):
         verification.check_plugin_compatibility(plugin, catalog)
         self.assertEqual(plugin["pluginVersion"], "1.0.0")
 
+    def test_added_class_interfaces_are_compatible(self):
+        required = self.symbols("C|Lexample/Widget;|1|Lexample/Base;|Lexample/OldInterface;")
+        provided = self.symbols("C|Lexample/Widget;|1|Lexample/Base;|Lexample/OldInterface;,Lexample/NewInterface;")
+        self.assertEqual(verification.missing_symbols(required, provided), set())
+
+    def test_removed_class_interfaces_are_incompatible(self):
+        required = self.symbols("C|Lexample/Widget;|1|Lexample/Base;|Lexample/OldInterface;,Lexample/RequiredInterface;")
+        provided = self.symbols("C|Lexample/Widget;|1|Lexample/Base;|Lexample/OldInterface;")
+        self.assertEqual(verification.missing_symbols(required, provided), {"C|Lexample/Widget;|1|Lexample/Base;|Lexample/OldInterface;,Lexample/RequiredInterface;"})
+
+    def test_changed_class_superclass_is_incompatible(self):
+        required = self.symbols("C|Lexample/Widget;|1|Lexample/Base;|Lexample/OldInterface;")
+        provided = self.symbols("C|Lexample/Widget;|1|Lexample/OtherBase;|Lexample/OldInterface;")
+        self.assertEqual(verification.missing_symbols(required, provided), {"C|Lexample/Widget;|1|Lexample/Base;|Lexample/OldInterface;"})
+
     def test_additive_host_interface_change_is_compatible(self):
         plugin, catalog = self.independent_pair()
         catalog["pluginSystem"]["exports"] = self.symbols("M|Host->request()V|1", "M|Host->newSetting()V|1")

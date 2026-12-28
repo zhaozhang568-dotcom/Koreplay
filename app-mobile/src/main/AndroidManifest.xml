@@ -46,6 +46,7 @@
             android:autoRemoveFromRecents="true"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:documentLaunchMode="intoExisting"
+            android:theme="@style/VpmModuleTheme"
             android:windowSoftInputMode="adjustResize" />
 
         <!-- VPM 阅读推送承载页：复用小说、漫画与听书扩展阅读器 -->

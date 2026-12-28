@@ -84,6 +84,7 @@ internal data class PluginMarketState(
     val deviceAbis: List<String> = emptyList(),
     val sdkInt: Int = 26,
     val guardDigests: Map<String, String> = emptyMap(),
+    val acceptsSignedGuardChanges: Boolean = false,
     val loading: Boolean = false,
     val operation: MarketOperation = MarketOperation.IDLE,
     val progress: MarketProgress? = null,
@@ -119,7 +120,9 @@ internal data class PluginMarketState(
             return "需要本体 ${version.maxHostVersion} 或更早版本"
         if (hostApi != null && (version.minHostApi?.let { hostApi < it } == true ||
                     version.maxHostApi?.let { hostApi > it } == true)) return "插件接口与当前本体不兼容，请选择配套本体"
-        if (version.guardSha256 != null && guardDigests[version.abi]?.let { it != version.guardSha256 } == true)
+        if (hostVersionKnown && hostVersion.removePrefix("v") in version.incompatibleHostVersions)
+            return "插件与当前本体版本不兼容，请先更新本体"
+        if (!acceptsSignedGuardChanges && version.guardSha256 != null && guardDigests[version.abi]?.let { it != version.guardSha256 } == true)
             return "需要同一发布中的配套本体"
         return null
     }
@@ -127,10 +130,7 @@ internal data class PluginMarketState(
     val updates: List<MarketUpdate> get() = catalog?.entries.orEmpty().mapNotNull { entry ->
         if (entry.kind == "host" && !releaseInstallSupported) return@mapNotNull null
         val installed = installedVersion(entry) ?: return@mapNotNull null
-        val candidates = entry.versions.filter { version ->
-            val abis = if (entry.kind == "host") deviceAbis else supportedAbis
-            (version.abi in abis || version.abi in setOf("all", "any", "universal")) && version.minSdk <= sdkInt
-        }
+        val candidates = entry.versions.filter { compatibility(it) == null }
         val latest = candidates.maxWithOrNull { a, b ->
             compareMarketVersions(a.version, b.version).takeIf { it != 0 }
                 ?: if (entry.kind == "host") (a.versionCode ?: 0L).compareTo(b.versionCode ?: 0L) else 0

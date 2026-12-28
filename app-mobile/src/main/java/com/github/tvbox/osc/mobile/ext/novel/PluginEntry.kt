@@ -1,6 +1,9 @@
 package com.github.tvbox.osc.mobile.ext.novel
 
 import androidx.activity.compose.BackHandler
+import com.github.tvbox.osc.mobile.reading.data.ReadingDetail
+import com.github.tvbox.osc.mobile.reading.data.ReadingChapter
+import com.github.tvbox.osc.mobile.reading.data.ReadingItem
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -44,8 +47,28 @@ class PluginEntry : MobileExtension {
                 order = 45,
             ) { bottomPadding ->
                 NovelTabScreen(bottomPadding = bottomPadding)
-            }.apply { hideNavigation = { NovelFullscreen.active } },
+            }.apply { hideNavigation = { NovelFullscreen.shouldHideHostNav } },
         )
+        registry.readingPositions += {
+            NovelStore.progressList().filter { it.sourceKey.startsWith("episode:") }.map {
+                com.github.tvbox.osc.mobile.data.ReadingPosition(it.sourceKey, it.chapterId, it.updatedAt)
+            }
+        }
+        registry.episodeReaders["novel"] = { book, close ->
+            val source = remember(book) {
+                ReadingSource(book.key, book.info.sourceName, book.sessionApi, episodeBook = book)
+            }
+            val detail = remember(book) {
+                val item = ReadingItem(book.info.id, book.info.name, book.info.pic, sourceKey = book.key)
+                ReadingDetail(item, book.line.episodes.map { ReadingChapter(it.url, it.name) })
+            }
+            val progress = remember(book) { NovelStore.progress(book.key, book.info.id) }
+            val start = progress?.takeIf { it.chapterId == detail.chapters[book.index].id }?.offset ?: 0
+            BackHandler { close(book.currentIndex) }
+            NovelReaderScreen(source, detail, book.index, start, { close(book.currentIndex) }) {
+                book.currentIndex = it
+            }
+        }
         registry.registerReader("novel") { pushed, itemId, chapterId, offset, onBack ->
             val source = ReadingSource(pushed.key, pushed.name, pushed.api, ext = pushed.ext)
             val detail = remember(source.key, itemId) {

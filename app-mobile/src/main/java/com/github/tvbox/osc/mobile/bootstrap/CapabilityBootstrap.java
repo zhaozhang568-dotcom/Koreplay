@@ -611,20 +611,6 @@ public final class CapabilityBootstrap {
         return true;
     }
 
-    private static String cachedGuardDigest;
-
-    private static String guardDigest(Context context, String abi) throws Exception {
-        if (cachedGuardDigest != null) return cachedGuardDigest;
-        try (ZipFile apk = new ZipFile(context.getApplicationInfo().sourceDir)) {
-            ZipEntry entry = apk.getEntry("lib/" + abi + "/libmobile_guard.so");
-            if (entry == null) throw new SecurityException("Missing guard library");
-            try (InputStream stream = apk.getInputStream(entry)) {
-                cachedGuardDigest = digest(stream);
-            }
-        }
-        return cachedGuardDigest;
-    }
-
     /** Native decrypts straight to a staged file; Java never sees the payload bytes. */
     private static File decrypt(Context context, File pluginFile, JSONObject plugin, JSONObject manifest, String id,
                                String abi, String keyId, byte[] manifestBytes, byte[] signature, File codeDir) throws Exception {
@@ -634,7 +620,7 @@ public final class CapabilityBootstrap {
         // sealed payload as well only repeated that proof.
         if (sealed.length != plugin.getLong("size")) throw new SecurityException("Modified capability pack");
         String guardDigest = manifest.getString("guardSha256");
-        if (!guardDigest.equals(guardDigest(context, abi))) throw new SecurityException("Guard library mismatch");
+        if (!guardDigest.matches("[0-9a-f]{64}")) throw new SecurityException("Invalid guard binding");
         String aad = context.getPackageName() + "|plugin-v2|" + id + "|" + abi + "|" + keyId + "|" + guardDigest;
         File staged = new File(codeDir, id + "-" + abi + ".part");
         String written = NativeIdentity.INSTANCE.decryptPayloadToFile(context, id, abi, plugin.getString("plainSha256"),

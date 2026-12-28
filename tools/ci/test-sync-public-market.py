@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for tools/ci/sync-public-market.py."""
 import importlib.util
+import json
 from pathlib import Path
 import unittest
 
@@ -17,6 +18,19 @@ MOD = load_module()
 
 
 class SyncPublicMarketTest(unittest.TestCase):
+    def test_legacy_clients_get_apk_updates_but_keep_original_plugin_inventory(self):
+        catalog = {"entries": [{"id": "host", "kind": "host", "versions": ["old"]},
+                               {"id": "ui", "kind": "plugin", "versions": ["old"]}]}
+        for version in ("new", "next"):
+            entries = MOD.upgrade_catalog_entries(catalog)
+            for name in ("host", "ui", "novel"):
+                entries[name]["versions"].insert(0, version)
+            catalog = json.loads(json.dumps(catalog))
+            self.assertEqual(catalog["entries"][0]["versions"][0], version)
+            self.assertEqual(catalog["entries"][1]["versions"], ["old"])
+            self.assertEqual(len(catalog["entries"]), 2)
+        self.assertEqual(entries["ui"]["versions"], ["next", "new", "old"])
+
     def test_select_latest_product_release_filters_and_orders(self):
         releases = [
             {"tag_name": "toolchain-llvm14-pluto", "draft": False, "prerelease": False, "published_at": "2026-12-10T00:00:00Z"},

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "name": "影视车插件市场",
-  "description": "影视车自己的插件市场。内嵌插件随本体更新，也可在此单独下载安装修复；SSH 管理、网页、代理、计算器为单独插件，自己选择装不装，一键下载安装。未签插件仍可在插件管理里手动安装。",
-  "updatedAt": "2026-12-26T09:54:44Z",
+  "description": "影视车自己的插件市场。内嵌插件随本体更新，也可在此单独下载安装修复；小说、漫画、听书、SSH 管理、网页、代理、计算器为单独插件，自己选择装不装，一键下载安装。未签插件仍可在插件管理里手动安装。",
+  "updatedAt": "2026-12-28T19:51:04Z",
   "mirrors": [
     {
       "name": "GH Proxy · com",
@@ -19,13 +19,13 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/ui-arm64-v8a.koreplugin",
-          "size": 6091592,
-          "sha256": "47333ab69ed334e14852f388dfb2ee216fa201827b638bf9d2e317b821246786",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/ui-arm64-v8a.koreplugin",
+          "size": 6710041,
+          "sha256": "ec51af7046b06c1a95618d1511ce80967df48437fe8c5375de0f9ced99cbb265",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-26T09:54:44Z",
+          "publishedAt": "2026-12-28T19:51:04Z",
           "minSdk": 26,
-          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
       ]
     },
@@ -38,13 +38,13 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/media3-arm64-v8a.koreplugin",
-          "size": 14883102,
-          "sha256": "15c08c6aa671414573eadc895500084f1269a09b0c00012c45627b9d2a3d000b",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/media3-arm64-v8a.koreplugin",
+          "size": 14883344,
+          "sha256": "53a38ee676133a2cd954b7be155951b48a00606126102d7e70bb816d330a9299",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-26T09:54:44Z",
+          "publishedAt": "2026-12-28T19:51:04Z",
           "minSdk": 26,
-          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
       ]
     },
@@ -57,13 +57,13 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/ijk-arm64-v8a.koreplugin",
-          "size": 6467512,
-          "sha256": "2a32b7c67ac284701b0f6a5ae34ff82f1e96d3890aebde6748131b51d2df8107",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/ijk-arm64-v8a.koreplugin",
+          "size": 6467510,
+          "sha256": "2cda1414944aa30a93f893a0b73f7cd795401e97432447a621ad37bc7446ba7f",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-26T09:54:44Z",
+          "publishedAt": "2026-12-28T19:51:04Z",
           "minSdk": 26,
-          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
       ]
     },
@@ -76,13 +76,13 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/node-arm64-v8a.koreplugin",
-          "size": 37244956,
-          "sha256": "a96a5ef5630924be1a3374027732cc99709d1ee233fcdc96742858bd1430c80f",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/node-arm64-v8a.koreplugin",
+          "size": 37244972,
+          "sha256": "3938d6c55a65cc4d0f25bb67d077ceb72694c9eb3591affd20c11c971345a87f",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-26T09:54:44Z",
+          "publishedAt": "2026-12-28T19:51:04Z",
           "minSdk": 26,
-          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
       ]
     },
@@ -95,13 +95,13 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/nodeprojects-arm64-v8a.koreplugin",
-          "size": 227040,
-          "sha256": "58cb0aa703653c9c4c507c6df7de81aa5ef7e49fe15927c5bb468ccad5e75ea2",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/nodeprojects-arm64-v8a.koreplugin",
+          "size": 227039,
+          "sha256": "ad23472e2e8ee34c34e1d41c3ee8938b0217c4a3bb1a0bc8fe04eef295a0f574",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-26T09:54:44Z",
+          "publishedAt": "2026-12-28T19:51:04Z",
           "minSdk": 26,
-          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
       ]
     },
@@ -114,13 +114,13 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/python-arm64-v8a.koreplugin",
-          "size": 12947934,
-          "sha256": "8f703068bd9ad8a1c4578c29ec285bc9faeffcd9712f3c9496e2e455aa122d03",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/python-arm64-v8a.koreplugin",
+          "size": 12947930,
+          "sha256": "b09eaf925bbc6707ffb60c570a5a62cc11aa978061eba5ed4be2606587674e9b",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-26T09:54:44Z",
+          "publishedAt": "2026-12-28T19:51:04Z",
           "minSdk": 26,
-          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
       ]
     },
@@ -133,13 +133,13 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/java-arm64-v8a.koreplugin",
-          "size": 15314,
-          "sha256": "4ab788e8eda42f71a6107a24f157680494de5748ac962da3deea48f8f56e7b5b",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/java-arm64-v8a.koreplugin",
+          "size": 15311,
+          "sha256": "28867b00ec99d3521782a0fd010c78c08b47f24a9848ed3ec86824f2310c0ff2",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-26T09:54:44Z",
+          "publishedAt": "2026-12-28T19:51:04Z",
           "minSdk": 26,
-          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
       ]
     },
@@ -152,13 +152,13 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/quickjs-arm64-v8a.koreplugin",
-          "size": 928711,
-          "sha256": "a706ff0bff3013fa0966934b66eac0b14cf6adcc944cc2b20b815bacb3f0118f",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/quickjs-arm64-v8a.koreplugin",
+          "size": 931572,
+          "sha256": "05c65897430c9ad3a29d9d9ba026e67978336e2e8eb45ddc5cd30b38c1590925",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-26T09:54:44Z",
+          "publishedAt": "2026-12-28T19:51:04Z",
           "minSdk": 26,
-          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
       ]
     },
@@ -171,13 +171,70 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/zhuiju-arm64-v8a.koreplugin",
-          "size": 636851,
-          "sha256": "5fce722512cf570434f59f29c5fc0f92ea214c91fa727fcb06073e9d19ecd7ee",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/zhuiju-arm64-v8a.koreplugin",
+          "size": 637156,
+          "sha256": "82317a48d4342eb9df15d8321833681b019d2bca074709cf3c088684b1c09e79",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-26T09:54:44Z",
+          "publishedAt": "2026-12-28T19:51:04Z",
           "minSdk": 26,
-          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
+        }
+      ]
+    },
+    {
+      "id": "novel",
+      "name": "小说",
+      "kind": "plugin",
+      "description": "小说书架、分类与搜索，仿真翻页与3D书架，支持阅读进度与本机离线下载。需新版影视车宿主（阅读扩展点）；不自带书源，靠接口里[书]开头的站源供书。",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/novel-arm64-v8a.koreplugin",
+          "size": 250442,
+          "sha256": "35290875b89df4031954432047990813de29a1dd4d67b1c31f7a1f6b282cd745",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-28T19:51:04Z",
+          "minSdk": 26,
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
+        }
+      ]
+    },
+    {
+      "id": "comic",
+      "name": "漫画",
+      "kind": "plugin",
+      "description": "漫画书架、分类与搜索，支持条漫滚动与页漫翻页两种阅读模式。需新版影视车宿主（阅读扩展点）；不自带源，靠接口里[画]开头的站源供漫。",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/comic-arm64-v8a.koreplugin",
+          "size": 213037,
+          "sha256": "98806a2f86df3f2f03a4f7bd748c72fc8a497bb74efb498615be27f90044182e",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-28T19:51:04Z",
+          "minSdk": 26,
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
+        }
+      ]
+    },
+    {
+      "id": "audio",
+      "name": "听书",
+      "kind": "plugin",
+      "description": "听书书架与黑胶播放页，支持后台播放、章节切换与阅读进度。需新版影视车宿主（阅读扩展点）；不自带源，靠接口里[书]开头的听书站源。",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/audio-arm64-v8a.koreplugin",
+          "size": 190085,
+          "sha256": "30242d2dfbc2d80126c09d3ad7c23d628e1b7ce4c91b0b4bfa511ca61e242166",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2026-12-28T19:51:04Z",
+          "minSdk": 26,
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
       ]
     },
@@ -190,13 +247,13 @@
         {
           "version": "1.1.1",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/demo-arm64-v8a.koreplugin",
-          "size": 29339,
-          "sha256": "324ae8278d7443f7bb4ea5449402fd2c1eef7f6b7fdf5cda18622730e5bc62b4",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/demo-arm64-v8a.koreplugin",
+          "size": 29340,
+          "sha256": "a85c5d9b0a0dd06ce5829bba65fdfd54ba4cfef27f405504bd8a067163132895",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-26T09:54:44Z",
+          "publishedAt": "2026-12-28T19:51:04Z",
           "minSdk": 26,
-          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
       ]
     },
@@ -209,13 +266,13 @@
         {
           "version": "0.3.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/ssh-arm64-v8a.koreplugin",
-          "size": 528784,
-          "sha256": "69d2390bc5eb5115f10643900ec3d9d374b17bfac5ae5775d27f3eedf5a2ee02",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/ssh-arm64-v8a.koreplugin",
+          "size": 528783,
+          "sha256": "9646743b6a1f299e1b9149b24188abfa47361b3517dc740a5381485c612979f5",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-26T09:54:44Z",
+          "publishedAt": "2026-12-28T19:51:04Z",
           "minSdk": 26,
-          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
       ]
     },
@@ -228,13 +285,13 @@
         {
           "version": "1.0.6",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/webpages-arm64-v8a.koreplugin",
-          "size": 101224,
-          "sha256": "13c370c672ecb031cf5a04cb39d25acc966dbdbd1df30344f76629d916500cc0",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/webpages-arm64-v8a.koreplugin",
+          "size": 101223,
+          "sha256": "4c9c388ee14e44f8ddbacec6380c954242be9c15cb274d8de32eb653d5c45c3c",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-26T09:54:44Z",
+          "publishedAt": "2026-12-28T19:51:04Z",
           "minSdk": 26,
-          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
       ]
     },
@@ -247,13 +304,13 @@
         {
           "version": "0.1.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-3/proxy-arm64-v8a.koreplugin",
-          "size": 22323,
-          "sha256": "d454d50d555f8f469f48600bb28ef4e4b77f942252042b83725da68c986bf325",
+          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/proxy-arm64-v8a.koreplugin",
+          "size": 22328,
+          "sha256": "2d184f975ee7be270787ee7629d562fa9bf533ecb8df286ec6efb01aa6cdba5a",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-26T09:54:44Z",
+          "publishedAt": "2026-12-28T19:51:04Z",
           "minSdk": 26,
-          "guardSha256": "2389b981f57e0b0ceede38af1b7aa70703e205ff5fe160ad405b4cdd78d0d1cc"
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
       ]
     }

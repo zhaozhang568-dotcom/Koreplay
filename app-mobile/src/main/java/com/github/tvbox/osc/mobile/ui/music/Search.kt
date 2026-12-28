@@ -171,7 +171,7 @@ internal object Search {
 
     fun playlistTracks(id: String): List<Song> = chartNetease(id)
 
-    /** 酷我歌单推荐（只音同款接口），id 带 kw: 前缀区分网易云歌单。 */
+    /** 酷我歌单推荐（平台公开接口），id 带 kw: 前缀区分网易云歌单。 */
     fun kuwoPlaylists(): List<Playlist> {
         val url = "https://wapi.kuwo.cn/api/pc/classify/playlist/getRcmPlayList" +
             "?loginUid=0&loginSid=0&appUid=76039576&pn=1&rn=24&order=hot&httpsStatus=1"
@@ -212,9 +212,9 @@ internal object Search {
         return songs
     }
 
-    /** 首页甄选歌单（只音4.6.0同款拉法，2026-12-25实测）：
+    /** 首页甄选歌单（各平台甄选拉法，2026-12-25实测）：
      * kw getRcmPlayList / tx fcg_get_diss_by_tag / wy personalized / kg search/special。
-     * mg、qs 只音走登录态接口（汽水 luna discover免登录404），无免登录歌单接口，返回空保留榜单首页。 */
+     * mg、qs 需登录态接口（汽水 luna discover免登录404），无免登录歌单接口，返回空保留榜单首页。 */
     fun homePlaylists(platform: String): List<Playlist> = when (platform) {
         "kw" -> kuwoPlaylists()
         "tx" -> qqPlaylists()
@@ -621,7 +621,7 @@ internal object Search {
             .digest(s.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
 
-    /** 歌词：只取歌曲所在平台自家歌词（只音逻辑），不跨平台猜配，宁可暂无歌词。 */
+    /** 歌词：只取歌曲所在平台自家歌词（同平台逻辑），不跨平台猜配，宁可暂无歌词。 */
     fun lyric(song: Song): String = lyricOwn(song)
 
     private fun kugouLyricByKeyword(song: Song): String {
@@ -711,7 +711,7 @@ internal object Search {
                     }
                 }
                 "kw" -> {
-                    // 只音同款酷我歌词接口 openapi getlyric，按 rid 精确取；
+                    // 酷我歌词接口 openapi getlyric，按 rid 精确取；
                     // 新歌 songinfoandlrc 返回data:null，openapi能取到（2026-12-25实测）
                     val url = "https://www.kuwo.cn/openapi/v1/www/lyric/getlyric?musicId=${Http.enc(song.songmid)}"
                     val list = JSONObject(Http.get(url, mapOf("Referer" to "https://www.kuwo.cn/")).text)

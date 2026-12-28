@@ -153,7 +153,7 @@ internal object MusicState {
     var chartPlatform by mutableStateOf<String?>(null)
     var chartKind by mutableStateOf("hot")
     var chartLoading by mutableStateOf(false)
-    // 各平台首页甄选歌单（只音拉法），按平台缓存，互不冒充
+    // 各平台首页甄选歌单（各平台甄选拉法），按平台缓存，互不冒充
     var homePlaylists by mutableStateOf<Map<String, List<Playlist>>>(emptyMap())
     private val playlistsLoading = mutableSetOf<String>()
     var status by mutableStateOf<String?>(null)
@@ -459,7 +459,7 @@ internal object MusicState {
                 lastError = e
             }
         }
-        // 只音逻辑：只按歌曲所在平台 ID 解析，失败就报错跳歌，不跨平台搜同名歌凑其他版本
+        // 同平台逻辑：只按歌曲所在平台 ID 解析，失败就报错跳歌，不跨平台搜同名歌凑其他版本
         throw lastError ?: IllegalStateException("全部音源都没返回链接")
     }
 
@@ -488,7 +488,7 @@ internal object MusicState {
                 Player.play(song, urls.first())
                 prefetchNext(context)
                 launch {
-                    // 只音逻辑：先用当前音源按平台 ID 取自家歌词，取不到再走平台公开接口，不跨平台猜配
+                    // 同平台逻辑：先用当前音源按平台 ID 取自家歌词，取不到再走平台公开接口，不跨平台猜配
                     val fromSource = runCatching { runtimeFor(context).lyric(song) }.getOrNull().orEmpty()
                     val text = fromSource.ifBlank {
                         withContext(Dispatchers.IO) { Search.lyric(song) }
@@ -601,7 +601,7 @@ private fun platformColor(code: String): Color = when (code) {
     else -> Color(0xFF5A5A60)
 }
 
-/** 平台文字徽标（参考只音平台标识做法）：白圆底 + 平台色首字，不用假 logo 图片。 */
+/** 平台文字徽标（平台标识做法）：白圆底 + 平台色首字，不用假 logo 图片。 */
 @Composable
 private fun PlatformBadge(code: String, size: Dp = 22.dp) {
     val label = when (code) {

@@ -160,7 +160,7 @@ internal class LxRuntime(context: Context, private val script: String) {
         }
     }
 
-    /** 按只音逻辑取歌词：用歌曲所在平台 ID 调音源 lyric 接口，不跨平台猜配。 */
+    /** 按同平台逻辑取歌词：用歌曲所在平台 ID 调音源 lyric 接口，不跨平台猜配。 */
     suspend fun lyric(song: Song, timeoutMs: Long = 15000): String {
         awaitInited()
         val id = "call_${seq.incrementAndGet()}"

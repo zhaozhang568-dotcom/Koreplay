@@ -268,7 +268,7 @@ private class Tab private constructor(
     }
 }
 
-private enum class Page { Tabs, Detail, ApiList, LiveConfig, TmdbConfig, TmdbSourceMatch, Extension, SpecialSources, ThemeSetting, RfwTheme, NavigationSetting, DanmakuStyleSetting, PlaybackSetting, AiSubtitle, EpisodeRuleSetting, WallpaperSetting, Changelog, Contributors, Sponsors, CacheManage, Downloads, LogSettings, BackupSync, VpmExtensions, WallpaperLibrary, NodeWebview, Search, Favorite, History, SourceFolder }
+private enum class Page { Tabs, Detail, ApiList, LiveConfig, TmdbConfig, TmdbSourceMatch, Extension, SpecialSources, ThemeSetting, RfwTheme, NavigationSetting, DanmakuStyleSetting, PlaybackSetting, AiSubtitle, EpisodeRuleSetting, WallpaperSetting, Changelog, Sponsors, CacheManage, Downloads, LogSettings, BackupSync, VpmExtensions, WallpaperLibrary, NodeWebview, Search, Favorite, History, SourceFolder }
 
 /** TMDB 页面栈：Detail 可叠加 Person/Season/新 Detail */
 internal sealed interface TmdbRoute {
@@ -1409,7 +1409,7 @@ fun MobileRoot() {
             Page.NavigationSetting, Page.PlaybackSetting, Page.WallpaperSetting,
             Page.WallpaperLibrary, Page.DanmakuStyleSetting, Page.AiSubtitle,
             Page.EpisodeRuleSetting, Page.TmdbConfig, Page.TmdbSourceMatch,
-            Page.SpecialSources, Page.Changelog, Page.Contributors,
+            Page.SpecialSources, Page.Changelog,
             Page.CacheManage, Page.LogSettings, Page.BackupSync, Page.VpmExtensions -> "host.settings"
             else -> "host.vod"
         }
@@ -1603,7 +1603,7 @@ fun MobileRoot() {
                 page == Page.LiveConfig ||
                 page == Page.Extension ||
                 page == Page.WallpaperSetting || page == Page.SpecialSources || page == Page.ThemeSetting || page == Page.RfwTheme || page == Page.DanmakuStyleSetting || page == Page.PlaybackSetting || page == Page.AiSubtitle ||
-                page == Page.Changelog || page == Page.Contributors || page == Page.Sponsors || page == Page.CacheManage || page == Page.Downloads || page == Page.LogSettings || page == Page.BackupSync || page == Page.VpmExtensions ||
+                page == Page.Changelog || page == Page.Sponsors || page == Page.CacheManage || page == Page.Downloads || page == Page.LogSettings || page == Page.BackupSync || page == Page.VpmExtensions ||
                 page == Page.Search || page == Page.Favorite || page == Page.History -> {
                 navForward = false
                 page = Page.Tabs
@@ -1934,17 +1934,9 @@ fun MobileRoot() {
                                     navForward = true
                                     page = Page.PlaybackSetting
                                 },
-                                onAiSubtitleSetting = {
-                                    navForward = true
-                                    page = Page.AiSubtitle
-                                },
                                 onChangelog = {
                                     navForward = true
                                     page = Page.Changelog
-                                },
-                                onContributors = {
-                                    navForward = true
-                                    page = Page.Contributors
                                 },
                                 onSponsors = {
                                     navForward = true
@@ -2450,13 +2442,6 @@ fun MobileRoot() {
 
             Page.Changelog -> WallpaperBackground(Modifier.fillMaxSize()) {
                 com.github.tvbox.osc.mobile.ui.settings.ChangelogScreen(onBack = {
-                    navForward = false
-                    page = Page.Tabs
-                })
-            }
-
-            Page.Contributors -> WallpaperBackground(Modifier.fillMaxSize()) {
-                com.github.tvbox.osc.mobile.ui.settings.ContributorsScreen(onBack = {
                     navForward = false
                     page = Page.Tabs
                 })

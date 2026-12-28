@@ -43,13 +43,11 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.ViewWeek
-import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -74,7 +72,6 @@ import androidx.compose.ui.draw.clip
 import com.github.tvbox.osc.mobile.ui.wallpaper.BaseThemeOverlay
 import com.github.tvbox.osc.mobile.ui.theme.ThemeState
 import com.github.tvbox.osc.mobile.ui.wallpaper.hasValidWallpaper
-import com.github.tvbox.osc.mobile.ui.player.aiSubtitleSummary
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -95,9 +92,7 @@ fun SettingsScreen(
     onNavigationSetting: () -> Unit = {},
     onDanmakuStyleSetting: () -> Unit = {},
     onPlaybackSetting: () -> Unit = {},
-    onAiSubtitleSetting: () -> Unit = {},
     onChangelog: () -> Unit = {},
-    onContributors: () -> Unit = {},
     onSponsors: () -> Unit = {},
     onCacheCleared: () -> Unit = {},
     onCacheManage: () -> Unit = {},
@@ -278,13 +273,6 @@ fun SettingsScreen(
             SettingsGroup("播放") {
                 ExtensionRows("播放", before = true)
                 SettingsRow(icon = Icons.Rounded.SmartDisplay, iconColor = SettingsTint.Green, title = "播放设置", value = playbackSubtitle(), onClick = guard(onPlaybackSetting))
-                SettingsRow(
-                    icon = Icons.Rounded.Translate,
-                    iconColor = SettingsTint.Teal,
-                    title = "AI 字幕",
-                    value = aiSubtitleSummary(),
-                    onClick = guard(onAiSubtitleSetting),
-                )
                 SettingsRow(icon = Icons.Rounded.Subtitles, iconColor = SettingsTint.Pink, title = "弹幕外观",
                     value = remember(danmakuStyleVersion) { com.github.tvbox.osc.mobile.ui.danmaku.danmakuStyleSubtitle() },
                     onClick = guard(onDanmakuStyleSetting),
@@ -393,13 +381,6 @@ fun SettingsScreen(
                 SettingsRow(icon = Icons.Rounded.Favorite, iconColor = SettingsTint.Red, title = "赞助榜",
                     value = "感谢支持影视车的朋友",
                     onClick = guard(onSponsors),
-                )
-                SettingsRow(
-                    icon = Icons.Rounded.Groups,
-                    iconColor = SettingsTint.Indigo,
-                    title = "开源贡献者",
-                    value = "${ContributorsRepository.cached().size} 位开发者",
-                    onClick = guard(onContributors),
                 )
                 SettingsRow(icon = Icons.Rounded.Gavel, iconColor = SettingsTint.Brown, title = "免责声明", onClick = guard { showDisclaimer = true })
                 SettingsRow(icon = Icons.Rounded.Logout, iconColor = SettingsTint.Red, title = "退出登录",

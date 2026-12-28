@@ -21,7 +21,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.github.tvbox.osc.mobile.data.keepalive.KeepAlive
 
 /**
- * 音乐播放控制：按只音同款用 ExoPlayer（media3 + FFmpeg 扩展解码），
+ * 音乐播放控制：用 ExoPlayer（media3 + FFmpeg 扩展解码），
  * 无损/跳转/带头链接都能播，不再用挑格式的框架 MediaPlayer。
  * 状态供 Compose 直接读。
  */

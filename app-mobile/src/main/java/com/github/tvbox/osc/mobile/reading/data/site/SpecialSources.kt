@@ -27,6 +27,8 @@ enum class SpecialKind(
         if (source.hide == 1 || source.key.isBlank()) return false
         if (this == Drama) return true
         val api = source.api.trim().lowercase()
+        // 本地 .py 阅读源（clan/127 文件地址）合格，请求层直调 Spider，不走 HTTP 接口。
+        if (LocalPyReadingSite.handles(source.api)) return true
         return (api.startsWith("https://") || api.startsWith("http://")) &&
             api.substringAfter("://").substringBefore('/').isNotBlank() &&
             !api.substringBefore('?').endsWith(".js") && "do=php" !in api
@@ -37,6 +39,8 @@ enum class SpecialKind(
         val name = source.name.ifBlank { source.key }
         if (source.category.trim().lowercase() in tags || source.genre.trim().lowercase() in tags) return true
         if (listOf("动漫", "動漫", "番剧", "番劇").any { name.contains(it) }) return false
+        // 本地 .py 源站名带标记即收录，不要求 /api/（它根本不是 HTTP 接口）。
+        if (LocalPyReadingSite.handles(source.api)) return markers.any { name.contains(it) }
         return markers.any { name.contains(it) } && source.api.contains("/api/")
     }
 

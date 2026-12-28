@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -56,9 +58,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.key
 
+/** Emby 品牌绿（画廊式布局的强调色，只用于选中态/角标/分区标题）。 */
+private val EmbyGreen = Color(0xFF3E9B47)
+
 /**
  * Emby 页：登录服务器、片库浏览、搜索、详情选集、直连播放。
  * 节点代理设置也在本页：自定义订阅链接解析节点，只对 Emby 生效。
+ * 布局参考 Emby 式画廊：最新入库为焦点横幅 + 我的媒体/分组横滑 + 海报墙，
+ * 选片库/搜索为整面海报墙，详情为头图 + 选集卡片；数据加载、默认服务器、
+ * 节点测速与播放逻辑不变，只动 UI 布局。
  */
 @Composable
 fun EmbyScreen(onPlay: (title: String, url: String, pic: String) -> Unit) {
@@ -101,11 +109,18 @@ private fun LoginForm(onLoggedIn: () -> Unit, onProxy: () -> Unit) {
     var pass by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .padding(22.dp),
     ) {
-        Text("Emby", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(5.dp).height(26.dp).clip(RoundedCornerShape(3.dp)).background(EmbyGreen))
+            Spacer(Modifier.width(10.dp))
+            Text("Emby", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        }
         Text(
             "登录你的 Emby 服务器看片库" +
                 if (EmbyProxy.enabled) "（当前经节点：${EmbyProxy.selectedNode()?.name}）" else "",
@@ -143,6 +158,7 @@ private fun LoginForm(onLoggedIn: () -> Unit, onProxy: () -> Unit) {
         OutlinedButton(onClick = onProxy, modifier = Modifier.fillMaxWidth()) {
             Text("节点代理设置（只对 Emby 生效）")
         }
+    }
     }
 }
 
@@ -184,7 +200,12 @@ private fun LibraryView(onOpen: (EmbyClient.Item) -> Unit, onProxy: () -> Unit, 
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Emby", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Box(Modifier.width(5.dp).height(22.dp).clip(RoundedCornerShape(3.dp)).background(EmbyGreen))
+            Spacer(Modifier.width(9.dp))
+            Column {
+                Text("Emby", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("片库画廊", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onProxy) {
                 Text(if (EmbyProxy.enabled) "节点：${EmbyProxy.selectedNode()?.name}" else "节点代理")
@@ -232,28 +253,29 @@ private fun LibraryView(onOpen: (EmbyClient.Item) -> Unit, onProxy: () -> Unit, 
             items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("没有内容", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            else -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(110.dp),
-                contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(items) { item -> PosterCard(item) { onOpen(item) } }
-                if (selectedLib != null && !searching && items.size < total) {
-                    item {
-                        OutlinedButton(onClick = {
-                            scope.launch {
-                                runCatching {
-                                    withContext(Dispatchers.IO) {
-                                        EmbyClient.browse(selectedLib!!, items.size, 60)
-                                    }
-                                }.onSuccess { (more, t) -> items = items + more; total = t }
-                            }
-                        }) { Text("加载更多（${items.size}/$total）") }
+            else if (selectedLib == null && !searching) -> GalleryHome(
+                libraries = libraries,
+                items = items,
+                onOpen = onOpen,
+                onSelectLib = { selectedLib = it },
+            )
+            else -> PosterWall(
+                title = if (searching) "搜索结果" else libraries.firstOrNull { it.id == selectedLib }?.name ?: "片库",
+                items = items,
+                total = if (searching) items.size else total,
+                onOpen = onOpen,
+                onLoadMore = if (selectedLib != null && !searching && items.size < total) {
+                    {
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    EmbyClient.browse(selectedLib!!, items.size, 60)
+                                }
+                            }.onSuccess { (more, t) -> items = items + more; total = t }
+                        }
                     }
-                }
-            }
+                } else null,
+            )
         }
     }
 }
@@ -264,31 +286,261 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) scheme.primary else scheme.surfaceVariant)
+            .background(if (selected) EmbyGreen else scheme.surfaceVariant)
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
-        Text(label, color = if (selected) scheme.onPrimary else scheme.onSurfaceVariant, fontSize = 13.sp)
+        Text(label, color = if (selected) Color.White else scheme.onSurfaceVariant, fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
     }
 }
 
+/** 画廊分区标题：绿色竖条 + 标题 + 数量（Emby 首页分区样式）。 */
 @Composable
-private fun PosterCard(item: EmbyClient.Item, onClick: () -> Unit) {
+private fun SectionHeader(title: String, count: Int, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(4.dp).height(18.dp).clip(RoundedCornerShape(2.dp)).background(EmbyGreen))
+        Spacer(Modifier.width(8.dp))
+        Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        if (count > 0) {
+            Spacer(Modifier.width(8.dp))
+            Text("$count", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private fun typeLabel(item: EmbyClient.Item): String = when (item.type) {
+    "Series" -> "剧集"
+    "Movie" -> "电影"
+    else -> item.type
+}
+
+private fun metaLine(item: EmbyClient.Item): String = listOf(
+    if (item.year > 0) item.year.toString() else "",
+    if (item.rating > 0) "★ %.1f".format(item.rating) else "",
+    typeLabel(item),
+).filter { it.isNotBlank() }.joinToString(" · ")
+
+/** 海报图：加载/失败时给首字占位，不留白块。 */
+@Composable
+private fun PosterImage(item: EmbyClient.Item, modifier: Modifier, maxWidth: Int = 400) {
     val scheme = MaterialTheme.colorScheme
-    Column(Modifier.clickable { onClick() }) {
-        SubcomposeAsyncImage(
-            model = EmbyClient.imageUrl(item),
-            contentDescription = item.name,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(12.dp)).background(scheme.surfaceVariant),
+    val placeholder: @Composable () -> Unit = {
+        Box(Modifier.fillMaxSize().background(scheme.surfaceVariant), contentAlignment = Alignment.Center) {
+            Text(item.name.take(1), fontSize = 28.sp, fontWeight = FontWeight.Bold,
+                color = scheme.onSurfaceVariant.copy(alpha = 0.6f))
+        }
+    }
+    SubcomposeAsyncImage(
+        model = EmbyClient.imageUrl(item, maxWidth),
+        contentDescription = item.name,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.background(scheme.surfaceVariant),
+        loading = { placeholder() },
+        error = { placeholder() },
+    )
+}
+
+/**
+ * 最新入库画廊首页（Emby 式）：焦点横幅 + 我的媒体横滑 +
+ * 电影/剧集分组横滑 + 全部最新海报墙。只重排已加载数据，不新增请求。
+ */
+@Composable
+private fun GalleryHome(
+    libraries: List<EmbyClient.Item>,
+    items: List<EmbyClient.Item>,
+    onOpen: (EmbyClient.Item) -> Unit,
+    onSelectLib: (String) -> Unit,
+) {
+    val movies = items.filter { it.type == "Movie" }
+    val series = items.filter { it.type == "Series" }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        item { HeroBanner(items.first()) { onOpen(items.first()) } }
+        if (libraries.isNotEmpty()) {
+            item {
+                Column {
+                    SectionHeader("我的媒体", libraries.size, Modifier.padding(horizontal = 16.dp))
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(libraries) { lib -> LibraryCard(lib) { onSelectLib(lib.id) } }
+                    }
+                }
+            }
+        }
+        if (movies.isNotEmpty()) {
+            item { PosterRow("最新电影", movies, onOpen) }
+        }
+        if (series.isNotEmpty()) {
+            item { PosterRow("最新剧集", series, onOpen) }
+        }
+        item {
+            SectionHeader("全部最新", items.size, Modifier.padding(horizontal = 16.dp))
+        }
+        // 海报墙：三列分行排布（画廊页内嵌，避免嵌套懒加载网格）
+        items(items.chunked(3)) { rowItems ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                rowItems.forEach { item ->
+                    PosterCard(item, Modifier.weight(1f)) { onOpen(item) }
+                }
+                repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** 焦点横幅：最新入库第一部的宽幅头图 + 底部渐变标题。 */
+@Composable
+private fun HeroBanner(item: EmbyClient.Item, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(196.dp)
+            .clip(RoundedCornerShape(18.dp)).clickable { onClick() },
+    ) {
+        PosterImage(item, Modifier.fillMaxSize(), maxWidth = 800)
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, Color(0x59000000), Color(0xE6000000)),
+                ),
+            ),
         )
+        Box(
+            Modifier.align(Alignment.TopStart).padding(12.dp)
+                .clip(RoundedCornerShape(6.dp)).background(EmbyGreen)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        ) { Text("最新入库", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+        Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+            Text(item.name, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val meta = metaLine(item)
+            if (meta.isNotBlank()) Text(meta, color = Color(0xFFD8D8DE), fontSize = 12.sp)
+            if (item.overview.isNotBlank()) Text(
+                item.overview, color = Color(0xFFC9C9D1), fontSize = 12.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+}
+
+/** 我的媒体卡：16:9 片库封面 + 底部渐变库名（Emby 首页媒体库样式）。 */
+@Composable
+private fun LibraryCard(lib: EmbyClient.Item, onClick: () -> Unit) {
+    Box(
+        Modifier.width(168.dp).aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(14.dp)).clickable { onClick() },
+    ) {
+        PosterImage(lib, Modifier.fillMaxSize())
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))),
+            ),
+        )
+        Text(
+            lib.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+        )
+    }
+}
+
+/** 分组横滑行：一行海报横向滑动（Emby 首页分区样式）。 */
+@Composable
+private fun PosterRow(title: String, rowItems: List<EmbyClient.Item>, onOpen: (EmbyClient.Item) -> Unit) {
+    Column {
+        SectionHeader(title, rowItems.size, Modifier.padding(horizontal = 16.dp))
+        Spacer(Modifier.height(10.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(rowItems) { item ->
+                PosterCard(item, Modifier.width(112.dp)) { onOpen(item) }
+            }
+        }
+    }
+}
+
+/** 选片库/搜索的整面海报墙：分区标题 + 海报网格 + 加载更多整行。 */
+@Composable
+private fun PosterWall(
+    title: String,
+    items: List<EmbyClient.Item>,
+    total: Int,
+    onOpen: (EmbyClient.Item) -> Unit,
+    onLoadMore: (() -> Unit)?,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(104.dp),
+        contentPadding = PaddingValues(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            SectionHeader(title, if (total > items.size) total else items.size)
+        }
+        items(items) { item -> PosterCard(item) { onOpen(item) } }
+        if (onLoadMore != null) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                OutlinedButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
+                    Text("加载更多（${items.size}/$total）")
+                }
+            }
+        }
+    }
+}
+
+/** 海报卡：2:3 海报 + 评分/年份角标 + 底部类型渐变 + 片名与年份评分。 */
+@Composable
+private fun PosterCard(item: EmbyClient.Item, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier.clickable { onClick() }) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(12.dp)).background(scheme.surfaceVariant),
+        ) {
+            PosterImage(item, Modifier.fillMaxSize())
+            if (item.rating > 0) {
+                Box(
+                    Modifier.align(Alignment.TopStart).padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp)).background(Color(0xB3000000))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                ) {
+                    Text("★ %.1f".format(item.rating), color = Color(0xFFFFC94D), fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold)
+                }
+            }
+            if (item.year > 0) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp)).background(Color(0x8A000000))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                ) { Text(item.year.toString(), color = Color.White, fontSize = 10.sp) }
+            }
+            val label = typeLabel(item)
+            if (label.isNotBlank()) {
+                Box(
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000))))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                ) { Text(label, color = Color.White, fontSize = 10.sp) }
+            }
+        }
         Text(item.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         val sub = listOf(
             if (item.year > 0) item.year.toString() else "",
             if (item.rating > 0) "★ %.1f".format(item.rating) else "",
-            if (item.type == "Series") "剧集" else if (item.type == "Movie") "电影" else item.type,
         ).filter { it.isNotBlank() }.joinToString(" · ")
         if (sub.isNotBlank()) Text(sub, fontSize = 11.sp, color = scheme.onSurfaceVariant, maxLines = 1)
     }
@@ -327,42 +579,77 @@ private fun DetailView(
         }.onFailure { error = it.message ?: "选集加载失败" }
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         item {
-            TextButton(onClick = onBack) { Text("← 返回") }
-            Row {
-                SubcomposeAsyncImage(
-                    model = EmbyClient.imageUrl(detail, 400),
-                    contentDescription = detail.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.width(120.dp).aspectRatio(2f / 3f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+            // 头图：宽幅海报 + 渐变 + 返回/片名叠层（Emby 详情样式）
+            Box(
+                Modifier.fillMaxWidth().height(208.dp).clip(RoundedCornerShape(18.dp)),
+            ) {
+                PosterImage(detail, Modifier.fillMaxSize(), maxWidth = 800)
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            listOf(Color(0x33000000), Color.Transparent, Color(0xE6000000)),
+                        ),
+                    ),
                 )
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(detail.name, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Box(
+                    Modifier.align(Alignment.TopStart).padding(12.dp)
+                        .clip(RoundedCornerShape(16.dp)).background(Color(0x8A000000))
+                        .clickable { onBack() }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) { Text("← 返回", color = Color.White, fontSize = 13.sp) }
+                Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+                    Text(detail.name, color = Color.White, fontSize = 23.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis)
                     val meta = listOf(
                         if (detail.year > 0) detail.year.toString() else "",
                         if (detail.rating > 0) "★ %.1f".format(detail.rating) else "",
                         if (detail.runtimeMin > 0) "${detail.runtimeMin} 分钟" else "",
                         detail.genres,
                     ).filter { it.isNotBlank() }.joinToString(" · ")
-                    if (meta.isNotBlank()) Text(meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (meta.isNotBlank()) Text(meta, color = Color(0xFFD8D8DE), fontSize = 12.sp)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.width(84.dp).aspectRatio(2f / 3f)
+                        .clip(RoundedCornerShape(12.dp)),
+                ) { PosterImage(detail, Modifier.fillMaxSize()) }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(typeLabel(detail).ifBlank { "影片" }, fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (detail.type != "Series") {
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(10.dp))
                         Button(onClick = {
                             scope.launch {
                                 val url = withContext(Dispatchers.IO) { EmbyClient.playbackUrl(detail) }
                                 onPlay(detail.name, url, EmbyClient.imageUrl(detail))
                             }
                         }) { Text("▶ 播放") }
+                    } else {
+                        Text("选季后点选集播放", fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
             if (detail.overview.isNotBlank()) {
                 Spacer(Modifier.height(14.dp))
-                Text(detail.overview, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .padding(14.dp),
+                ) {
+                    Text(detail.overview, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp)
+                }
             }
             if (loading) {
                 Spacer(Modifier.height(16.dp)); CircularProgressIndicator()
@@ -373,35 +660,52 @@ private fun DetailView(
             }
             if (seasons.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
+                SectionHeader("选季", seasons.size)
+                Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(seasons) { season ->
                         Chip(season.name, selectedSeason == season.id) { selectedSeason = season.id }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+            }
+            if (episodes.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                SectionHeader("选集", episodes.size)
             }
         }
         items(episodes) { ep ->
             Row(
-                Modifier.fillMaxWidth().clickable {
-                    val title = "${detail.name} S${ep.season}E${ep.episode} ${ep.name}"
-                    scope.launch {
-                        val url = withContext(Dispatchers.IO) { EmbyClient.playbackUrl(ep) }
-                        onPlay(title, url, EmbyClient.imageUrl(detail))
-                    }
-                }.padding(vertical = 10.dp),
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    .clickable {
+                        val title = "${detail.name} S${ep.season}E${ep.episode} ${ep.name}"
+                        scope.launch {
+                            val url = withContext(Dispatchers.IO) { EmbyClient.playbackUrl(ep) }
+                            onPlay(title, url, EmbyClient.imageUrl(detail))
+                        }
+                    }.padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("${ep.episode}", fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp))
+                Box(
+                    Modifier.width(38.dp).height(38.dp)
+                        .clip(RoundedCornerShape(19.dp)).background(EmbyGreen.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("${ep.episode}", fontWeight = FontWeight.Bold, color = EmbyGreen)
+                }
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(ep.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(ep.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.Medium)
                     if (ep.overview.isNotBlank()) Text(
                         ep.overview, fontSize = 12.sp, maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text("▶", color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text("▶", color = EmbyGreen)
             }
         }
     }

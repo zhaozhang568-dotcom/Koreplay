@@ -17,7 +17,13 @@ object AppUpdate {
     private const val LatestApi =
         "https://api.github.com/repos/zhaozhang568-dotcom/Koreplay/releases/latest"
 
-    data class Release(val build: Int, val name: String, val apkUrl: String, val notes: String)
+    data class Release(
+        val build: Int,
+        val name: String,
+        val apkUrl: String,
+        val notes: String,
+        val version: String = "",
+    )
 
     suspend fun check(): Release? = withContext(Dispatchers.IO) {
         // 直连 GitHub API 在部分网络不通/超时，依次走加速镜像兜底（与下载同口径）
@@ -58,10 +64,38 @@ object AppUpdate {
             }
         }
         if (apkUrl.isBlank()) return@withContext null
-        Release(build, json.optString("name", tag), apkUrl, json.optString("body"))
+        val name = json.optString("name", tag)
+        val notes = json.optString("body")
+        Release(build, name, apkUrl, notes, extractVersion(name, notes))
     }
 
+    private val versionPattern = Regex("""(?<!\d)(\d+\.\d+\.\d+)(?!\d)""")
+
+    /** Release 标题优先，其次正文；都没有时留空，界面用 build 号兜底。 */
+    fun extractVersion(name: String, notes: String): String =
+        versionPattern.find(name)?.groupValues?.get(1)
+            ?: versionPattern.find(notes)?.groupValues?.get(1)
+            ?: ""
+
     fun hasUpdate(release: Release): Boolean = release.build > BuildConfig.UPDATE_BUILD
+
+    private const val PrefsName = "app_update_prompt"
+    private const val IgnoredBuildKey = "ignored_build"
+
+    /** 自动提示只在正式版出现；用户明确忽略过的同一 build 不再弹，更高 build 仍会提醒。 */
+    fun shouldAutoPrompt(context: Context, release: Release): Boolean {
+        if (BuildConfig.DEBUG || !hasUpdate(release)) return false
+        val ignored = context.getSharedPreferences(PrefsName, Context.MODE_PRIVATE)
+            .getInt(IgnoredBuildKey, 0)
+        return release.build > ignored
+    }
+
+    fun ignoreBuild(context: Context, release: Release) {
+        context.getSharedPreferences(PrefsName, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(IgnoredBuildKey, release.build)
+            .apply()
+    }
 
     suspend fun downloadAndInstall(context: Context, release: Release, onProgress: (String) -> Unit) {
         val file = withContext(Dispatchers.IO) {

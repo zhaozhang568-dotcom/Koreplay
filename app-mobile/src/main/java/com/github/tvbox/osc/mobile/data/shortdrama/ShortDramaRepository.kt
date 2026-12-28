@@ -59,6 +59,48 @@ object ShortDramaRepository {
     private fun normalizedName(name: String): String =
         name.trim().removePrefix("[本地]").trim()
 
+    private val sourceVersionPattern = Regex("(?i)(?:^|[^a-z0-9])v(\\d{1,6})(?:$|[^0-9])")
+    private fun sourceVersion(source: SourceBean): Int =
+        listOf(source.name, source.api).firstNotNullOfOrNull {
+            sourceVersionPattern.find(it)?.groupValues?.get(1)?.toIntOrNull()
+        } ?: 0
+
+    /**
+     * 同一短剧源换文件名升级时（红果短剧 / 红果短剧源 v302）按同一家族认，
+     * 不再靠文件名完全一致对暗号。只对带短剧正信号的源归族，普通源不合并。
+     */
+    private fun sourceFamily(source: SourceBean): String? {
+        val name = normalizedName(source.name).lowercase()
+        val api = source.api.lowercase()
+        val dramaSignal = name.contains("短剧") || name.contains("shortdrama") ||
+            name.contains("short_drama") || api.contains("shortdrama") ||
+            api.contains("short_drama") || api.contains("短剧")
+        if (!dramaSignal) return null
+        if ((name.contains("红果") || api.contains("hongguo")) &&
+            (name.contains("短剧") || api.contains("short_drama") || api.contains("shortdrama"))
+        ) return "红果短剧"
+        var family = name.replace(Regex("(?i)v\\d+"), "")
+            .replace("[短]", "")
+            .replace(Regex("[\\s_\\-·.()（）【】\\[\\]]+"), "")
+            .trim()
+        if (family.endsWith("源")) family = family.dropLast(1)
+        return family.ifBlank { null }
+    }
+
+    /** 同家族只保留版本最高的一份；无版本号时保留先出现的一份（当前接口优先于旧快照）。 */
+    private fun dedupeDramaSources(list: List<SourceBean>): List<SourceBean> {
+        val bySlot = LinkedHashMap<String, SourceBean>()
+        for (source in list) {
+            val family = sourceFamily(source)
+            val slot = if (family == null) "key:${source.key}" else "family:$family"
+            val existing = bySlot[slot]
+            if (existing == null || sourceVersion(source) > sourceVersion(existing)) {
+                bySlot[slot] = source
+            }
+        }
+        return bySlot.values.toList()
+    }
+
     private fun currentSources(): List<SourceBean> {
         val current = ApiConfig.get().sourceBeanList.filter { it.hide != 1 }
         // 注入源必须参与短剧归类：同 key 当前接口自带版优先时表里是接口版、可能没带
@@ -131,7 +173,8 @@ object ShortDramaRepository {
             ?.map { copySource(it, ::snapshotLocalPath) }.orEmpty()
     }.getOrDefault(emptyList())
     private fun savePersistedSources(list: List<SourceBean>) {
-        Hawk.put(SNAPSHOT_KEY, gson.toJson(list.map { copySource(it, ::snapshotLocalPath) }.distinctBy { it.key }))
+        val deduped = dedupeDramaSources(list.distinctBy { it.key })
+        Hawk.put(SNAPSHOT_KEY, gson.toJson(deduped.map { copySource(it, ::snapshotLocalPath) }))
     }
     private fun rememberSources(list: List<SourceBean>) {
         if (list.isEmpty()) return
@@ -148,7 +191,9 @@ object ShortDramaRepository {
         val current = currentSources()
         val keys = current.map { it.key }.toSet()
         val names = current.map { normalizedName(it.name) }.toSet()
-        return current + persistedSources().filter { it.key !in keys && normalizedName(it.name) !in names }
+        return dedupeDramaSources(
+            current + persistedSources().filter { it.key !in keys && normalizedName(it.name) !in names }
+        )
     }
     private val dramaTags = setOf("短剧", "shortdrama", "short_drama")
     fun isAutomatic(source: SourceBean): Boolean =
@@ -185,7 +230,7 @@ object ShortDramaRepository {
         }
     fun isShortDramaSource(source: SourceBean): Boolean = isAutomatic(source) || isManual(source)
     fun sources(): List<SourceBean> {
-        val current = currentSources().filter(::isShortDramaSource)
+        val current = dedupeDramaSources(currentSources().filter(::isShortDramaSource))
         // 当前接口识别到的短剧源立即快照，之后切接口/刷新接口/同版本覆盖都不丢
         rememberSources(current)
         val keys = current.map { it.key }.toSet()
@@ -193,13 +238,26 @@ object ShortDramaRepository {
         val retained = persistedSources().filter {
             it.key !in keys && normalizedName(it.name) !in names && isShortDramaSource(it)
         }
-        return current + retained
+        return dedupeDramaSources(current + retained)
     }
     fun selectedSource(): SourceBean? {
         val global = Hawk.get("short_drama_selected_global", "")
         val selected = global.ifEmpty { Hawk.get(scoped("selected"), "") }
         if (global.isEmpty() && selected.isNotEmpty()) Hawk.put("short_drama_selected_global", selected)
-        return sources().firstOrNull { it.key == selected } ?: sources().firstOrNull()
+        val previous = persistedSources().firstOrNull { it.key == selected }
+        val available = sources()
+        available.firstOrNull { it.key == selected }?.let { return it }
+        // 旧版源被同家族新版顶掉时，选中状态跟着迁到新版，推荐不再继续走旧源。
+        val migrated = previous?.let { old ->
+            val family = sourceFamily(old)
+            if (family == null) null else available.firstOrNull { sourceFamily(it) == family }
+        }
+        if (migrated != null) {
+            Hawk.put("short_drama_selected_global", migrated.key)
+            Hawk.put(scoped("selected"), migrated.key)
+            return migrated
+        }
+        return available.firstOrNull()
     }
     fun selectSource(key: String) {
         if (sources().none { it.key == key }) return

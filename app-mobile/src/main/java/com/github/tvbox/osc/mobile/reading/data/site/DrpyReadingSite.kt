@@ -126,6 +126,9 @@ object DrpyReadingSite {
         if (bridge != null && bridge.handles(source.api)) {
             return bridge.request(source.api, query)
         }
+        if (LocalPyReadingSite.handles(source.api)) {
+            return LocalPyReadingSite.request(source.key, source.api, query)
+        }
         return ReadingHttp.get(apiUrl(source.api, query), header(source), 25000)
     }
 

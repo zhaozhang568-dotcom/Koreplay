@@ -3,13 +3,13 @@
 
 #include <string.h>
 
-// Minimal RSA-2048 PKCS#1 v1.5 verification. Only verification is needed here: the issuing
+// Minimal RSA PKCS#1 v1.5 verification (up to RSA-4096). Only verification is needed here: the issuing
 // private key never leaves the release machine, so a plugin cannot be re-signed by anyone else.
 namespace kp_guard {
 
 namespace rsa {
 
-const int kMaxLimbs = 64;
+const int kMaxLimbs = 128; // 128 * 32 = 4096-bit modulus
 
 inline int compare(const unsigned int *left, const unsigned int *right, int limbs) {
     for (int i = limbs - 1; i >= 0; --i) {
@@ -81,9 +81,9 @@ inline void reduce(const unsigned int *product, int limbs, const unsigned int *m
 }
 
 inline void multiplyModulo(const unsigned int *left, const unsigned int *right, const unsigned int *modulus,
-                           unsigned int *product, unsigned int *out) {
-    multiply(left, right, kMaxLimbs, product);
-    reduce(product, kMaxLimbs, modulus, out);
+                           unsigned int *product, unsigned int *out, int limbs) {
+    multiply(left, right, limbs, product);
+    reduce(product, limbs, modulus, out);
 }
 
 }  // namespace rsa
@@ -91,8 +91,10 @@ inline void multiplyModulo(const unsigned int *left, const unsigned int *right, 
 // Verifies a PKCS#1 v1.5 SHA-256 signature. modulus/exponent describe the issuing key.
 inline bool verifyRsaSignature(const unsigned char *modulusBytes, int modulusLength, unsigned int exponent,
                                const unsigned char *signature, int signatureLength, const unsigned char *hash32) {
-    if (signatureLength != modulusLength || modulusLength > rsa::kMaxLimbs * 4 || modulusLength % 4 != 0) return false;
+    if (modulusLength < 256 || signatureLength != modulusLength || modulusLength > rsa::kMaxLimbs * 4 || modulusLength % 4 != 0) return false;
 
+    const int limbs = modulusLength / 4;
+    const size_t bytes = static_cast<size_t>(modulusLength);
     unsigned int modulus[rsa::kMaxLimbs];
     unsigned int signatureValue[rsa::kMaxLimbs];
     unsigned int result[rsa::kMaxLimbs];
@@ -100,27 +102,27 @@ inline bool verifyRsaSignature(const unsigned char *modulusBytes, int modulusLen
     unsigned int base[rsa::kMaxLimbs];
     unsigned int product[rsa::kMaxLimbs * 2];
 
-    rsa::fromBigEndian(modulusBytes, modulusLength, modulus, rsa::kMaxLimbs);
-    rsa::fromBigEndian(signature, signatureLength, signatureValue, rsa::kMaxLimbs);
-    if (rsa::isZero(modulus, rsa::kMaxLimbs) || rsa::compare(signatureValue, modulus, rsa::kMaxLimbs) >= 0) return false;
+    rsa::fromBigEndian(modulusBytes, modulusLength, modulus, limbs);
+    rsa::fromBigEndian(signature, signatureLength, signatureValue, limbs);
+    if (rsa::isZero(modulus, limbs) || rsa::compare(signatureValue, modulus, limbs) >= 0) return false;
 
     // accumulator = 1, base = signature; square-and-multiply over the public exponent.
-    memset(accumulator, 0, sizeof(accumulator));
+    memset(accumulator, 0, bytes);
     accumulator[0] = 1;
-    memcpy(base, signatureValue, sizeof(base));
+    memcpy(base, signatureValue, bytes);
     int highest = 31;
     while (highest > 0 && ((exponent >> highest) & 1u) == 0) --highest;
     for (int bit = highest; bit >= 0; --bit) {
-        rsa::multiplyModulo(accumulator, accumulator, modulus, product, result);
-        memcpy(accumulator, result, sizeof(accumulator));
+        rsa::multiplyModulo(accumulator, accumulator, modulus, product, result, limbs);
+        memcpy(accumulator, result, bytes);
         if (((exponent >> bit) & 1u) != 0) {
-            rsa::multiplyModulo(accumulator, base, modulus, product, result);
-            memcpy(accumulator, result, sizeof(accumulator));
+            rsa::multiplyModulo(accumulator, base, modulus, product, result, limbs);
+            memcpy(accumulator, result, bytes);
         }
     }
 
     unsigned char encoded[rsa::kMaxLimbs * 4];
-    rsa::toBigEndian(accumulator, rsa::kMaxLimbs, encoded, modulusLength);
+    rsa::toBigEndian(accumulator, limbs, encoded, modulusLength);
 
     // EM = 0x00 0x01 0xFF... 0x00 || DigestInfo(SHA-256) || hash
     static const unsigned char digestInfo[] = {

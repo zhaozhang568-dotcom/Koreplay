@@ -1177,6 +1177,7 @@ class DetailViewModel : ViewModel() {
             historyApi = sourceInfo.historyApi,
             historyEntry = createHistory?.invoke()?.apply { recordEpisode(playSource, episodeIndex) },
             sharedTmdbId = _state.value.tmdb?.tmdbId ?: 0,
+            episodeReference = episode.url,
             sharedSourceName = sourceInfo.sourceName.ifBlank { sourceInfo.sourceKey },
             title = "${sourceInfo.name} · ${episode.name}",
             url = playUrl,

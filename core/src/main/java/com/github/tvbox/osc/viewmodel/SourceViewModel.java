@@ -97,6 +97,14 @@ public class SourceViewModel extends ViewModel {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicInteger playRequestSeq = new AtomicInteger();
     private boolean resolvePushDetails = true;
+    /** Lets a content handler consume a raw detail response before generic parsing. */
+    public interface DetailResponseListener { boolean onDetailResponse(String sourceKey, String body); }
+    private static volatile DetailResponseListener detailResponseListener;
+    public static void setDetailResponseListener(DetailResponseListener listener) { detailResponseListener = listener; }
+    private boolean notifyDetailResponse(String sourceKey, String body) {
+        DetailResponseListener listener = detailResponseListener;
+        return listener != null && listener.onDetailResponse(sourceKey, body);
+    }
 
     /** 移动端在选中 push:// 集时跳转详情，避免混合线路被整体改成推送源。 */
     public void setResolvePushDetails(boolean resolve) {
@@ -935,6 +943,7 @@ public class SourceViewModel extends ViewModel {
             sourceKey = PUSH_FALLBACK;
         }
         String id = urlid;
+        final String capturedSourceKey = sourceKey;
 
         SourceBean sourceBean = ApiConfig.get().getSource(sourceKey);
         if (sourceBean == null || TextUtils.isEmpty(id)) {
@@ -963,9 +972,11 @@ public class SourceViewModel extends ViewModel {
                             ids.add(id);
                             try {
                                 trace("detail", sourceBean, "请求 detailContent", "ids=" + id);
-                                return sp.detailContent(ids);
+                                String response = sp.detailContent(ids);
+                                if (notifyDetailResponse(capturedSourceKey, response)) return "";
+                                return response;
                             } catch (Exception e) {
-                                LOG.i("echo--getDetail--error: " + e.getMessage());
+                                LOG.i("echo--getDetail--error: " + e.getClass().getSimpleName() + ":" + e.getMessage());
                                 return "";
                             }
                         }

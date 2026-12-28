@@ -54,7 +54,10 @@ class MobileApp : App() {
         if (ReleaseIntegrity.failure != null) return
         if (!ReleaseIntegrity.initialize(this)) return
         ExecutionGuard.install { ReleaseIntegrity.requireCapability(it) }
+        com.github.tvbox.osc.mobile.plugins.vpm.VpmRuntime.installDetailCapture()
         if (!com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability("ui")) {
+            runCatching { com.github.tvbox.osc.mobile.plugins.vpm.VpmRuntime.init(this) }
+                .onFailure { Log.e("MobileApp", "vpm runtime init failed", it) }
             // The installer shares appearance preferences with the optional UI.
             Hawk.init(this).build()
             return
@@ -66,12 +69,24 @@ class MobileApp : App() {
             .onFailure { Log.e("WebViewBoot", "provider init failed", it) }
         com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.mountAssets(this)
         super.onCreate()
+        // Hawk and the UI resources are ready before VPM reads its registry and
+        // registers module sources into ApiConfig.
+        runCatching { com.github.tvbox.osc.mobile.plugins.vpm.VpmRuntime.init(this) }
+            .onFailure { Log.e("MobileApp", "vpm runtime init failed", it) }
     }
 
     private val appScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        runCatching { com.github.tvbox.osc.mobile.plugins.vpm.VpmRuntime.onTrimMemory(level) }
+    }
+
     override fun onClientCreate() {
+        // 主功能就绪：派发 lifecycle 模块的 onHostReady（仅已启用且声明 lifecycle 者）。
+        runCatching { com.github.tvbox.osc.mobile.plugins.vpm.VpmRuntime.onHostReady() }
+            .onFailure { Log.e("MobileApp", "vpm hostReady failed", it) }
         org.greenrobot.eventbus.EventBus.getDefault().register(this)
         // 本地配置包（clan://）、直播 py 爬虫和 do=py 播放地址都依赖 9978 这个本机服务
         runCatching { ControlManager.get().startServer() }

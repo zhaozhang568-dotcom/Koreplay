@@ -2,6 +2,7 @@ package com.github.tvbox.osc.mobile.ui.player
 
 import android.content.BroadcastReceiver
 import android.content.Context
+import com.fongmi.vodplus.module.PlaybackSession
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
@@ -394,8 +395,11 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
 
     private var request: PlayRequest? = null
     private var resumePosition = 0L
-    private data class LyricLine(val at: Long, val text: String)
-    private var lyricLines: List<LyricLine> = emptyList()
+    internal data class LyricLine(val at: Long, val text: String)
+    internal var lyricLines by mutableStateOf<List<LyricLine>>(emptyList())
+        private set
+    internal var lyricIndex by mutableIntStateOf(-1)
+        private set
 
     /**
      * Re-entering the same detail page must not restart a still-active stream.
@@ -526,6 +530,11 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
             override fun onPlayStateChanged(state: Int) {
                 // Settle the previous state before completion can start the next episode.
                 updateWatchTime(playing = shouldCountWatchTime(state))
+                if (state == VideoView.STATE_PAUSED || state == VideoView.STATE_ERROR) {
+                    mediaRequest?.reportVpmPlayback(position, false, PlaybackSession.Event.STOP)
+                } else if (state == VideoView.STATE_PLAYING) {
+                    mediaRequest?.reportVpmPlayback(position, false, PlaybackSession.Event.START)
+                }
                 playState = state
                 // 本地代理冷启动时首包可能失败一次，播放器随后自己就播起来了；别把错误留在画面上
                 if (state != VideoView.STATE_ERROR && message.startsWith(PLAYBACK_ERROR_HINT)) message = ""
@@ -702,6 +711,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         mediaPoster = request.poster.trim()
         singer = request.singer.trim()
         lyricLines = parseLrc(request.lrc)
+        lyricIndex = -1
         currentLyric = ""
         nextLyric = lyricLines.firstOrNull()?.text.orEmpty()
         audioModeOverridden = false
@@ -1744,6 +1754,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                 reportHistoryCompleted()
             }
             progress.saveProgress(progressKey(previous), position)
+            previous.reportVpmPlayback(position, false, PlaybackSession.Event.STOP)
         }
         queuedSeamlessToken = null
         queuedSeamlessRequest = null
@@ -1761,6 +1772,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         mediaPoster = adopted.poster.trim()
         singer = adopted.singer.trim()
         lyricLines = parseLrc(adopted.lrc)
+        lyricIndex = -1
         currentLyric = ""
         nextLyric = lyricLines.firstOrNull()?.text.orEmpty()
         // 无缝切集同样默认关闭听视频，不把上一集状态带过来
@@ -2415,6 +2427,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
             return
         }
         val currentIndex = lyricLines.indexOfLast { it.at <= at }
+        lyricIndex = currentIndex
         val line = lyricLines.getOrNull(currentIndex)?.text.orEmpty()
         val upcoming = lyricLines.getOrNull(currentIndex + 1)?.text.orEmpty()
         if (line != currentLyric) currentLyric = line
@@ -2899,6 +2912,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         updateWatchTime(playing = false, flush = true)
         if (playing) position = videoView.currentPosition
         videoView.release()
+        mediaRequest?.reportVpmPlayback(position, false, PlaybackSession.Event.STOP)
     }
 
     private fun syncProgress() {

@@ -35,6 +35,8 @@ def check_host(path):
             problems.append("host APK carries no guard library")
         for name in guards:
             data = archive.read(name)
+            if b"kp-guard-rsa4096-v1" not in data:
+                problems.append("%s lacks the RSA-4096 guard capability marker" % name)
             for label in LEGACY_LABELS:
                 if label in data:
                     problems.append("%s still embeds %s" % (name, label.decode()))

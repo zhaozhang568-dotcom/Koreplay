@@ -1,0 +1,440 @@
+package com.github.tvbox.osc.mobile.ext.comic.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import com.github.tvbox.osc.mobile.reading.ui.DownloadEntryButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.github.tvbox.osc.mobile.reading.ui.ReadingClassRow
+import com.github.tvbox.osc.mobile.reading.ui.ReadingFilterRows
+import com.github.tvbox.osc.mobile.reading.ui.ReadingListItem
+import com.github.tvbox.osc.mobile.reading.ui.ReadingStyle
+import com.github.tvbox.osc.mobile.reading.ui.ReadingStylePrefs
+import com.github.tvbox.osc.mobile.reading.ui.toastStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.github.tvbox.osc.mobile.ext.comic.data.ComicClass
+import com.github.tvbox.osc.mobile.ext.comic.data.ComicItem
+import com.github.tvbox.osc.mobile.ext.comic.data.ComicPageResult
+import com.github.tvbox.osc.mobile.ext.comic.data.ComicRepository
+import com.github.tvbox.osc.mobile.ext.comic.data.ComicSource
+import com.github.tvbox.osc.mobile.ext.comic.data.ComicStore
+import com.github.tvbox.osc.mobile.reading.data.FilterGroup
+import com.github.tvbox.osc.mobile.reading.data.ReadingFilters
+import com.github.tvbox.osc.mobile.reading.ui.ReadingFilterBar
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+
+/** 漫画首页状态：源、分类页签、分页、书架 */
+internal class ComicHomeState {
+    var sources by mutableStateOf<List<ComicSource>>(emptyList())
+    var source by mutableStateOf<ComicSource?>(null)
+    var classes by mutableStateOf<List<ComicClass>>(emptyList())
+    var tab by mutableStateOf("")
+    var items by mutableStateOf<List<ComicItem>>(emptyList())
+    var page by mutableStateOf(1)
+    var more by mutableStateOf(false)
+    var loading by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var shelf by mutableStateOf<List<ComicItem>>(emptyList())
+    var revision by mutableStateOf(0)
+
+    var filters by mutableStateOf<Map<String, List<FilterGroup>>>(emptyMap())
+    var filterSel by mutableStateOf<Map<String, String>>(emptyMap())
+    var filterOpen by mutableStateOf(true)
+
+    /** 当前分类下源给出的筛选组；推荐页取第一组，保证七猫这类源在首页也能筛 */
+    fun filterGroups(): List<FilterGroup> {
+        val direct = filters[tab]
+        if (!direct.isNullOrEmpty()) return direct
+        return filters.values.firstOrNull { it.isNotEmpty() }.orEmpty()
+    }
+
+    private fun ext(): String = ReadingFilters.encodeExt(filterSel, filterGroups())
+
+    /** 切分类时清掉上一分类的筛选值 */
+    fun openTab(classId: String) {
+        tab = classId
+        filterSel = emptyMap()
+        filterOpen = true
+    }
+
+    /** 选/清一个筛选项；推荐页点筛选会自动落到带这套筛选的分类上 */
+    suspend fun pickFilter(group: FilterGroup, value: String) {
+        if (tab.isBlank()) {
+            val owner = filters.entries.firstOrNull { entry -> entry.value.any { it.key == group.key } }?.key
+            tab = owner ?: classes.firstOrNull()?.id.orEmpty()
+        }
+        filterSel = if (value.isBlank()) filterSel - group.key else filterSel + (group.key to value)
+        load(true)
+    }
+
+    suspend fun resetFilters() {
+        filterSel = emptyMap()
+        load(true)
+    }
+    private var started = false
+
+    suspend fun start() {
+        if (started) {
+            refreshLocal()
+            // 接口配置可能在别处被换掉：每次回来重读一次源，换了就重新加载
+            val previous = source
+            reloadSources()
+            if (source != previous) {
+                filterSel = emptyMap()
+                filters = emptyMap()
+                tab = ""
+                items = emptyList()
+                classes = emptyList()
+                page = 1
+                more = false
+                error = null
+            }
+            // 浮窗跳转或切页可能取消首次加载，返回时不能把空目录当作已加载。
+            if (source != null && !loading && (source != previous || (items.isEmpty() && classes.isEmpty()))) {
+                load(true)
+            }
+            return
+        }
+        started = true
+        sources = ComicStore.sources()
+        source = ComicStore.selectedSource(sources)
+        refreshLocal()
+        load(true)
+    }
+
+    fun refreshLocal() {
+        shelf = ComicStore.shelf()
+    }
+
+    fun reloadSources() {
+        sources = ComicStore.sources()
+        val current = source
+        source = sources.firstOrNull { it.key == current?.key } ?: ComicStore.selectedSource(sources)
+    }
+
+    fun selectSource(next: ComicSource) {
+        if (source?.key == next.key) return
+        source = next
+        filters = emptyMap()
+        filterSel = emptyMap()
+        ComicStore.selectSource(next)
+        tab = ""
+        items = emptyList()
+        classes = emptyList()
+        error = null
+        loading = false
+        more = false
+        page = 1
+    }
+
+    private var requestId = 0L
+
+    suspend fun load(reset: Boolean) {
+        val src = source ?: return
+        if (loading && !reset) return
+        val request = ++requestId
+        loading = true
+        error = null
+        val target = if (reset) 1 else page + 1
+        try {
+            if (tab.isBlank()) {
+                val home = ComicRepository.home(src)
+                if (request != requestId || src != source) return
+                classes = home.classes
+                filters = home.filters
+                items = home.items.distinctBy { it.id }
+                page = 1
+                more = false
+            } else {
+                val result = ComicRepository.category(src, tab, target, ext())
+                if (request == requestId && src == source) apply(result, reset)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (request != requestId || src != source) return
+            this.error = error.message?.takeIf { it.isNotBlank() } ?: "加载失败，请检查漫画源地址"
+        } finally {
+            if (request == requestId) loading = false
+        }
+    }
+
+    private fun apply(result: ComicPageResult, reset: Boolean) {
+        val before = if (reset) 0 else items.size
+        items = (if (reset) result.items else items + result.items).distinctBy { it.id }
+        page = result.page
+        more = items.size > before && result.pageCount > result.page
+    }
+}
+
+@Composable
+internal fun ComicHomeScreen(
+    state: ComicHomeState,
+    bottomPadding: Dp,
+    onOpen: (ComicItem) -> Unit,
+    onSearch: () -> Unit,
+    onHistory: () -> Unit,
+    onDownloads: () -> Unit,
+    onShelf: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
+
+    val context = LocalContext.current
+    var style by remember { mutableStateOf(ReadingStylePrefs.load()) }
+
+    var pickerOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { state.start() }
+    LaunchedEffect(state.revision) { state.refreshLocal() }
+
+    val nearEnd by remember {
+        derivedStateOf {
+            val info = gridState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount > 0 && last >= info.totalItemsCount - 3
+        }
+    }
+    LaunchedEffect(gridState) {
+        snapshotFlow { nearEnd }.collect { reached ->
+            if (reached && state.more && !state.loading) scope.launch { state.load(false) }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        // 顶栏：左边点源名换源（弹层），右边搜索 / 历史
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier
+                    .clickable { pickerOpen = true }
+                    .padding(vertical = 6.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = state.source?.name ?: "选择漫画源",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                    Icons.Outlined.ArrowDropDown,
+                    contentDescription = "切换漫画源",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onShelf) {
+                Icon(Icons.Outlined.Star, contentDescription = "书架")
+            }
+            IconButton(onClick = onSearch) {
+                Icon(Icons.Outlined.Search, contentDescription = "搜索")
+            }
+            DownloadEntryButton(onClick = onDownloads)
+            IconButton(onClick = onHistory) {
+                Icon(Icons.Outlined.History, contentDescription = "阅读历史")
+            }
+        }
+
+        if (state.source == null) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 60.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "当前接口配置里没有漫画站点。\n可在「设置 → 特殊源归类 → 漫画」中添加站源。",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "重新选择源",
+                    modifier = Modifier.padding(top = 12.dp).clickable { pickerOpen = true },
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(style.columns),
+                state = gridState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = 0.dp,
+                    bottom = bottomSpacer(bottomPadding),
+                ),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    ReadingClassRow(
+                        classes = state.classes.map { it.id to it.name },
+                        currentId = state.tab.ifBlank { state.classes.firstOrNull()?.id.orEmpty() },
+                        onSelect = { id ->
+                            if (state.tab != id) {
+                                state.openTab(id)
+                                scope.launch { state.load(true) }
+                            }
+                        },
+                        filterAvailable = state.filterGroups().isNotEmpty(),
+                        filterVisible = state.filterOpen,
+                        onToggleFilter = { state.filterOpen = !state.filterOpen },
+                        style = style,
+                        onPickStyle = { picked ->
+                            style = picked
+                            ReadingStylePrefs.save(style)
+                            toastStyle(context, style)
+                        },
+                    )
+                }
+
+
+                if (state.filterOpen && state.filterGroups().isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        ReadingFilterRows(
+                            groups = state.filterGroups(),
+                            selected = state.filterSel,
+                            onSelect = { group, value -> scope.launch { state.pickFilter(group, value) } },
+                        )
+                    }
+                }
+                val message = state.error
+                if (message != null) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        ComicError(message) { scope.launch { state.load(true) } }
+                    }
+                } else if (state.loading && state.items.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        ComicLoading()
+                    }
+                } else if (!state.loading && state.items.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        ComicEmpty("这个源没有返回内容，换个分类或检查接口是否可用。")
+                    }
+                }
+
+                gridItems(state.items, key = { it.sourceKey + "/" + it.id }) { item ->
+                    if (style.isGrid) {
+                        ComicItemCell(item) { onOpen(item) }
+                    } else {
+                        ReadingListItem(
+                            name = item.name,
+                            cover = item.cover,
+                            author = item.author,
+                            remarks = item.remarks,
+                            intro = item.intro,
+                            style = style,
+                            onClick = { onOpen(item) },
+                        )
+                    }
+                }
+
+                if (state.items.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Box(
+                            Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = when {
+                                    state.loading -> "加载更多…"
+                                    state.more -> "上滑加载更多"
+                                    else -> "没有更多了"
+                                },
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (pickerOpen) {
+        ComicSourcePicker(
+            sources = state.sources,
+            currentKey = state.source?.key.orEmpty(),
+            onDismiss = { pickerOpen = false },
+            onSelect = { source ->
+                pickerOpen = false
+                val changed = state.source?.key != source.key
+                state.selectSource(source)
+                if (changed) scope.launch { state.load(true) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ComicShelfCard(item: ComicItem, onClick: () -> Unit) {
+    Column(Modifier.width(104.dp).clickable(onClick = onClick)) {
+        ComicCover(item.cover, Modifier.fillMaxWidth().height(138.dp), title = item.name)
+        Text(
+            text = item.name,
+            modifier = Modifier.padding(top = 6.dp),
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = item.remarks.ifBlank { "书架" },
+            modifier = Modifier.padding(top = 2.dp),
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

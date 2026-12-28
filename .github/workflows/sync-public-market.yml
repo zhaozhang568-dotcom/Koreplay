@@ -1,5 +1,5 @@
-name: Sync public release draft and plugin market
-run-name: Sync public site (${{ inputs.tag || 'latest' }}) by @${{ github.actor }}
+name: Sync plugin market
+run-name: Sync plugin market (${{ inputs.tag || 'latest' }}) by @${{ github.actor }}
 
 on:
   workflow_dispatch:
@@ -8,14 +8,6 @@ on:
         description: '源构建标签（留空自动选最新正式构建，如 v1.6.0-build.16）'
         type: string
         default: ''
-      sync_draft:
-        description: '在 Koreplay-site 创建/补齐同名 Release 草稿（不公开、不建标签）'
-        type: boolean
-        default: true
-      publish_market:
-        description: '将增量安装包与全量兼容索引公开推送到 Koreplay-site main 的 market/'
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -31,7 +23,7 @@ defaults:
 
 jobs:
   sync:
-    name: Sync Koreplay-site draft and market
+    name: Sync Koreplay-site plugin market
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -53,18 +45,12 @@ jobs:
             exit 1
           fi
 
-      - name: Validate credentials for selected sync targets
+      - name: Validate credentials for plugin market sync
         id: creds
         env:
-          SYNC_DRAFT: ${{ inputs.sync_draft }}
-          PUBLISH_MARKET: ${{ inputs.publish_market }}
           HAS_DEPLOY_KEY: ${{ secrets.PUBLIC_SITE_DEPLOY_KEY != '' }}
         run: |
-          if [[ "$SYNC_DRAFT" != "true" && "$PUBLISH_MARKET" != "true" ]]; then
-            echo "sync_draft 和 publish_market 不能同时为 false" >&2
-            exit 1
-          fi
-          if [[ "$SYNC_DRAFT" == "true" && -z "${PUBLIC_SITE_TOKEN:-}" ]]; then
+          if [[ -z "${PUBLIC_SITE_TOKEN:-}" && "$HAS_DEPLOY_KEY" != "true" ]]; then
             cat >&2 <<'EOF'
           缺少 Secret: PUBLIC_SITE_TOKEN。
           请在 Koreplay 仓库 Settings -> Secrets and variables -> Actions 中新增 PUBLIC_SITE_TOKEN：
@@ -74,11 +60,7 @@ jobs:
           EOF
             exit 1
           fi
-          if [[ "$PUBLISH_MARKET" == "true" && -z "${PUBLIC_SITE_TOKEN:-}" && "$HAS_DEPLOY_KEY" != "true" ]]; then
-            echo "缺少 PUBLIC_SITE_TOKEN 或 PUBLIC_SITE_DEPLOY_KEY，无法推送到 Koreplay-site" >&2
-            exit 1
-          fi
-          if [[ -z "${PUBLIC_SITE_TOKEN:-}" && "$PUBLISH_MARKET" == "true" && "$HAS_DEPLOY_KEY" == "true" ]]; then
+          if [[ -z "${PUBLIC_SITE_TOKEN:-}" && "$HAS_DEPLOY_KEY" == "true" ]]; then
             echo "use_ssh=true" >> "$GITHUB_OUTPUT"
           else
             echo "use_ssh=false" >> "$GITHUB_OUTPUT"
@@ -86,13 +68,13 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      - name: Configure SSH deploy key fallback (market-only mode)
+      - name: Configure SSH deploy key fallback
         if: steps.creds.outputs.use_ssh == 'true'
         uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.PUBLIC_SITE_DEPLOY_KEY }}
 
-      - name: Trust GitHub SSH host (market-only mode)
+      - name: Trust GitHub SSH host
         if: steps.creds.outputs.use_ssh == 'true'
         run: mkdir -p ~/.ssh && ssh-keyscan github.com >> ~/.ssh/known_hosts
 
@@ -143,11 +125,9 @@ jobs:
       - name: Run sync script unit tests
         run: python3 tools/ci/test-sync-public-market.py -v
 
-      - name: Sync release draft and plugin market
+      - name: Sync plugin market
         env:
           INPUT_TAG: ${{ inputs.tag }}
-          SYNC_DRAFT: ${{ inputs.sync_draft }}
-          PUBLISH_MARKET: ${{ inputs.publish_market }}
           BT_DIR: ${{ steps.android_bt.outputs.dir }}
         run: |
           args=(
@@ -160,16 +140,6 @@ jobs:
           fi
           if [[ -n "$BT_DIR" ]]; then
             args+=(--build-tools "$BT_DIR")
-          fi
-          if [[ "$SYNC_DRAFT" == "true" ]]; then
-            args+=(--sync-draft)
-          else
-            args+=(--no-sync-draft)
-          fi
-          if [[ "$PUBLISH_MARKET" == "true" ]]; then
-            args+=(--publish-market)
-          else
-            args+=(--no-publish-market)
           fi
           if [[ -z "${PUBLIC_SITE_TOKEN:-}" ]]; then
             args+=(--use-ssh-for-git)

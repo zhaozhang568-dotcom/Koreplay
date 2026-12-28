@@ -90,7 +90,7 @@ internal fun PluginManagerScreen(
     }
     PluginManagerScreen(
         state, canReturn, onBack, onChooseFile, onDownload, onCancel, onRemove, onDismissMessage, onClose,
-        availableUpdates = emptyMap(), onOpenMarket = {},
+        availableUpdates = emptyMap(), onOpenMarket = {}, onOpenVpmModules = null,
     )
 }
 
@@ -110,6 +110,7 @@ internal fun PluginManagerScreen(
     onClose: () -> Unit,
     availableUpdates: Map<String, String>,
     onOpenMarket: () -> Unit,
+    onOpenVpmModules: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -189,6 +190,16 @@ internal fun PluginManagerScreen(
                     onBack = if (canReturn) onBack else null,
                     compact = landscape,
                 ) {
+                    if (onOpenVpmModules != null) {
+                        TextButton(onClick = onOpenVpmModules) {
+                            Text(
+                                "VPM 模块",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.primary,
+                            )
+                        }
+                    }
                     TextButton(onClick = inspect, enabled = !checking) {
                         if (checking) {
                             CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp, color = colors.primary)

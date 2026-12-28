@@ -55,7 +55,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
@@ -168,6 +167,7 @@ internal fun CinemaHistoryScreen(vm: LibraryViewModel, onBack: () -> Unit, onOpe
     var heroIndex by rememberSaveable { mutableIntStateOf(0) }
     var confirmClear by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<List<HistoryItem>>(emptyList()) }
+    var posterTarget by remember { mutableStateOf<HistoryItem?>(null) }
 
     val all = remember(state.history) { state.history.sortedByDescending { it.updateTime }.distinctBy { it.key } }
     val watching = remember(all) { all.filter { it.inProgress } }
@@ -203,11 +203,11 @@ internal fun CinemaHistoryScreen(vm: LibraryViewModel, onBack: () -> Unit, onOpe
     CinemaScaffold(
         title = "播放历史",
         subtitle = when {
-            editing -> if (selected.isEmpty()) "点选要删除的记录" else "已选 ${selected.size} 条记录"
+            editing -> if (selected.isEmpty()) "点选影片，可删除或换海报" else "已选 ${selected.size} 条记录"
             all.isEmpty() -> "看过的影片会按时间排在这里"
             else -> "${all.size} 条记录 · ${watching.size} 部在看"
         },
-        ambient = if (heroVisible) pool[heroAt].vodInfo.pic else visible.firstOrNull()?.vodInfo?.pic,
+        ambient = if (heroVisible) pool[heroAt].coverPic else visible.firstOrNull()?.coverPic,
         gridState = gridState,
         heroVisible = heroVisible,
         isEmpty = all.isEmpty(),
@@ -222,6 +222,10 @@ internal fun CinemaHistoryScreen(vm: LibraryViewModel, onBack: () -> Unit, onOpe
         totalCount = visible.size,
         onSelectAll = { selected = if (selected.size >= visible.size) emptySet() else visible.mapTo(HashSet()) { it.key } },
         onDeleteSelected = { pendingDelete = all.filter { it.key in selected } },
+        onChangeCover = {
+            val key = selected.singleOrNull()
+            posterTarget = all.firstOrNull { it.key == key }
+        },
         empty = {
             Column(
                 modifier = Modifier.horizontalSafePadding().padding(horizontal = 24.dp).verticalScroll(rememberScrollState()),
@@ -251,7 +255,7 @@ internal fun CinemaHistoryScreen(vm: LibraryViewModel, onBack: () -> Unit, onOpe
                         autoPlay = !editing,
                         onIndex = { heroIndex = it },
                         keyOf = { it.key },
-                        picOf = { it.vodInfo.pic },
+                        picOf = { it.coverPic },
                         nameOf = { it.vodInfo.name },
                         onOpenFront = { if (!editing) onOpenHistory(it) },
                         modifier = Modifier.bleed(m.gutter),
@@ -302,10 +306,10 @@ internal fun CinemaHistoryScreen(vm: LibraryViewModel, onBack: () -> Unit, onOpe
                 items(section.items, key = { "r:" + it.key }, contentType = { "poster" }) { item ->
                     val finished = item.hasProgress && !item.inProgress
                     PosterCard(
-                        pic = item.vodInfo.pic,
+                        pic = item.coverPic,
                         name = item.vodInfo.name,
-                        title = clean(item.vodInfo.name),
-                        meta = listOfNotNull(item.watchedText?.let { clean(it) }, formatRelativeTime(item.updateTime)).joinToString(" · "),
+                        title = libraryDisplayTitle(item.vodInfo.name),
+                        meta = listOfNotNull(item.watchedText?.let { libraryDisplayTitle(it) }, formatRelativeTime(item.updateTime)).joinToString(" · "),
                         editing = editing,
                         selected = item.key in selected,
                         onClick = { if (editing) toggle(item) else onOpenHistory(item) },
@@ -354,7 +358,7 @@ internal fun CinemaHistoryScreen(vm: LibraryViewModel, onBack: () -> Unit, onOpe
         val targets = pendingDelete
         ConfirmWide(
             title = if (targets.size == 1) "删除这条记录" else "删除 ${targets.size} 条记录",
-            message = if (targets.size == 1) "「${clean(targets[0].vodInfo.name)}」的播放记录和续播位置会一起删除。"
+            message = if (targets.size == 1) "「${libraryDisplayTitle(targets[0].vodInfo.name)}」的播放记录和续播位置会一起删除。"
             else "选中的 ${targets.size} 条播放记录和续播位置会一起删除。",
             confirm = "删除",
             onDismiss = { pendingDelete = emptyList() },
@@ -363,6 +367,16 @@ internal fun CinemaHistoryScreen(vm: LibraryViewModel, onBack: () -> Unit, onOpe
                 selected = selected - targets.mapTo(HashSet()) { it.key }
                 pendingDelete = emptyList()
             },
+        )
+    }
+    posterTarget?.let { target ->
+        PosterOverrideDialog(
+            name = target.vodInfo.name.orEmpty(),
+            sourceKey = target.vodInfo.sourceKey.orEmpty(),
+            vodId = target.vodInfo.id.orEmpty(),
+            hasCustomPoster = target.hasCustomPoster,
+            onDismiss = { posterTarget = null },
+            onChanged = { vm.loadHistory(); vm.loadFavorites() },
         )
     }
 }
@@ -381,6 +395,7 @@ internal fun CinemaFavoriteScreen(vm: LibraryViewModel, onBack: () -> Unit, onOp
     var heroIndex by rememberSaveable { mutableIntStateOf(0) }
     var confirmClear by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<List<FavoriteItem>>(emptyList()) }
+    var posterTarget by remember { mutableStateOf<FavoriteItem?>(null) }
 
     val all = remember(state.favorites) { state.favorites.sortedByDescending { it.updateTime } }
     val sources = remember(all) {
@@ -392,7 +407,7 @@ internal fun CinemaFavoriteScreen(vm: LibraryViewModel, onBack: () -> Unit, onOp
     val searching = query.isNotBlank()
     val visible = remember(all, source, byName, query) {
         all.filter { (source == null || it.sourceLabel == source) && matches(it.name, query) }
-            .let { list -> if (byName) list.sortedWith(compareBy(collator) { f: FavoriteItem -> clean(f.name) }) else list }
+            .let { list -> if (byName) list.sortedWith(compareBy(collator) { f: FavoriteItem -> libraryDisplayTitle(f.name) }) else list }
     }
     val sections = remember(visible, byName) {
         if (byName) listOf(DaySection("", "", visible)) else groupByDay(visible) { it.updateTime }
@@ -429,7 +444,7 @@ internal fun CinemaFavoriteScreen(vm: LibraryViewModel, onBack: () -> Unit, onOp
     CinemaScaffold(
         title = "我的收藏",
         subtitle = when {
-            editing -> if (selected.isEmpty()) "点选要移除的影片" else "已选 ${selected.size} 部"
+            editing -> if (selected.isEmpty()) "点选影片，可移除或换海报" else "已选 ${selected.size} 部"
             all.isEmpty() -> "在详情页点按爱心，喜欢的影片会出现在这里"
             else -> "${all.size} 部影片 · 来自 ${sources.size} 个站源"
         },
@@ -448,6 +463,10 @@ internal fun CinemaFavoriteScreen(vm: LibraryViewModel, onBack: () -> Unit, onOp
         totalCount = visible.size,
         onSelectAll = { selected = if (selected.size >= visible.size) emptySet() else visible.mapTo(HashSet()) { it.key } },
         onDeleteSelected = { pendingDelete = all.filter { it.key in selected } },
+        onChangeCover = {
+            val key = selected.singleOrNull()
+            posterTarget = all.firstOrNull { it.key == key }
+        },
         empty = { CinemaEmpty(Icons.Rounded.FavoriteBorder, "还没有收藏", "在详情页点按爱心，\n喜欢的影片会收进这面海报墙") },
     ) { m ->
         LazyVerticalGrid(
@@ -487,10 +506,10 @@ internal fun CinemaFavoriteScreen(vm: LibraryViewModel, onBack: () -> Unit, onOp
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             item(key = "all") {
-                                CollectionCard("全部收藏", all.size, all.take(3).map { it.pic }, source == null, m.compact) { source = null }
+                                CollectionCard("全部收藏", all.size, all.take(3).map { it.pic to it.name }, source == null, m.compact) { source = null }
                             }
                             items(sources, key = { "s:" + it.name }) { g ->
-                                CollectionCard(g.name, g.items.size, g.items.take(3).map { it.pic }, source == g.name, m.compact) {
+                                CollectionCard(g.name, g.items.size, g.items.take(3).map { it.pic to it.name }, source == g.name, m.compact) {
                                     source = if (source == g.name) null else g.name
                                 }
                             }
@@ -532,7 +551,7 @@ internal fun CinemaFavoriteScreen(vm: LibraryViewModel, onBack: () -> Unit, onOp
                     PosterCard(
                         pic = item.pic,
                         name = item.name,
-                        title = clean(item.name),
+                        title = libraryDisplayTitle(item.name),
                         meta = listOfNotNull(item.knownSource, formatRelativeTime(item.updateTime)).joinToString(" · "),
                         editing = editing,
                         selected = item.key in selected,
@@ -565,7 +584,7 @@ internal fun CinemaFavoriteScreen(vm: LibraryViewModel, onBack: () -> Unit, onOp
         val targets = pendingDelete
         ConfirmWide(
             title = if (targets.size == 1) "取消收藏" else "移除 ${targets.size} 部收藏",
-            message = if (targets.size == 1) "把「${clean(targets[0].name)}」从收藏里移除？" else "选中的 ${targets.size} 部影片会从收藏里移除。",
+            message = if (targets.size == 1) "把「${libraryDisplayTitle(targets[0].name)}」从收藏里移除？" else "选中的 ${targets.size} 部影片会从收藏里移除。",
             confirm = "移除",
             onDismiss = { pendingDelete = emptyList() },
             onConfirm = {
@@ -573,6 +592,16 @@ internal fun CinemaFavoriteScreen(vm: LibraryViewModel, onBack: () -> Unit, onOp
                 selected = selected - targets.mapTo(HashSet()) { it.key }
                 pendingDelete = emptyList()
             },
+        )
+    }
+    posterTarget?.let { target ->
+        PosterOverrideDialog(
+            name = target.name,
+            sourceKey = target.sourceKey,
+            vodId = target.vodId,
+            hasCustomPoster = target.hasCustomPoster,
+            onDismiss = { posterTarget = null },
+            onChanged = { vm.loadFavorites(); vm.loadHistory() },
         )
     }
 }
@@ -624,6 +653,7 @@ private fun CinemaScaffold(
     totalCount: Int,
     onSelectAll: () -> Unit,
     onDeleteSelected: () -> Unit,
+    onChangeCover: (() -> Unit)? = null,
     empty: @Composable () -> Unit,
     content: @Composable (CinemaMetrics) -> Unit,
 ) {
@@ -713,6 +743,7 @@ private fun CinemaScaffold(
                 total = totalCount,
                 onSelectAll = onSelectAll,
                 onDelete = onDeleteSelected,
+                onChangeCover = onChangeCover,
             )
         }
     }
@@ -899,7 +930,14 @@ private fun BoxScope.CinemaTopBar(
 
 /** 多选时底部浮出的操作条 */
 @Composable
-private fun BoxScope.SelectionDock(visible: Boolean, count: Int, total: Int, onSelectAll: () -> Unit, onDelete: () -> Unit) {
+private fun BoxScope.SelectionDock(
+    visible: Boolean,
+    count: Int,
+    total: Int,
+    onSelectAll: () -> Unit,
+    onDelete: () -> Unit,
+    onChangeCover: (() -> Unit)? = null,
+) {
     val scheme = MaterialTheme.colorScheme
     AnimatedVisibility(
         visible = visible,
@@ -925,6 +963,10 @@ private fun BoxScope.SelectionDock(visible: Boolean, count: Int, total: Int, onS
             }
             TextPill(if (total > 0 && count >= total) "取消全选" else "全选", onSelectAll, PillStyle.Glass)
             Spacer(Modifier.width(6.dp))
+            if (count == 1 && onChangeCover != null) {
+                TextPill("换海报", onChangeCover, PillStyle.Glass)
+                Spacer(Modifier.width(6.dp))
+            }
             TextPill("删除", onDelete, PillStyle.Danger, enabled = count > 0)
         }
     }
@@ -1186,11 +1228,11 @@ private fun HistoryHeroInfo(item: HistoryItem, m: CinemaMetrics, onPlay: () -> U
     Column {
         Eyebrow(if (item.inProgress) "继续观看" else "最近看过", formatRelativeTime(item.updateTime), accent, pulse = item.inProgress)
         Spacer(Modifier.height(if (m.compact) 8.dp else 12.dp))
-        HeroTitle(clean(item.vodInfo.name), m)
+        HeroTitle(libraryDisplayTitle(item.vodInfo.name), m)
         item.watchedText?.let {
             Spacer(Modifier.height(if (m.compact) 4.dp else 8.dp))
             Text(
-                clean(it),
+                libraryDisplayTitle(it),
                 fontSize = if (m.compact) 15.sp else 18.sp, fontWeight = FontWeight.SemiBold,
                 color = scheme.onBackground.copy(alpha = 0.88f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
@@ -1232,7 +1274,7 @@ private fun FavoriteHeroInfo(item: FavoriteItem, total: Int, m: CinemaMetrics, o
         Eyebrow("最近收藏", "${formatRelativeTime(item.updateTime)}加入", scheme.primary, pulse = false)
         Spacer(Modifier.height(if (m.compact) 8.dp else 14.dp))
         // 收藏没有简介和进度可放：片名放大一号当海报字，下面一行收藏日期
-        HeroTitle(clean(item.name), m, display = true)
+        HeroTitle(libraryDisplayTitle(item.name), m, display = true)
         Spacer(Modifier.height(if (m.compact) 6.dp else 10.dp))
         Text(
             "收藏于 ${formatDay(item.updateTime)}",
@@ -1264,11 +1306,11 @@ private fun HistoryHeroInfoPortrait(item: HistoryItem, m: CinemaMetrics, onPlay:
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Eyebrow(if (item.inProgress) "继续观看" else "最近看过", formatRelativeTime(item.updateTime), accent, pulse = item.inProgress)
         Spacer(Modifier.height(8.dp))
-        HeroTitle(clean(item.vodInfo.name), m)
+        HeroTitle(libraryDisplayTitle(item.vodInfo.name), m)
         item.watchedText?.let {
             Spacer(Modifier.height(4.dp))
             Text(
-                clean(it), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                libraryDisplayTitle(it), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
                 color = scheme.onBackground.copy(alpha = 0.88f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -1318,7 +1360,7 @@ private fun FavoriteHeroInfoPortrait(item: FavoriteItem, total: Int, m: CinemaMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Eyebrow("最近收藏", "${formatRelativeTime(item.updateTime)}加入", scheme.primary, pulse = false)
         Spacer(Modifier.height(8.dp))
-        HeroTitle(clean(item.name), m, display = true)
+        HeroTitle(libraryDisplayTitle(item.name), m, display = true)
         Spacer(Modifier.height(6.dp))
         Text(
             listOfNotNull("收藏于 ${formatDay(item.updateTime)}", item.knownSource).joinToString("  ·  "),
@@ -1562,14 +1604,14 @@ private fun StackPoster(
             Box(Modifier.fillMaxSize().border(1.dp, Color.White.copy(alpha = 0.14f), shape))
         }
         Spacer(Modifier.height(8.dp))
-        PosterReflection(pic, width, height, reflection, shape)
+        PosterReflection(pic, name, width, height, reflection, shape)
     }
 }
 
 /** 海报倒影：上下翻转，只露出靠近海报底边的一截，往下渐隐 */
 @Composable
-private fun PosterReflection(pic: String?, width: Dp, posterHeight: Dp, height: Dp, shape: Shape) {
-    if (height <= 1.dp || pic.isNullOrBlank()) {
+private fun PosterReflection(pic: String?, name: String?, width: Dp, posterHeight: Dp, height: Dp, shape: Shape) {
+    if (height <= 1.dp || (pic.isNullOrBlank() && name.isNullOrBlank())) {
         Spacer(Modifier.height(height))
         return
     }
@@ -1593,7 +1635,7 @@ private fun PosterReflection(pic: String?, width: Dp, posterHeight: Dp, height: 
                 }
                 .clip(shape),
         ) {
-            PosterImage(pic, null, Modifier.fillMaxSize())
+            PosterImage(pic, name, Modifier.fillMaxSize())
         }
     }
 }
@@ -1609,7 +1651,7 @@ private fun UpNextCard(item: HistoryItem, compact: Boolean, onClick: () -> Unit)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, tween(140), label = "upNextPress")
-    val pic = item.vodInfo.pic
+    val pic = item.coverPic
     Box(
         Modifier
             .width(width)
@@ -1651,13 +1693,13 @@ private fun UpNextCard(item: HistoryItem, compact: Boolean, onClick: () -> Unit)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f).fillMaxHeight().padding(vertical = 2.dp)) {
                 Text(
-                    clean(item.vodInfo.name),
+                    libraryDisplayTitle(item.vodInfo.name),
                     color = Color.White, fontSize = if (compact) 15.sp else 17.sp, lineHeight = if (compact) 19.sp else 22.sp,
                     fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 item.watchedText?.let {
                     Spacer(Modifier.height(4.dp))
-                    Text(clean(it), color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(libraryDisplayTitle(it), color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.weight(1f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1678,7 +1720,7 @@ private fun UpNextCard(item: HistoryItem, compact: Boolean, onClick: () -> Unit)
 
 /** 站源合集卡：三张海报扇形叠放 + 站源名 + 部数，选中时描边染成强调色 */
 @Composable
-private fun CollectionCard(title: String, count: Int, pics: List<String>, selected: Boolean, compact: Boolean, onClick: () -> Unit) {
+private fun CollectionCard(title: String, count: Int, pics: List<Pair<String?, String?>>, selected: Boolean, compact: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val accent = scheme.primary
     val shape = RoundedCornerShape(22.dp)
@@ -1711,10 +1753,10 @@ private fun CollectionCard(title: String, count: Int, pics: List<String>, select
 }
 
 @Composable
-private fun MiniFan(pics: List<String>, height: Dp) {
+private fun MiniFan(pics: List<Pair<String?, String?>>, height: Dp) {
     val w = height * (2f / 3f)
     val step = w * 0.34f
-    val shown = pics.filter { it.isNotBlank() }.take(3)
+    val shown = pics.take(3)
     if (shown.isEmpty()) {
         PosterImage(null, null, Modifier.width(w).height(height).clip(RoundedCornerShape(10.dp)))
         return
@@ -1735,7 +1777,7 @@ private fun MiniFan(pics: List<String>, height: Dp) {
                     .shadow(6.dp, RoundedCornerShape(10.dp))
                     .clip(RoundedCornerShape(10.dp)),
             ) {
-                PosterImage(shown[j], null, Modifier.fillMaxSize())
+                PosterImage(shown[j].first, shown[j].second, Modifier.fillMaxSize())
                 if (j > 0) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f * j)))
             }
         }
@@ -1929,7 +1971,8 @@ private fun firstTags(text: String): String? =
         .distinct().take(2).joinToString(" / ").ifEmpty { null }
 
 private fun matches(name: String?, query: String): Boolean =
-    query.isBlank() || clean(name).contains(query.trim(), ignoreCase = true)
+    query.isBlank() || clean(name).contains(query.trim(), ignoreCase = true) ||
+        libraryDisplayTitle(name).contains(query.trim(), ignoreCase = true)
 
 private fun remainText(item: HistoryItem): String {
     val left = ((item.vodInfo.totalDuration - item.vodInfo.playPosition) / 60_000L).coerceAtLeast(0)
@@ -2045,17 +2088,19 @@ private fun ProgressBar(ratio: Float, color: Color, height: Dp, track: Color = M
 @Composable
 private fun PosterImage(pic: String?, name: String?, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
-    Box(modifier.background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-        if (!pic.isNullOrBlank()) {
+    var failed by remember(pic) { mutableStateOf(false) }
+    if (!pic.isNullOrBlank() && !failed) {
+        Box(modifier.background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
             AsyncImage(
                 model = rememberPicModel(pic),
                 contentDescription = name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
+                onError = { failed = true },
             )
-        } else {
-            Icon(Icons.Rounded.LiveTv, null, tint = scheme.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
         }
+    } else {
+        LibraryFallbackPoster(name, modifier)
     }
 }
 

@@ -50,3 +50,8 @@ axios 0.26.0、dayjs 1.10.8，均以 MIT 许可授权。
 
 第三方组件（IjkPlayer、ExoPlayer、doikki、Haze、Coil、QuickJS、Chaquopy、
 master.flame 弹幕库等）遵循各自原始许可，详见对应模块与依赖声明。
+
+VodPlus VPM 模块 SDK（app-mobile/libs/module-sdk.jar）及宿主接入参考实现
+（sample/porting，移植至 app-mobile 的 plugins/vpm 包并改包名适配）
+以 GNU General Public License v3.0 授权。本项目以 AGPL-3.0 分发，
+对应完整源码见本仓库。

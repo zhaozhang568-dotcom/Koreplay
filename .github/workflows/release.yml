@@ -193,9 +193,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/ollvm-cache
-          key: guard-${{ hashFiles('app-mobile/src/main/cpp/*.cpp', 'app-mobile/src/main/cpp/*.h', 'app-mobile/src/main/cpp/guard.map') }}
+          key: guard-v2-${{ hashFiles('tools/ci/build-guard-ollvm.sh', 'app-mobile/src/main/cpp/*.cpp', 'app-mobile/src/main/cpp/*.h', 'app-mobile/src/main/cpp/guard.map') }}
           restore-keys: |
-            guard-
+            guard-v2-
 
       - name: Install obfuscation toolchain dependencies
         if: env.KOREPLAY_OLLVM_DIR != ''

@@ -1,0 +1,90 @@
+package com.github.tvbox.osc.mobile.reading.data.site
+
+import com.github.tvbox.osc.mobile.extension.ReadingPushes
+import com.github.tvbox.osc.bean.SourceBean
+import com.github.tvbox.osc.mobile.data.shortdrama.ShortDramaRepository
+import com.github.tvbox.osc.mobile.node.NodeJsApiStore
+import com.github.tvbox.osc.util.HawkConfig
+import com.orhanobut.hawk.Hawk
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/** 设置、导航和各阅读模块共用同一份判定。短剧继续使用原来的存储和变更通知。 */
+enum class SpecialKind(
+    val label: String,
+    val tabKey: String,
+    val marker: String,
+    private val markers: List<String>,
+    private val tags: Set<String>,
+) {
+    Drama("短剧", "shortDrama", "[短]", emptyList(), emptySet()),
+    Novel("小说", "ext:novel.main", "[书]", listOf("[书]", "[書]", "[小说]", "[小說]"), setOf("小说", "小說", "novel")),
+    Comic("漫画", "ext:comic.main", "[画]", listOf("[画]", "[畫]", "[漫画]", "[漫畫]"), setOf("漫画", "漫畫", "comic", "manga")),
+    Audio("听书", "ext:audio.main", "[听]", listOf("[听]", "[聽]", "[听书]", "[聽書]"), setOf("听书", "聽書", "有声书", "有聲書", "audio", "audiobook"));
+
+    fun eligible(source: SourceBean): Boolean {
+        if (source.hide == 1 || source.key.isBlank()) return false
+        if (this == Drama) return true
+        val api = source.api.trim().lowercase()
+        return (api.startsWith("https://") || api.startsWith("http://")) &&
+            api.substringAfter("://").substringBefore('/').isNotBlank() &&
+            !api.substringBefore('?').endsWith(".js") && "do=php" !in api
+    }
+
+    fun automatic(source: SourceBean): Boolean {
+        if (this == Drama) return ShortDramaRepository.isAutomatic(source)
+        val name = source.name.ifBlank { source.key }
+        if (source.category.trim().lowercase() in tags || source.genre.trim().lowercase() in tags) return true
+        if (listOf("动漫", "動漫", "番剧", "番劇").any { name.contains(it) }) return false
+        return markers.any { name.contains(it) } && source.api.contains("/api/")
+    }
+
+    fun selected(sources: List<SourceBean>, manual: Set<String>): List<SourceBean> =
+        sources.filter {
+            eligible(it) && (automatic(it) || it.key in manual ||
+                // 短剧手动归类还按 name: 认回（接口刷新 key 变化不丢），与 ShortDramaRepository 一致。
+                (this == Drama && ShortDramaRepository.isManual(it)))
+        }
+}
+
+object SpecialSources {
+    private val changes = MutableStateFlow(0)
+    val revision = changes.asStateFlow()
+
+    private fun storage(kind: SpecialKind): String {
+        val scope = Hawk.get(HawkConfig.API_URL, "").trim().ifEmpty { "__default__" }
+        return "reading_${kind.name}_assignments_${NodeJsApiStore.md5(scope)}"
+    }
+
+    fun manual(kind: SpecialKind): Set<String> = if (kind == SpecialKind.Drama) {
+        ShortDramaRepository.manualKeys()
+    } else {
+        Hawk.get(storage(kind), arrayListOf<String>()).toSet()
+    }
+
+    fun set(kind: SpecialKind, source: SourceBean, enabled: Boolean) {
+        if (!kind.eligible(source) || kind.automatic(source)) return
+        if (kind == SpecialKind.Drama) return ShortDramaRepository.setManual(source, enabled)
+        val keys = manual(kind).toMutableSet()
+        if (enabled) keys.add(source.key) else keys.remove(source.key)
+        Hawk.put(storage(kind), ArrayList(keys.sorted()))
+        changes.update { it + 1 }
+    }
+
+    fun clear(kind: SpecialKind) {
+        if (kind == SpecialKind.Drama) return ShortDramaRepository.clearManual()
+        Hawk.delete(storage(kind))
+        changes.update { it + 1 }
+    }
+
+    fun hasSource(tabKey: String, catalog: Map<SpecialKind, List<SourceBean>>): Boolean {
+        val kind = SpecialKind.entries.firstOrNull { it.tabKey == tabKey } ?: return true
+        if (!catalog[kind].isNullOrEmpty()) return true
+        return !ReadingPushes.bridge?.sources(kind.name.lowercase()).isNullOrEmpty()
+    }
+
+    fun catalog(sites: List<SourceBean>): Map<SpecialKind, List<SourceBean>> {
+        return SpecialKind.entries.associateWith { it.selected(sites, manual(it)) }
+    }
+}

@@ -123,7 +123,7 @@ private fun HistoryRow(item: HistoryItem, first: Boolean, last: Boolean, onOpen:
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom)).background(palette.card)) {
         Row(Modifier.fillMaxWidth().rowClick(onClick = onOpen).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(width = 60.dp, height = 80.dp).clip(RoundedCornerShape(8.dp))) {
-                ModernPoster(item.vodInfo.pic, item.vodInfo.name, Modifier.fillMaxSize(), iconSize = 18.dp)
+                ModernPoster(item.coverPic, item.vodInfo.name, Modifier.fillMaxSize(), iconSize = 18.dp)
                 if (item.hasProgress) {
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.3f))) {
                         Box(Modifier.fillMaxHeight().fillMaxWidth(item.progressRatio).background(palette.accent))

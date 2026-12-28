@@ -33,6 +33,8 @@ data class FavoriteItem(
     val pic: String,
     val updateTime: Long,
     val sourceName: String?,
+    /** 用户通过「换海报」设置的封面，优先于 [pic]（[pic] 此时已是生效中的地址） */
+    val hasCustomPoster: Boolean = false,
 ) {
     val vodItem: VodItem
         get() = VodItem(
@@ -54,7 +56,13 @@ data class HistoryItem(
     val vodInfo: VodInfo,
     val updateTime: Long,
     val sourceName: String?,
+    /** 用户通过「换海报」设置的本地文件 / 图片链接；null 时用 vodInfo.pic */
+    val posterOverride: String? = null,
 ) {
+    val coverPic: String
+        get() = posterOverride?.takeIf { it.isNotBlank() } ?: vodInfo.pic.orEmpty()
+    val hasCustomPoster: Boolean
+        get() = !posterOverride.isNullOrBlank()
     val hasProgress: Boolean
         get() = vodInfo.playPosition > 0 && vodInfo.totalDuration > 0
     val progressRatio: Float
@@ -74,7 +82,7 @@ data class HistoryItem(
         get() = VodItem(
             id = vodInfo.id.orEmpty(),
             name = vodInfo.name.orEmpty(),
-            pic = vodInfo.pic.orEmpty(),
+            pic = coverPic,
             note = vodInfo.note.orEmpty(),
             year = vodInfo.year,
             type = vodInfo.type.orEmpty(),
@@ -135,7 +143,10 @@ class LibraryViewModel : ViewModel() {
                     val info = parseVodInfo(record.dataJson) ?: return@mapNotNull null
                     if (info.name.isNullOrBlank()) return@mapNotNull null
                     info.sourceKey = record.sourceKey
-                    HistoryItem(apiUrl, info, record.updateTime, ApiConfig.get().getSource(record.sourceKey)?.name)
+                    HistoryItem(
+                        apiUrl, info, record.updateTime, ApiConfig.get().getSource(record.sourceKey)?.name,
+                        PosterOverrideStore.get(info.sourceKey, info.id),
+                    )
                 }
             }.flowOn(Dispatchers.IO).collect { list ->
                 _state.update { it.copy(history = list, historyLoading = false) }
@@ -174,13 +185,19 @@ class LibraryViewModel : ViewModel() {
         json?.takeIf { it.isNotBlank() }?.let { gson.fromJson<VodInfo>(it, object : TypeToken<VodInfo>() {}.type) }
     }.getOrNull()
 
-    private fun VodCollect.toItem() = FavoriteItem(
-        rowId = id,
-        vodId = vodId.orEmpty(),
-        sourceKey = sourceKey.orEmpty(),
-        name = name.orEmpty(),
-        pic = pic.orEmpty(),
-        updateTime = updateTime,
-        sourceName = ApiConfig.get().getSource(sourceKey)?.name,
-    )
+    private fun VodCollect.toItem(): FavoriteItem {
+        val sourceKey = sourceKey.orEmpty()
+        val vodId = vodId.orEmpty()
+        val override = PosterOverrideStore.get(sourceKey, vodId)
+        return FavoriteItem(
+            rowId = id,
+            vodId = vodId,
+            sourceKey = sourceKey,
+            name = name.orEmpty(),
+            pic = override ?: pic.orEmpty(),
+            updateTime = updateTime,
+            sourceName = ApiConfig.get().getSource(sourceKey)?.name,
+            hasCustomPoster = override != null,
+        )
+    }
 }

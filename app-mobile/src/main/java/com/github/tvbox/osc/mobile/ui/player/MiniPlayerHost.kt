@@ -5,10 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,16 +33,14 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
-import com.github.tvbox.osc.mobile.ui.image.rememberPicModel
-import xyz.doikki.videoplayer.player.VideoView
 import kotlin.math.abs
+import xyz.doikki.videoplayer.player.VideoView
 
 internal val MiniPlayerDefaultLongSide = 208.dp
 internal val MiniPlayerMinLongSide = 180.dp
@@ -264,14 +259,7 @@ internal fun MiniPlayerHost(
             }
             .clickable(role = Role.Button, onClick = onExpand),
     ) {
-        if (session.audioOnly && session.mediaPoster.isNotBlank()) {
-            AsyncImage(
-                model = rememberPicModel(session.mediaPoster),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+        if (session.audioOnly) ListeningBackdrop(session.mediaPoster)
         PlayerSurface(
             session = session,
             modifier = Modifier.fillMaxSize(),
@@ -291,6 +279,31 @@ internal fun MiniPlayerHost(
                     ),
                 ),
         )
+        if (session.audioOnly && !buffering && !errored) {
+            BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center) {
+                val side = minOf(maxWidth, maxHeight - 84.dp, 96.dp)
+                if (portrait && side >= 48.dp) {
+                    ListeningCover(session.mediaPoster, Modifier.size(side), 9.dp)
+                } else if (!portrait) {
+                    val artSize = minOf(52.dp, maxHeight - 66.dp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (artSize > 28.dp) ListeningCover(session.mediaPoster, Modifier.size(artSize), 8.dp)
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(session.title.substringAfter(" · "), color = Color.White, fontSize = 14.sp,
+                                lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (artSize >= 36.dp && session.singer.isNotBlank()) Text(session.singer,
+                                color = Color.White.copy(.7f), fontSize = 11.sp, lineHeight = 15.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+            if (session.duration > 0) {
+                Box(Modifier.align(Alignment.BottomStart).height(2.dp)
+                    .fillMaxWidth((session.position.toFloat() / session.duration).coerceIn(0f, 1f)).background(Color.White))
+            }
+        }
         if (buffering) {
             CircularProgressIndicator(
                 color = Color.White,
@@ -366,7 +379,7 @@ internal fun MiniPlayerHost(
             modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
         )
         Text(
-            text = session.title,
+            text = if (session.audioOnly && !portrait) session.currentLyric.ifBlank { formatTime(session.position) } else session.title,
             color = Color.White,
             fontSize = 11.sp,
             maxLines = 1,

@@ -96,9 +96,10 @@ for header in guard_wb.h guard_material.h; do
   fi
 done
 TOOLCHAIN_ID=$("$CLANG" --version | head -n 1)
-KEY=$(cat "$CPP/mobile_guard.cpp" "$CPP/guard_cipher.cpp" "$CPP/guard.map" \
-          "$MATERIAL/guard_wb.h" "$MATERIAL/guard_material.h" 2>/dev/null \
-      | sha256sum | cut -c1-16)
+KEY=$({
+  printf '%s\n' "$TOOLCHAIN_ID" "$COMMON" "$FLAGS"
+  cat "$0" "$CPP"/*.cpp "$CPP"/*.h "$CPP/guard.map" "$MATERIAL/guard_wb.h" "$MATERIAL/guard_material.h"
+} | sha256sum | cut -c1-32)
 CACHE=$ROOT/build/ollvm-cache/$KEY
 printf 'toolchain=%s\nkey=%s\n' "$TOOLCHAIN_ID" "$KEY" | sed 's/^/  /'
 

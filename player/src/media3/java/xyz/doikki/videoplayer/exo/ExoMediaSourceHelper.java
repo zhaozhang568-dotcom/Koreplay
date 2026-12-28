@@ -52,6 +52,16 @@ public final class ExoMediaSourceHelper {
     private Cache mCache;
     private OkHttpClient mClient;
 
+    /**
+     * 宿主注入的播放代理选择器（VPM 模块内部代理）。播放器模块不依赖
+     * core，由宿主在运行时设置；未设置时保持系统默认选择器行为。
+     */
+    private static volatile java.net.ProxySelector sProxySelector;
+
+    public static void setProxySelector(java.net.ProxySelector selector) {
+        sProxySelector = selector;
+    }
+
     private ExoMediaSourceHelper(Context context) {
         mAppContext = context.getApplicationContext();
     }
@@ -418,7 +428,12 @@ public final class ExoMediaSourceHelper {
 
     /** Shares connections across sources without sharing their request properties. */
     private synchronized OkHttpClient getOkClient() {
-        if (mClient == null) mClient = new OkHttpClient.Builder().build();
+        if (mClient == null) {
+            OkHttpClient.Builder builder = new OkHttpClient.Builder();
+            java.net.ProxySelector selector = sProxySelector;
+            if (selector != null) builder.proxySelector(selector);
+            mClient = builder.build();
+        }
         return mClient;
     }
 

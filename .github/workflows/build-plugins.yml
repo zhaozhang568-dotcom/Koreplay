@@ -2,7 +2,7 @@ name: Build Koreplay Plugins
 
 # 编全部插件包并发布到独立的 plugins-<run> 预发布，不触发正式版
 # build-release、不发布本体 APK，正式版在线更新不受影响。
-# 内嵌/扩展插件（ui/media3/ijk/node/nodeprojects/python/java/quickjs/zhuiju/demo
+# 内嵌/扩展插件（ui/media3/ijk/node/nodeprojects/python/java/quickjs/zhuiju/novel/comic/audio/demo
 # 的封包）来自正式构建的 mobile-plugins 输出；单独插件（demo/ssh/webpages/proxy）
 # 先用 koreplay-plugin-sdk 编未签包，再用本体契约+正式签名签发为可一键安装的
 # .koreplugin，未签包同时发布供手动安装。plugins.json 带真实 url/size/sha256。
@@ -158,7 +158,7 @@ jobs:
           else
             gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --prerelease \
               --title "影视车插件包 ${GITHUB_RUN_NUMBER}" \
-              --notes "全部插件包：内嵌/扩展封包与 SSH/网页/代理/计算器单独插件（.koreplugin 市场一键安装，.unsigned.zip 未签包手动安装），plugins.json 带真实下载地址/大小/SHA-256。预发布，不影响正式版在线更新。"
+              --notes "全部插件包：内嵌/扩展封包（含小说/漫画/听书）与 SSH/网页/代理/计算器单独插件（.koreplugin 市场一键安装，.unsigned.zip 未签包手动安装），plugins.json 带真实下载地址/大小/SHA-256。预发布，不影响正式版在线更新。"
           fi
       - name: Commit plugins.json catalog copy
         run: |

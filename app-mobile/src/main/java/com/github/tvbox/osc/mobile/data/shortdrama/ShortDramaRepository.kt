@@ -208,7 +208,8 @@ object ShortDramaRepository {
     // 手动短剧分类不能只按接口地址分桶：更新/刷新接口后 API_URL 变化（影视车接口重生成、切自定义站源），
     // 旧分桶读不到就像被清掉要重新添加。改全局持久化，并合并旧分桶数据迁移；同时存站源名，
     // 接口刷新导致 key 变化时仍能认回。
-    private fun manualKeys(): MutableSet<String> {
+    // 上游 SpecialSources（特殊源归类）经此读短剧手动归类，故公开；存储仍是二开全局+旧分桶迁移
+    fun manualKeys(): MutableSet<String> {
         val global = Hawk.get("short_drama_assignments_global", arrayListOf<String>())
         val scopedKeys = Hawk.get(scoped("assignments"), arrayListOf<String>())
         val merged = (global + scopedKeys).toMutableSet()

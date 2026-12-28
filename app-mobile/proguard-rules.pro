@@ -312,3 +312,10 @@
 -keep class androidx.media3.exoplayer.** { *; }
 -keep class xyz.doikki.videoplayer.exo.** { *; }
 -keep class com.github.tvbox.osc.player.Exo** { *; }
+
+# VodPlus VPM SDK consumer rules (sdk/consumer-rules.pro)
+# 外部模块直接链接 SDK，发布版须保留公开符号与共享爬虫契约。
+-keep class com.fongmi.vodplus.module.** { public *; protected *; }
+-keep class com.fongmi.legado.LegadoInteraction** { *; }
+-keep class com.fongmi.legado.LegadoImageRequest { *; }
+-keep public class com.github.catvod.** { public *; protected *; }

@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- VPM 模块 VPN 前台服务类型（Android 14+ systemExempted）；POST_NOTIFICATIONS 上方已声明 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
@@ -31,6 +33,35 @@
         android:supportsRtl="true"
         android:theme="@style/MobileTheme"
         android:usesCleartextTraffic="true">
+
+        <!-- documentLaunchMode=intoExisting：桌面快捷方式带 NEW_DOCUMENT +
+             每模块唯一 data uri 时成为独立文档任务（同模块复用、不同模块
+             分开）；应用内打开不带该标志，仍在本体任务栈。
+             autoRemoveFromRecents：模块窗口关掉（根页 finish）后卡片不留，
+             按 Home 切走时卡片保留可回；应用内打开时根是 MainActivity，
+             不受影响。 -->
+        <activity
+            android:name=".plugins.vpm.VpmPageActivity"
+            android:exported="false"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:documentLaunchMode="intoExisting"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- VPM 阅读推送承载页：复用小说、漫画与听书扩展阅读器 -->
+        <activity
+            android:name=".plugins.vpm.VpmReaderActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- VPM 内嵌页 launch/permissions 结果中转（透明，无界面） -->
+        <activity
+            android:name=".plugins.vpm.VpmResultActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <activity
             android:name=".MainActivity"
@@ -107,6 +138,32 @@
             </intent-filter>
         </activity>
 
+        <!-- .vpm 模块包：文件管理器打开或其它应用分享时直接进入安装确认 -->
+        <activity
+            android:name=".plugins.vpm.VpmInstallActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter android:label="安装 VPM 模块">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:scheme="content" android:host="*" android:pathPattern=".*\.vpm" />
+                <data android:scheme="file" android:host="*" android:pathPattern=".*\.vpm" />
+                <data android:pathSuffix=".vpm" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-vpm" />
+            </intent-filter>
+            <intent-filter android:label="安装 VPM 模块">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-vpm" />
+            </intent-filter>
+        </activity>
+
         <!-- 外部浏览器授权（Trakt 等）跳回 App 的落点：透明页，转给 MainActivity 后立即关闭 -->
         <activity
             android:name=".OAuthCallbackActivity"
@@ -170,6 +227,16 @@
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="mediaPlayback|dataSync" />
+        <!-- VPM 模块共用 VPN 服务：受系统权限保护，授权仅用户主动连接时申请 -->
+        <service
+            android:name=".plugins.vpm.VpmVpnService"
+            android:exported="true"
+            android:foregroundServiceType="systemExempted"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
 
         <service
             android:name=".bootstrap.WebDavBackupJobService"

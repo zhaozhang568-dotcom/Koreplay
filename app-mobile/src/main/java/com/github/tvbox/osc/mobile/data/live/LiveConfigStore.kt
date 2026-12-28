@@ -193,10 +193,13 @@ object LiveConfigStore {
                     )
                 }
                 ?.filter { it.url.isNotBlank() }
-                ?.distinctBy { it.id }
                 ?.let { entries ->
                     val repaired = normalizeLiveIds(entries)
-                    if (repaired != entries) Hawk.put(KEY_CONFIGS, gson.toJson(repaired))
+                    // 上游 normalizeLiveIds 给重名 id 分配独立 id（不再 distinctBy 丢条目）；
+                    // 写回仍按二开落盘加密，不能把解密后的 id/url 明文存回
+                    if (repaired != entries) Hawk.put(KEY_CONFIGS, gson.toJson(repaired.map {
+                        it.copy(id = ApiLinkCrypto.encryptSecret(it.id), url = ApiLinkCrypto.encryptSecret(it.url))
+                    }))
                     return repaired
                 }
         }

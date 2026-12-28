@@ -9,9 +9,19 @@ import com.github.tvbox.osc.mobile.data.PlayRequest
 import com.github.tvbox.osc.mobile.data.DetailUiState
 import com.github.tvbox.osc.mobile.extension.MobileExtensions
 import com.github.tvbox.osc.mobile.extension.PlaybackProgress
+import com.github.tvbox.osc.mobile.plugins.vpm.VpmRuntime
+import com.fongmi.vodplus.module.PlaybackSession
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
+
+internal fun PlayRequest.reportVpmPlayback(position: Long, completed: Boolean, event: PlaybackSession.Event) {
+    val entry = historyEntry ?: return
+    VpmRuntime.reportPlayback(
+        entry.sourceKey, entry.id, episodeReference.ifBlank { entry.watchedEpisodeName },
+        position, completed, event,
+    )
+}
 
 /** 切集时页面可能已选中下一集，季集信息始终取自播放请求。 */
 internal fun DetailUiState.dispatchPlaybackProgress(
@@ -20,6 +30,7 @@ internal fun DetailUiState.dispatchPlaybackProgress(
     duration: Long,
     completed: Boolean,
 ) {
+    media.reportVpmPlayback(position, completed, if (completed) PlaybackSession.Event.STOP else PlaybackSession.Event.PROGRESS)
     val progress = playbackProgress(media, position, duration, completed) ?: return
     MobileExtensions.registry.playbackListeners.forEach { listener ->
         runCatching { listener.onProgress(progress) }

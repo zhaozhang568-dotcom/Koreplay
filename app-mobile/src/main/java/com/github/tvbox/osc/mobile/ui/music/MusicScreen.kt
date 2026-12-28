@@ -1758,7 +1758,23 @@ private fun ImmersivePlayer(context: Context) {
                         .togetherWith(fadeOut(tween(200)))
                 },
                 label = "songLyric",
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth()
+                    // 左右滑动切换歌曲/歌词页：只认横向拖动（横向过阈值才切换），
+                    // 纵向歌词滚动与点按歌词行 seek 不受影响；波浪进度条在此区域下方，拖动互不干扰
+                    .pointerInput(lyricMode) {
+                        var totalDragX = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { totalDragX = 0f },
+                            onDragEnd = {
+                                if (totalDragX < -120f) lyricMode = true
+                                else if (totalDragX > 120f) lyricMode = false
+                            },
+                            onDragCancel = { totalDragX = 0f },
+                        ) { change, dragAmount ->
+                            totalDragX += dragAmount
+                            if (kotlin.math.abs(totalDragX) > 24f) change.consume()
+                        }
+                    },
             ) { mode ->
                 if (!mode) {
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.Start) {

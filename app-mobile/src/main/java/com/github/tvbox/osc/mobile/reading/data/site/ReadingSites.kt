@@ -28,6 +28,9 @@ object ReadingSites {
 
     private fun normalize(raw: String, configUrl: String): String {
         val api = raw.trim().ifBlank { return "" }
+        // 本地 .py 源原样保留（clan/127 文件地址/裸路径），请求层直调 Spider，
+        // 不能改写 loopback 主机，否则 pyLoader 找不到脚本。
+        if (LocalPyReadingSite.handles(api)) return api
         val absolute = when {
             api.startsWith("http://") || api.startsWith("https://") -> api
             api.startsWith("//") -> "https:$api"

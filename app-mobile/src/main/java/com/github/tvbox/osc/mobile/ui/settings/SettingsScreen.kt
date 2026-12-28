@@ -15,7 +15,6 @@ import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.SmartToy
@@ -99,7 +98,6 @@ fun SettingsScreen(
     onDownloads: () -> Unit = {},
     onLogSettings: () -> Unit = {},
     onPluginManager: () -> Unit = {},
-    onVpmExtensions: () -> Unit = {},
     onBackupSync: () -> Unit = {},
     onAi: () -> Unit = {},
 ) {
@@ -369,10 +367,6 @@ fun SettingsScreen(
                 SettingsRow(icon = Icons.Rounded.Tune, iconColor = SettingsTint.Green, title = "插件管理",
                     value = installedPluginCount?.let { "$it 个已安装 · 独立更新" } ?: "读取中…",
                     onClick = guard(onPluginManager),
-                )
-                SettingsRow(icon = Icons.Rounded.Extension, iconColor = SettingsTint.Indigo, title = "扩展模块",
-                    value = "VPM 模块 · 安装与启用",
-                    onClick = guard(onVpmExtensions),
                 )
                 SettingsRow(icon = Icons.Rounded.History, iconColor = SettingsTint.Cyan, title = "更新日志",
                     value = "v${versionName(context)}",

@@ -60,6 +60,7 @@ object LocalScriptSourceStore {
      * （ApiConfig 排除名单），手动长按再注入可恢复。只注入本地脚本，HTTP 源不自动注入。
      */
     private val dramaDecl = Regex("""(?i)(category|genre)["']?\s*[:=]\s*["'](短剧|short_?drama)["']""")
+    private val readingDecl = Regex("""(?i)(category|genre)["']?\s*[:=]\s*["'](小说|漫画|听书|novel|comic|manga|audio|audiobook)["']""")
 
     /**
      * 本地脚本是否短剧类：文件名/站源名带短剧标记、脚本声明 category/genre=短剧，
@@ -87,11 +88,38 @@ object LocalScriptSourceStore {
             text.contains("dramaReview") || text.contains("dramaInfo") || text.contains("dramaActor")
     }
 
-    /** 给本地脚本记录补 category：短剧类写「短剧」，其余保留原值不乱改。 */
-    fun withDetectedCategory(record: Record): Record =
-        if (record.path.isNotBlank() && isShortDramaScript(record) && record.category != "短剧") {
-            record.copy(category = "短剧")
-        } else record
+    /** 本地脚本声明的阅读分类（小说/漫画/听书），没声明返回 null。 */
+    fun detectedReadingCategory(record: Record): String? {
+        if (record.path.isBlank()) return null
+        val text = runCatching {
+            File(record.path).inputStream().use { input ->
+                val buf = ByteArray(512 * 1024)
+                var total = 0
+                while (total < buf.size) {
+                    val n = input.read(buf, total, buf.size - total)
+                    if (n <= 0) break
+                    total += n
+                }
+                String(buf, 0, total, Charsets.UTF_8)
+            }
+        }.getOrDefault("")
+        val raw = readingDecl.find(text)?.groupValues?.getOrNull(2)?.lowercase() ?: return null
+        return when (raw) {
+            "小说", "novel" -> "小说"
+            "漫画", "comic", "manga" -> "漫画"
+            else -> "听书"
+        }
+    }
+
+    /** 给本地脚本记录补 category：短剧类写「短剧」，阅读类写小说/漫画/听书，其余保留原值不乱改。 */
+    fun withDetectedCategory(record: Record): Record {
+        if (record.path.isBlank()) return record
+        if (isShortDramaScript(record)) {
+            return if (record.category != "短剧") record.copy(category = "短剧") else record
+        }
+        val reading = detectedReadingCategory(record) ?: return record
+        return if (record.category != reading) record.copy(category = reading) else record
+    }
 
     fun autoInjectLocalScripts(list: List<Record> = records()) {
         // 注入前现补短剧 category：旧记录/导入覆盖的记录没存 category 也能认
@@ -198,7 +226,7 @@ object LocalScriptSourceStore {
         val categoryChanged = kept != records().map { record ->
             val migrated = migratedPaths[canonicalPathOf(File(record.path))]
             if (migrated != null && record.path != migrated) record.copy(path = migrated) else record
-        } && kept.any { it.category == "短剧" }
+        } && kept.any { it.category in setOf("短剧", "小说", "漫画", "听书") }
         val needRebuild = added > 0 || removed > 0 || pathsRemapped || categoryChanged ||
             (kept.isNotEmpty() && !catalog.isFile)
         if (needRebuild) {

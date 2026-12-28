@@ -10,6 +10,7 @@ import com.github.tvbox.osc.mobile.ext.comic.data.ComicItem
 import com.github.tvbox.osc.mobile.ext.comic.data.ComicPageResult
 import com.github.tvbox.osc.mobile.ext.comic.data.ComicSource
 import com.github.tvbox.osc.mobile.reading.data.ReadingFilters
+import com.github.tvbox.osc.mobile.reading.data.site.LocalPyReadingSite
 import java.net.URLEncoder
 import org.json.JSONArray
 import org.json.JSONObject
@@ -132,6 +133,9 @@ object TvBoxApiSite {
         val bridge = ReadingPushes.bridge
         if (bridge != null && bridge.handles(source.api)) {
             return JSONObject(bridge.request(source.api, query))
+        }
+        if (LocalPyReadingSite.handles(source.api)) {
+            return JSONObject(LocalPyReadingSite.request(source.key, source.api, query))
         }
         val url = apiUrl(source.api, query)
         return JSONObject(ReadingFilters.decodePayload(ComicHttp.get(url, header(source), 25000)))

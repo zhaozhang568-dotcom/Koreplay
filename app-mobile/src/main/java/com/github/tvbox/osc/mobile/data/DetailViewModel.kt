@@ -1220,6 +1220,8 @@ class DetailViewModel : ViewModel() {
                         )
                     }
                 }
+                is ResolveOutcome.Read ->
+                    android.widget.Toast.makeText(context, "阅读内容暂不支持下载", android.widget.Toast.LENGTH_SHORT).show()
                 is ResolveOutcome.PushRedirect ->
                     android.widget.Toast.makeText(context, "该集需推送解析，暂不支持下载", android.widget.Toast.LENGTH_SHORT).show()
                 is ResolveOutcome.Failure ->

@@ -335,8 +335,8 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 if (appUpdateCheckedThisProcess.get()) return@repeatOnLifecycle
-                // 等首屏和启动弹窗先落稳，避免刚打开就被更新框盖住。
-                delay(3500)
+                // 先让打开 3 秒后的强制刷新跑完并落稳，再查更新，避免弹窗和刷新撞在一起。
+                delay(12000)
                 if (!appUpdateCheckedThisProcess.compareAndSet(false, true)) return@repeatOnLifecycle
                 val release = runCatching { AppUpdate.check() }.getOrNull() ?: return@repeatOnLifecycle
                 if (isFinishing || isDestroyed || appUpdateDialog?.isShowing == true) return@repeatOnLifecycle

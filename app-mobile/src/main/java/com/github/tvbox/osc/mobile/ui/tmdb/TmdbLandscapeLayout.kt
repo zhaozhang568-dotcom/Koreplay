@@ -147,6 +147,7 @@ internal fun TmdbLandscapeLayout(
     val soft = TmdbApi.getImageUrl(path, "w300")
     val isTv = LocalTvMode.current
     val playFocusRequester = remember { FocusRequester() }
+    val bodyFocusRequester = remember { FocusRequester() }
     LaunchedEffect(isTv) { if (isTv) { delay(120); runCatching { playFocusRequester.requestFocus() } } }
     val scroll = rememberScrollState()
     // 首屏就是整屏：只有画面和信息，下滑才出现分区；TV 缩小英雄区露出下方选集。
@@ -202,6 +203,7 @@ internal fun TmdbLandscapeLayout(
                     actions = actions,
                     onAction = onAction,
                     playFocusRequester = if (isTv) playFocusRequester else null,
+                    downFocusRequester = if (isTv) bodyFocusRequester else null,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .windowInsetsPadding(cutout)
@@ -215,8 +217,8 @@ internal fun TmdbLandscapeLayout(
                     .windowInsetsPadding(cutout)
                     .padding(bottom = 56.dp),
             ) {
-                if (!isMovie) EpisodesShelf(state, vm, previewPlayback, if (isTv) playFocusRequester else null)
-                CastShelf(state, onOpenPerson)
+                if (!isMovie) EpisodesShelf(state, vm, previewPlayback, if (isTv) playFocusRequester else null, if (isTv) bodyFocusRequester else null)
+                CastShelf(state, onOpenPerson, if (isTv) playFocusRequester else null, if (isTv && isMovie) bodyFocusRequester else null)
                 if (!isMovie && !hasVod) SeasonsShelf(state, onOpenSeason)
                 if (trailers.isNotEmpty()) TrailersShelf(trailers, onTrailer)
                 StillsShelf(state)
@@ -297,6 +299,7 @@ private fun HeroInfo(
     onAction: (com.github.tvbox.osc.mobile.extension.TmdbAction) -> Unit,
     modifier: Modifier,
     playFocusRequester: FocusRequester? = null,
+    downFocusRequester: FocusRequester? = null,
 ) {
     val isTv = LocalTvMode.current
     val tmdbId = if (isMovie) state.movie?.id else state.tv?.id
@@ -358,9 +361,9 @@ private fun HeroInfo(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                PlayButton(title = if (hasVod) "播放" else "搜索播放", subtitle = playSubtitle(state, isMovie), onClick = onPlay, focusRequester = playFocusRequester)
-                if (canShowEpisodes) GlassAction(Icons.Rounded.ViewList, "选集", onEpisodes)
-                actions.forEach { action -> GlassAction(action.icon, action.label) { onAction(action) } }
+                PlayButton(title = if (hasVod) "播放" else "搜索播放", subtitle = playSubtitle(state, isMovie), onClick = onPlay, focusRequester = playFocusRequester, downFocusRequester = downFocusRequester)
+                if (canShowEpisodes) GlassAction(Icons.Rounded.ViewList, "选集", onEpisodes, downFocusRequester)
+                actions.forEach { action -> GlassAction(action.icon, action.label, { onAction(action) }, downFocusRequester) }
             }
         }
     }
@@ -445,7 +448,7 @@ private fun Modifier.pressable(shape: Shape, onClick: () -> Unit): Modifier = co
 private val ActionHeight = 46.dp
 
 @Composable
-private fun PlayButton(title: String, subtitle: String?, onClick: () -> Unit, focusRequester: FocusRequester? = null) {
+private fun PlayButton(title: String, subtitle: String?, onClick: () -> Unit, focusRequester: FocusRequester? = null, downFocusRequester: FocusRequester? = null) {
     val isTv = LocalTvMode.current
     val height = if (isTv) 40.dp else ActionHeight
     val shape = RoundedCornerShape(height / 2)
@@ -453,7 +456,7 @@ private fun PlayButton(title: String, subtitle: String?, onClick: () -> Unit, fo
         Modifier
             .height(height)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .pressable(shape, onClick)
+            .tvDownFocus(downFocusRequester).pressable(shape, onClick)
             .background(Color.White)
             .padding(start = 16.dp, end = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -470,13 +473,13 @@ private fun PlayButton(title: String, subtitle: String?, onClick: () -> Unit, fo
 
 /** 次级操作：磨砂玻璃胶囊（图标 + 文字横排），和主按钮等高，一行排开 */
 @Composable
-private fun GlassAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun GlassAction(icon: ImageVector, label: String, onClick: () -> Unit, downFocusRequester: FocusRequester? = null) {
     val height = if (LocalTvMode.current) 40.dp else ActionHeight
     val shape = RoundedCornerShape(height / 2)
     Row(
         Modifier
             .height(height)
-            .pressable(shape, onClick)
+            .tvDownFocus(downFocusRequester).pressable(shape, onClick)
             .background(Color.White.copy(alpha = 0.16f))
             .drawWithContent {
                 drawContent()
@@ -579,8 +582,12 @@ private val ShelfPadding = PaddingValues(start = Gutter, end = 32.dp)
 private fun Modifier.tvUpFocus(requester: FocusRequester?): Modifier =
     if (requester != null) focusProperties { up = requester } else this
 
+// TV：播放键/次级操作下键直达下方内容首个焦点。回顶后下方内容在可视区外，默认搜索找不到，下键会失灵。
+private fun Modifier.tvDownFocus(requester: FocusRequester?): Modifier =
+    if (requester != null) focusProperties { down = requester } else this
+
 @Composable
-private fun EpisodesShelf(state: TmdbDetailUiState, vm: TmdbDetailViewModel, playback: TmdbPreviewPlayback?, upFocusRequester: FocusRequester? = null) {
+private fun EpisodesShelf(state: TmdbDetailUiState, vm: TmdbDetailViewModel, playback: TmdbPreviewPlayback?, upFocusRequester: FocusRequester? = null, downFocusRequester: FocusRequester? = null) {
     val season = state.featuredSeason
     if (season == null && state.featuredSeasonNumber == null && !state.featuredSeasonLoading) return
     val seasons = state.tv?.seasons.orEmpty().filter { it.seasonNumber > 0 }
@@ -591,7 +598,7 @@ private fun EpisodesShelf(state: TmdbDetailUiState, vm: TmdbDetailViewModel, pla
     } else ShelfTitle("分集")
     if (playback == null && seasons.size > 1) {
         LazyRow(contentPadding = ShelfPadding, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 16.dp)) {
-            items(seasons, key = { it.seasonNumber }) { s ->
+            itemsIndexed(seasons, key = { _, s -> s.seasonNumber }) { index, s ->
                 val selected = s.seasonNumber == selectedSeason
                 Text(
                     s.name?.takeIf { it.isNotBlank() } ?: "第 ${s.seasonNumber} 季",
@@ -599,6 +606,7 @@ private fun EpisodesShelf(state: TmdbDetailUiState, vm: TmdbDetailViewModel, pla
                     fontSize = 13.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     modifier = Modifier
+                        .then(if (index == 0 && downFocusRequester != null) Modifier.focusRequester(downFocusRequester) else Modifier)
                         .tvUpFocus(upFocusRequester).pressable(RoundedCornerShape(18.dp)) { if (!selected) vm.selectSeason(s.seasonNumber) }
                         .background(if (selected) Color.White else Color.White.copy(alpha = 0.1f))
                         .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -618,13 +626,15 @@ private fun EpisodesShelf(state: TmdbDetailUiState, vm: TmdbDetailViewModel, pla
         return
     }
     LazyRow(Modifier.testTag("tmdbPreviewEpisodes"), state = rememberPreviewRowState(season, playback), contentPadding = ShelfPadding, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        items(season.episodes, key = { it.id }) { EpisodeCard(it, width, playback, upFocusRequester) }
+        itemsIndexed(season.episodes, key = { _, ep -> ep.id }) { index, ep ->
+            EpisodeCard(ep, width, playback, upFocusRequester, if (index == 0 && (playback != null || seasons.size <= 1)) downFocusRequester else null)
+        }
     }
 }
 
 @Composable
-private fun EpisodeCard(ep: TmdbEpisodeDetail, width: Dp, playback: TmdbPreviewPlayback?, upFocusRequester: FocusRequester? = null) {
-    Column(Modifier.width(width).tvUpFocus(upFocusRequester).previewPlayAction(playback, ep)) {
+private fun EpisodeCard(ep: TmdbEpisodeDetail, width: Dp, playback: TmdbPreviewPlayback?, upFocusRequester: FocusRequester? = null, focusRequester: FocusRequester? = null) {
+    Column(Modifier.width(width).then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier).tvUpFocus(upFocusRequester).previewPlayAction(playback, ep)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.06f))) {
             val still = TmdbApi.getImageUrl(ep.stillPath, "w500")
             if (still.isNotEmpty()) {
@@ -668,15 +678,16 @@ private fun EpisodeCard(ep: TmdbEpisodeDetail, width: Dp, playback: TmdbPreviewP
 }
 
 @Composable
-private fun CastShelf(state: TmdbDetailUiState, onOpenPerson: (Int) -> Unit) {
+private fun CastShelf(state: TmdbDetailUiState, onOpenPerson: (Int) -> Unit, upFocusRequester: FocusRequester? = null, downFocusRequester: FocusRequester? = null) {
     val cast = state.credits?.cast.orEmpty()
     if (cast.isEmpty()) return
     ShelfTitle("演员")
     LazyRow(contentPadding = ShelfPadding, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
         // Fallback credits have no person ID; repeated IDs must still identify separate cards.
-        itemsIndexed(cast, key = { index, actor -> "cast_${actor.id}_$index" }) { _, actor ->
+        itemsIndexed(cast, key = { index, actor -> "cast_${actor.id}_$index" }) { index, actor ->
             Column(
-                Modifier.width(92.dp).pressable(RoundedCornerShape(12.dp)) { if (actor.id > 0) onOpenPerson(actor.id) },
+                Modifier.width(92.dp).then(if (index == 0 && downFocusRequester != null) Modifier.focusRequester(downFocusRequester) else Modifier)
+                    .tvUpFocus(upFocusRequester).pressable(RoundedCornerShape(12.dp)) { if (actor.id > 0) onOpenPerson(actor.id) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 AvatarImage(url = TmdbApi.getImageUrl(actor.profilePath, "w185"), size = 84, name = actor.name)

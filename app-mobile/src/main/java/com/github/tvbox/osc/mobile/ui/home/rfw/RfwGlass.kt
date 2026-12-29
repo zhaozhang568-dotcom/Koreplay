@@ -121,48 +121,50 @@ internal fun Modifier.rfwGlassSurface(
     val backdropSource = hazeState?.takeIf { !static && material != RfwGlassMaterial.Surface }
     val useRefraction = backdropSource != null && optical && Build.VERSION.SDK_INT >= 33
     val effectiveBlurDp = when (material) {
-        RfwGlassMaterial.Clear -> (if (blurSigma > 0f) blurRadiusDpForSigma(blurSigma, density) else 9f).coerceIn(5f, 16f)
+        RfwGlassMaterial.Clear -> (if (blurSigma > 0f) blurRadiusDpForSigma(blurSigma, density) else 14f).coerceIn(6f, 22f)
         RfwGlassMaterial.Liquid -> (if (blurSigma > 0f) blurRadiusDpForSigma(blurSigma, density) else 24f).coerceIn(14f, 36f)
         RfwGlassMaterial.Blur -> blurRadiusDpForSigma(blurSigma, density).coerceIn(0f, 44f)
         RfwGlassMaterial.Surface -> 0f
     }
-    val refraction = (refractionOverride ?: if (material == RfwGlassMaterial.Clear) 0.84f else 0.62f).coerceIn(0f, 1f)
+    val refraction = (refractionOverride ?: if (material == RfwGlassMaterial.Clear) 0.68f else 0.62f).coerceIn(0f, 1f)
     val shadowDp = (elevationDp ?: when (material) {
-        RfwGlassMaterial.Clear -> 10f
+        RfwGlassMaterial.Clear -> 6f
         RfwGlassMaterial.Liquid -> 18f
         RfwGlassMaterial.Surface -> 0f
         RfwGlassMaterial.Blur -> 0f
     }).coerceAtLeast(0f)
+    // 晶透悬浮玻璃背后是满幅海报，使用恒定兜底底色避免每次轮播动态取色都重建 AGSL 着色器导致掉帧。
+    val effectiveCanvas = if (material == RfwGlassMaterial.Clear && !light) Color(0xFF14181D) else canvasColor
 
     val glassStyle = if (useRefraction) {
-        remember(material, shape, tint, canvasColor, light, effectiveBlurDp, refraction) {
+        remember(material, shape, tint, effectiveCanvas, light, effectiveBlurDp, refraction) {
             val base = if (material == RfwGlassMaterial.Clear) GlassStyle.clear else GlassStyle.regular
             base.then {
                 shape(shape)
-                if (canvasColor != Color.Unspecified) backgroundColor(canvasColor)
+                if (effectiveCanvas != Color.Unspecified) backgroundColor(effectiveCanvas)
                 tint(tint)
                 optics(
                     refractionStrength = refraction,
-                    refractionHeightFraction = if (material == RfwGlassMaterial.Clear) 0.36f else 0.28f,
-                    refractionDisplacement = if (material == RfwGlassMaterial.Clear) 20.dp else 20.dp,
-                    refractionProfile = RefractionProfile.Edge(if (material == RfwGlassMaterial.Clear) 11.dp else 16.dp),
-                    depth = if (material == RfwGlassMaterial.Clear) 0.62f else 1f,
+                    refractionHeightFraction = if (material == RfwGlassMaterial.Clear) 0.30f else 0.28f,
+                    refractionDisplacement = if (material == RfwGlassMaterial.Clear) 14.dp else 20.dp,
+                    refractionProfile = RefractionProfile.Edge(if (material == RfwGlassMaterial.Clear) 9.dp else 16.dp),
+                    depth = if (material == RfwGlassMaterial.Clear) 0.78f else 1f,
                     blurRadius = effectiveBlurDp.dp,
-                    refractionDetailIntensity = if (material == RfwGlassMaterial.Clear) 0.62f else 0.42f,
+                    refractionDetailIntensity = if (material == RfwGlassMaterial.Clear) 0.48f else 0.42f,
                 )
                 surfaceProfile(if (material == RfwGlassMaterial.Clear) SurfaceProfile.Lip else SurfaceProfile.Squircle)
-                specularIntensity(if (material == RfwGlassMaterial.Clear) (if (light) 0.56f else 0.68f) else (if (light) 0.44f else 0.48f))
-                specularExponent(if (material == RfwGlassMaterial.Clear) 24f else 18f)
-                fresnelExponent(if (material == RfwGlassMaterial.Clear) 3.0f else 2.8f)
+                specularIntensity(if (material == RfwGlassMaterial.Clear) (if (light) 0.56f else 0.52f) else (if (light) 0.44f else 0.48f))
+                specularExponent(if (material == RfwGlassMaterial.Clear) 22f else 18f)
+                fresnelExponent(if (material == RfwGlassMaterial.Clear) 2.8f else 2.8f)
                 lightPosition(BiasAlignment(-0.72f, -0.78f))
-                ambientResponse(if (material == RfwGlassMaterial.Clear) 0.30f else 0.22f)
-                edgeSoftness(if (material == RfwGlassMaterial.Clear) 0.65.dp else 1.dp)
-                edgeShadow(Color.Black.copy(alpha = if (light) 0.08f else 0.18f))
-                chromaticAberrationStrength(if (material == RfwGlassMaterial.Clear) 0.16f else 0.11f)
+                ambientResponse(if (material == RfwGlassMaterial.Clear) 0.28f else 0.22f)
+                edgeSoftness(if (material == RfwGlassMaterial.Clear) 0.8.dp else 1.dp)
+                edgeShadow(Color.Black.copy(alpha = if (material == RfwGlassMaterial.Clear) 0.05f else if (light) 0.08f else 0.16f))
+                chromaticAberrationStrength(if (material == RfwGlassMaterial.Clear) 0.10f else 0.11f)
                 chromaticAberrationMode(ChromaticAberrationMode.Simple)
-                contrast(if (light) 0.04f else if (material == RfwGlassMaterial.Clear) 0.08f else 0.08f)
-                whitePoint(if (light) 0.03f else if (material == RfwGlassMaterial.Clear) -0.06f else -0.10f)
-                chromaMultiplier(if (material == RfwGlassMaterial.Clear) 1.22f else 1.10f)
+                contrast(if (light) 0.04f else if (material == RfwGlassMaterial.Clear) 0.04f else 0.08f)
+                whitePoint(if (light) 0.03f else if (material == RfwGlassMaterial.Clear) 0.06f else -0.08f)
+                chromaMultiplier(if (material == RfwGlassMaterial.Clear) 1.16f else 1.10f)
             }
         }
     } else null
@@ -175,15 +177,19 @@ internal fun Modifier.rfwGlassSurface(
         )
         backdropSource != null && effectiveBlurDp > 0f -> {
             // Android 8–12 没有 AGSL 折射，启用真磨砂并微调底色确保亮海报上依然清晰可读
-            val fallbackTint = if (optical) tint.copy(alpha = (tint.alpha + 0.10f).coerceAtMost(0.88f)) else tint
-            val blurStyle = remember(effectiveBlurDp, fallbackTint, canvasColor, optical) {
+            val fallbackTint = if (material == RfwGlassMaterial.Clear) {
+                tint.copy(alpha = (tint.alpha + 0.04f).coerceAtMost(0.32f))
+            } else if (optical) {
+                tint.copy(alpha = (tint.alpha + 0.10f).coerceAtMost(0.88f))
+            } else tint
+            val blurStyle = remember(effectiveBlurDp, fallbackTint, effectiveCanvas, optical) {
                 HazeBlurStyle {
                     blurEnabled(true)
                     blurRadius(effectiveBlurDp.dp)
-                    if (optical) noiseFactor(0.035f)
-                    if (canvasColor != Color.Unspecified) backgroundColor(canvasColor)
+                    if (optical) noiseFactor(0.025f)
+                    if (effectiveCanvas != Color.Unspecified) backgroundColor(effectiveCanvas)
                     colorEffects(listOf(HazeColorEffect.tint(fallbackTint)))
-                    fallbackColorEffect(HazeColorEffect.tint(fallbackTint.copy(alpha = maxOf(0.68f, fallbackTint.alpha))))
+                    fallbackColorEffect(HazeColorEffect.tint(fallbackTint.copy(alpha = maxOf(0.45f, fallbackTint.alpha))))
                 }
             }
             Modifier.hazeBlur(
@@ -200,8 +206,8 @@ internal fun Modifier.rfwGlassSurface(
             elevation = shadowDp.dp,
             shape = shape,
             clip = false,
-            ambientColor = Color.Black.copy(alpha = if (light) 0.16f else 0.34f),
-            spotColor = Color.Black.copy(alpha = if (light) 0.22f else 0.48f),
+            ambientColor = Color.Black.copy(alpha = if (material == RfwGlassMaterial.Clear) 0.14f else if (light) 0.16f else 0.34f),
+            spotColor = Color.Black.copy(alpha = if (material == RfwGlassMaterial.Clear) 0.22f else if (light) 0.22f else 0.48f),
         )
     } else Modifier
 
@@ -211,55 +217,68 @@ internal fun Modifier.rfwGlassSurface(
         .then(backdropModifier)
         .drawWithCache {
             val outline = shape.createOutline(size, layoutDirection, this)
-            // clip(shape) 会裁掉描边外侧一半，因此用 1.6dp / 2.0dp 居中描边换出内侧精准的 0.8dp / 1.0dp 晶锐边线
-            val strokePx = (if (dimensional) 1.6.dp else 2.0.dp).toPx()
+            // clip(shape) 会裁掉描边外侧一半，因此用 1.4dp / 1.6dp / 2.0dp 居中描边换出内侧精准的晶锐细边线
+            val strokePx = (when {
+                material == RfwGlassMaterial.Clear || material == RfwGlassMaterial.Surface -> 1.4.dp
+                dimensional -> 1.6.dp
+                else -> 2.0.dp
+            }).toPx()
             val innerContrastPx = 0.7.dp.toPx()
 
-            // 凸面玻璃内部柔光：顶部迎光柔亮，底部微弱反射光与厚度暗边
+            // 凸面玻璃内部柔光：顶部迎光轻亮、底部柔和回光（Clear / Surface 模式不加黑底压暗，保持清透空气感）
             val surfaceSheen = if (dimensional) {
                 val topGlow = when (material) {
-                    RfwGlassMaterial.Clear -> if (light) 0.36f else 0.17f
+                    RfwGlassMaterial.Clear -> if (light) 0.32f else 0.14f
                     RfwGlassMaterial.Liquid -> if (light) 0.26f else 0.11f
-                    RfwGlassMaterial.Surface -> if (light) 0.22f else 0.11f
+                    RfwGlassMaterial.Surface -> if (light) 0.22f else 0.10f
                     RfwGlassMaterial.Blur -> 0f
                 }
                 val bottomGlow = when (material) {
-                    RfwGlassMaterial.Clear -> if (light) 0.12f else 0.06f
+                    RfwGlassMaterial.Clear -> if (light) 0.10f else 0.06f
                     RfwGlassMaterial.Liquid -> if (light) 0.08f else 0.04f
-                    RfwGlassMaterial.Surface -> if (light) 0.08f else 0.04f
+                    RfwGlassMaterial.Surface -> if (light) 0.08f else 0.05f
                     RfwGlassMaterial.Blur -> 0f
+                }
+                val bottomShade = when (material) {
+                    RfwGlassMaterial.Clear, RfwGlassMaterial.Surface -> 0f
+                    else -> if (light) 0.04f else 0.12f
                 }
                 Brush.verticalGradient(
                     0f to Color.White.copy(alpha = topGlow),
                     0.34f to Color.Transparent,
                     0.76f to Color.Transparent,
                     0.94f to Color.White.copy(alpha = bottomGlow),
-                    1f to Color.Black.copy(alpha = if (light) 0.04f else 0.12f),
+                    1f to Color.Black.copy(alpha = bottomShade),
                 )
             } else null
 
-            // 双点对角焦散高光描边：左上主入射高光 → 侧面通透过渡 → 右下出射二次焦散高光
+            // 双点对角焦散高光描边：全周保持连续晶锐亮线，左上入射与右下出射略强
             val rimBrush = if (dimensional) {
                 val topRim = when (material) {
-                    RfwGlassMaterial.Clear -> if (light) 0.88f else 0.66f
+                    RfwGlassMaterial.Clear -> if (light) 0.88f else 0.78f
                     RfwGlassMaterial.Liquid -> if (light) 0.72f else 0.46f
-                    RfwGlassMaterial.Surface -> if (light) 0.68f else 0.42f
+                    RfwGlassMaterial.Surface -> if (light) 0.68f else 0.56f
                     RfwGlassMaterial.Blur -> 0f
                 }
                 val midRim = when (material) {
-                    RfwGlassMaterial.Clear -> if (light) 0.18f else 0.08f
-                    RfwGlassMaterial.Liquid -> if (light) 0.14f else 0.06f
-                    RfwGlassMaterial.Surface -> if (light) 0.12f else 0.06f
+                    RfwGlassMaterial.Clear -> if (light) 0.26f else 0.24f
+                    RfwGlassMaterial.Liquid -> if (light) 0.14f else 0.08f
+                    RfwGlassMaterial.Surface -> if (light) 0.18f else 0.20f
                     RfwGlassMaterial.Blur -> 0f
                 }
                 val bottomRim = when (material) {
-                    RfwGlassMaterial.Clear -> if (light) 0.56f else 0.42f
+                    RfwGlassMaterial.Clear -> if (light) 0.56f else 0.52f
                     RfwGlassMaterial.Liquid -> if (light) 0.42f else 0.26f
-                    RfwGlassMaterial.Surface -> if (light) 0.36f else 0.24f
+                    RfwGlassMaterial.Surface -> if (light) 0.36f else 0.36f
                     RfwGlassMaterial.Blur -> 0f
                 }
-                val sideTint = if (borderColor.alpha > 0f) borderColor.copy(alpha = (borderColor.alpha * 0.45f).coerceIn(0.08f, 0.36f))
-                else Color.White.copy(alpha = 0.18f)
+                val sideTint = if (borderColor.alpha > 0f) {
+                    borderColor.copy(
+                        alpha = if (material == RfwGlassMaterial.Clear || material == RfwGlassMaterial.Surface) {
+                            (borderColor.alpha * 0.65f).coerceIn(0.24f, 0.48f)
+                        } else (borderColor.alpha * 0.45f).coerceIn(0.08f, 0.36f),
+                    )
+                } else Color.White.copy(alpha = 0.24f)
                 Brush.linearGradient(
                     0.00f to Color.White.copy(alpha = topRim),
                     0.26f to sideTint,
@@ -271,7 +290,7 @@ internal fun Modifier.rfwGlassSurface(
                 )
             } else null
 
-            val contrastRim = if (optical && !light) Color.Black.copy(alpha = 0.16f) else Color.Transparent
+            val contrastRim = if (material == RfwGlassMaterial.Liquid && !light) Color.Black.copy(alpha = 0.14f) else Color.Transparent
 
             onDrawWithContent {
                 if (surfaceSheen != null) drawRect(surfaceSheen)

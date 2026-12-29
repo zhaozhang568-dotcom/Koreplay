@@ -307,8 +307,9 @@ fun SettingsScreen(
         val otherGroups: @Composable () -> Unit = {
             SettingsGroup("个性化") {
                 ExtensionRows("个性化", before = true)
-                if (!tvMode) SettingsRow(icon = Icons.Rounded.Palette, iconColor = SettingsTint.Purple, title = "主题与外观", value = themeSubtitle(themeConfig), onClick = guard(onThemeSetting))
-                SettingsRow(icon = Icons.Rounded.DashboardCustomize, iconColor = SettingsTint.Pink, title = "首页DIY",
+                // TV 照 FeiPlay-TV：砍独立「首页DIY」入口，首页布局合并进「主题与外观」；手机保留完整 DIY
+                SettingsRow(icon = Icons.Rounded.Palette, iconColor = SettingsTint.Purple, title = "主题与外观", value = themeSubtitle(themeConfig), onClick = guard(onThemeSetting))
+                if (!tvMode) SettingsRow(icon = Icons.Rounded.DashboardCustomize, iconColor = SettingsTint.Pink, title = "首页DIY",
                     onClick = guard(onRfwTheme),
                 )
                 if (!tvMode) SettingsRow(icon = Icons.Rounded.ViewWeek, iconColor = SettingsTint.Teal, title = "底部导航栏",

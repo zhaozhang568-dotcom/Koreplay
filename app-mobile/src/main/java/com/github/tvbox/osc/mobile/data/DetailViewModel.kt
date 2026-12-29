@@ -104,41 +104,68 @@ class DetailViewModel : ViewModel() {
         failedSources.add(info.sourceKey)
         _state.update { it.copy(searchingFallback = true) }
         val generation = playRequestId
+        // 电视盒子内存小、32 位原生库更脆：跨站搜索并发从 10 降到 3，
+        // 避免多个脚本源同时跑把进程拖崩；手机保持原并发。
+        val tvGate = appContextOrNull()
+            ?.takeIf { com.github.tvbox.osc.mobile.ui.tv.TvMode.isTv(it) }
+            ?.let { kotlinx.coroutines.sync.Semaphore(3) }
         fallbackJob = viewModelScope.launch {
-            // 允许本次解析收尾，再启动跨站查询。
-            kotlinx.coroutines.yield()
-            val replacement = withTimeoutOrNull(20_000L) {
-                channelFlow {
-                    val candidates = ApiConfig.get().sourceBeanList.visibleSources()
-                        .sortedByDescending { SourceHealthStore.scoreOf(it.key) }
-                    for (bean in candidates) {
-                        if (!bean.isSearchable() || !bean.isChangeable || bean.key in failedSources) continue
-                        launch {
-                            val result = try {
-                                searchSemaphore.withPermit {
-                                    findReplacement(bean.key, info, target, positionMs)
-                                }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) { null }
-                            if (result != null) send(result)
+            // 换源全程兜底：单个站源脚本抛 Error（原生库不兼容、OOM 等）
+            // 或收尾环节异常都不能冒泡成未捕获异常闪退，只提示手动选源。
+            try {
+                // 允许本次解析收尾，再启动跨站查询。
+                kotlinx.coroutines.yield()
+                val replacement = withTimeoutOrNull(20_000L) {
+                    channelFlow {
+                        val candidates = ApiConfig.get().sourceBeanList.visibleSources()
+                            .sortedByDescending { SourceHealthStore.scoreOf(it.key) }
+                        for (bean in candidates) {
+                            if (!bean.isSearchable() || !bean.isChangeable || bean.key in failedSources) continue
+                            launch {
+                                val result = try {
+                                    if (tvGate != null) {
+                                        tvGate.withPermit {
+                                            searchSemaphore.withPermit {
+                                                findReplacement(bean.key, info, target, positionMs)
+                                            }
+                                        }
+                                    } else {
+                                        searchSemaphore.withPermit {
+                                            findReplacement(bean.key, info, target, positionMs)
+                                        }
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Throwable) { null }
+                                if (result != null) send(result)
+                            }
                         }
-                    }
-                }.firstOrNull()
+                    }.firstOrNull()
+                }
+                ensureActive()
+                _state.update { it.copy(searchingFallback = false) }
+                if (generation != playRequestId || _state.value.info !== info) return@launch
+                if (replacement == null || !PlaybackPrefs.autoFallback) {
+                    _state.update { it.copy(message = "播放失败，未找到匹配的剧集，请手动选择") }
+                    return@launch
+                }
+                val item = replacement.item
+                linkedDetailCache.clear()
+                linkedDetailJob?.cancel()
+                preloader.resetAll(appContextOrNull())
+                fallbackJob = null
+                fetch(item.sourceKey, item.id, sourceNameOf(item.sourceKey), item, replacement = replacement)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                fallbackJob = null
+                _state.update {
+                    it.copy(
+                        searchingFallback = false,
+                        message = "播放失败，自动换源出错，请手动选择站源",
+                    )
+                }
             }
-            ensureActive()
-            _state.update { it.copy(searchingFallback = false) }
-            if (generation != playRequestId || _state.value.info !== info) return@launch
-            if (replacement == null || !PlaybackPrefs.autoFallback) {
-                _state.update { it.copy(message = "播放失败，未找到匹配的剧集，请手动选择") }
-                return@launch
-            }
-            val item = replacement.item
-            linkedDetailCache.clear()
-            linkedDetailJob?.cancel()
-            preloader.resetAll(appContextOrNull())
-            fallbackJob = null
-            fetch(item.sourceKey, item.id, sourceNameOf(item.sourceKey), item, replacement = replacement)
         }
         return true
     }
@@ -739,7 +766,7 @@ class DetailViewModel : ViewModel() {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 if (requestId != detailRequestId) return@launch
                 android.util.Log.e("MobileVodClick", "detail-request=failed source=$sourceKey id=$vodId", e)
                 val message = "详情加载失败，检查接口或网络"
@@ -1153,6 +1180,7 @@ class DetailViewModel : ViewModel() {
             ?: current.playingEpisodeIndex.takeIf { it >= 0 } ?: current.episodeIndex
         _state.update { it.copy(message = "播放失败，正在自动切换站源…") }
         viewModelScope.launch {
+          try {
             val normalize = { text: String -> text.lowercase().filter { it.isLetterOrDigit() } }
             val target = normalize(info.name)
             val candidates = runCatching { AiAssistant.searchVod(info.name) }
@@ -1184,6 +1212,12 @@ class DetailViewModel : ViewModel() {
                 resumeIndex = episodeIndex,
                 requestedAutoplay = true,
             )
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Throwable) {
+            autoSwitching = false
+            _state.update { it.copy(message = "播放失败，自动换源出错，请手动选择站源") }
+          }
         }
         return true
     }
@@ -1337,7 +1371,7 @@ class DetailViewModel : ViewModel() {
             )
         } catch (error: CancellationException) {
             throw error
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             return ResolveOutcome.Failure(
                 error.message?.takeIf(String::isNotBlank) ?: "解析播放地址失败",
             )
@@ -1593,7 +1627,7 @@ class DetailViewModel : ViewModel() {
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
                 if (requestId == playRequestId && (!autoplay || !recover(_state.value, resumeAt))) _state.update {
                     it.copy(message = error.message?.takeIf(String::isNotBlank) ?: "解析播放地址失败")
                 }

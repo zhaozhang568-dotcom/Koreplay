@@ -4,7 +4,9 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,6 +25,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
@@ -52,6 +63,7 @@ import com.github.tvbox.osc.mobile.node.NodeUiEvents
 import com.github.tvbox.osc.mobile.ui.detail.VodLinkSpan
 import com.github.tvbox.osc.mobile.ui.image.rememberPicModel
 import com.github.tvbox.osc.mobile.ui.theme.SystemBarIconClaim
+import com.github.tvbox.osc.mobile.ui.tv.LocalTvMode
 import com.github.tvbox.osc.mobile.ui.wallpaper.BaseThemeOverlay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -257,7 +269,9 @@ fun ShortDramaScreen(active: Boolean, onExit: () -> Unit, onOpenApi: () -> Unit)
 /** Keep the video session and scroll states alive without placing hidden tabs in the hit-test tree. */
 @Composable
 private fun KeepAliveDramaTab(visible: Boolean, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().layout { measurable, constraints ->
+    Box(Modifier.fillMaxSize()
+        .then(if (visible) Modifier else Modifier.focusProperties { canFocus = false })
+        .layout { measurable, constraints ->
         val child = measurable.measure(constraints)
         layout(child.width, child.height) { if (visible) child.place(0, 0) }
     }) { content() }
@@ -280,6 +294,13 @@ private fun DramaFeed(
             var direction by remember { mutableIntStateOf(1) }
             var readyItemKey by remember { mutableStateOf<String?>(null) }
             val currentItemKey = state.feed.getOrNull(pager.settledPage)?.key
+            val isTv = LocalTvMode.current
+            val feedFocus = remember { FocusRequester() }
+            var feedFocused by remember { mutableStateOf(false) }
+            val feedScope = rememberCoroutineScope()
+            LaunchedEffect(isTv, active) {
+                if (isTv && active) { delay(150); runCatching { feedFocus.requestFocus() } }
+            }
             LaunchedEffect(pager, active) {
                 if (active) snapshotFlow { pager.settledPage }.distinctUntilChanged().collect {
                     if (it != lastSettled) direction = if (it > lastSettled) 1 else -1
@@ -294,7 +315,36 @@ private fun DramaFeed(
                 else -> pager.settledPage + direction
             }
             VerticalPager(
-                state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1,
+                state = pager,
+                modifier = Modifier.fillMaxSize().then(
+                    if (!isTv) Modifier else Modifier
+                        .focusRequester(feedFocus)
+                        .onFocusChanged { feedFocused = it.isFocused }
+                        .focusable()
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.DirectionDown -> {
+                                    val next = (pager.settledPage + 1).coerceAtMost(state.feed.lastIndex)
+                                    if (next != pager.settledPage) feedScope.launch { pager.animateScrollToPage(next) }
+                                    true
+                                }
+                                Key.DirectionUp -> {
+                                    val prev = (pager.settledPage - 1).coerceAtLeast(0)
+                                    if (prev != pager.settledPage) feedScope.launch { pager.animateScrollToPage(prev) }
+                                    true
+                                }
+                                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                    if (!feedFocused) return@onPreviewKeyEvent false
+                                    val item = state.feed.getOrNull(pager.settledPage)
+                                    val detail = item?.let { state.feedDetails[it.key] }
+                                    if (detail != null) { onOpenPlayer(detail, 0); true } else false
+                                }
+                                else -> false
+                            }
+                        }
+                ),
+                beyondViewportPageCount = 1,
                 key = { index -> state.feed[index].key },
             ) { index ->
                 val item = state.feed[index]
@@ -365,6 +415,8 @@ private fun DramaSideRail(
 ) {
     val immersive = tab == 0
     val palette = dramaPalette()
+    val isTv = LocalTvMode.current
+    val tvIndication = LocalIndication.current
     val inactive = if (immersive) Color.White.copy(alpha = .62f) else palette.secondary
     val active = if (immersive) Color.White else palette.text
     val haptic = LocalHapticFeedback.current
@@ -384,7 +436,7 @@ private fun DramaSideRail(
         ) {
             @Composable
             fun railButton(name: String, icon: ImageVector, selectedIcon: ImageVector, selected: Boolean, onClick: () -> Unit) {
-                Column(Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                Column(Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = if (isTv) tvIndication else null) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick()
                 }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(if (selected) selectedIcon else icon, name, Modifier.size(23.dp), tint = if (selected) active else inactive)
@@ -395,7 +447,7 @@ private fun DramaSideRail(
             }
             railButton("推荐", Icons.Outlined.PlayCircle, Icons.Rounded.PlayCircle, tab == 0) { onSelect(0) }
             railButton("剧场", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary, tab == 1) { onSelect(1) }
-            Column(Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onSources)
+            Column(Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = if (isTv) tvIndication else null, onClick = onSources)
                 .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.width(42.dp).height(27.dp).clip(RoundedCornerShape(9.dp)).background(Brush.horizontalGradient(DramaGradient)),
                     contentAlignment = Alignment.Center) {
@@ -419,6 +471,8 @@ private fun DramaBottomBar(
 ) {
     val immersive = tab == 0
     val palette = dramaPalette()
+    val isTv = LocalTvMode.current
+    val tvIndication = LocalIndication.current
     val inactive = if (immersive) Color.White.copy(alpha = .62f) else palette.secondary
     val active = if (immersive) Color.White else palette.text
     val haptic = LocalHapticFeedback.current
@@ -429,7 +483,7 @@ private fun DramaBottomBar(
         Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
             @Composable
             fun RowScope.tabButton(name: String, icon: ImageVector, selectedIcon: ImageVector, selected: Boolean, onClick: () -> Unit) {
-                Column(Modifier.weight(1f).fillMaxHeight().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                Column(Modifier.weight(1f).fillMaxHeight().clickable(interactionSource = remember { MutableInteractionSource() }, indication = if (isTv) tvIndication else null) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick()
                 }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Icon(if (selected) selectedIcon else icon, name, Modifier.size(23.dp), tint = if (selected) active else inactive)
@@ -440,7 +494,7 @@ private fun DramaBottomBar(
             }
             tabButton("推荐", Icons.Outlined.PlayCircle, Icons.Rounded.PlayCircle, tab == 0) { onSelect(0) }
             tabButton("剧场", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary, tab == 1) { onSelect(1) }
-            Column(Modifier.weight(1f).fillMaxHeight().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onSources),
+            Column(Modifier.weight(1f).fillMaxHeight().clickable(interactionSource = remember { MutableInteractionSource() }, indication = if (isTv) tvIndication else null, onClick = onSources),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Box(Modifier.width(42.dp).height(27.dp).clip(RoundedCornerShape(9.dp)).background(Brush.horizontalGradient(DramaGradient)),
                     contentAlignment = Alignment.Center) {

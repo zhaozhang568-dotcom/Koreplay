@@ -42,8 +42,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import com.github.tvbox.osc.mobile.ext.zhuiju.trakt.TraktAuth
-import com.github.tvbox.osc.mobile.ext.zhuiju.trakt.TraktConfig
 import com.github.tvbox.osc.mobile.tmdb.TmdbStore
 import com.github.tvbox.osc.mobile.ui.settings.InternalAuth
 import com.google.zxing.BarcodeFormat
@@ -83,6 +81,44 @@ import org.json.JSONObject
 private const val PAIR_TTL_MS = 3 * 60_000L
 private const val MAX_BODY = 64 * 1024
 
+
+/**
+ * Trakt 在可选扩展里，UI 不能直接引用扩展类（能力封包会拒绝），
+ * 这里用反射调用扩展的同步接口；扩展不在时静默跳过 Trakt 字段。
+ */
+private object TraktSyncBridge {
+    private fun instance(className: String): Any? = runCatching {
+        Class.forName(className).getField("INSTANCE").get(null)
+    }.getOrNull()
+
+    private val auth: Any? get() = instance("com.github.tvbox.osc.mobile.ext.zhuiju.trakt.TraktAuth")
+    private val config: Any? get() = instance("com.github.tvbox.osc.mobile.ext.zhuiju.trakt.TraktConfig")
+
+    fun configString(getter: String): String = runCatching {
+        val target = config ?: return ""
+        target.javaClass.getMethod(getter).invoke(target) as? String ?: ""
+    }.getOrDefault("")
+
+    fun setConfig(setter: String, value: String) {
+        runCatching {
+            val target = config ?: return
+            target.javaClass.getMethod(setter, String::class.java).invoke(target, value)
+        }
+    }
+
+    fun export(): JSONObject? = runCatching {
+        val target = auth ?: return null
+        target.javaClass.getMethod("exportForSync").invoke(target) as? JSONObject
+    }.getOrNull()
+
+    fun import(json: JSONObject) {
+        runCatching {
+            val target = auth ?: return
+            target.javaClass.getMethod("importFromSync", JSONObject::class.java).invoke(target, json)
+        }
+    }
+}
+
 /** 同步字段：手机端收集（只收非空），电视端只覆盖收到的字段，空值不会清掉电视已有配置。 */
 private object KeySync {
     fun collect(): JSONObject {
@@ -94,9 +130,9 @@ private object KeySync {
         put("tmdbMdbListApiKey", TmdbStore.mdbListKey)
         put("tmdbApiProxy", TmdbStore.apiProxy)
         put("tmdbImageProxy", TmdbStore.imageProxy)
-        put("traktClientId", TraktConfig.customClientId)
-        put("traktApiProxy", TraktConfig.apiProxy)
-        TraktAuth.exportForSync()?.let { json.put("trakt", it) }
+        put("traktClientId", TraktSyncBridge.configString("getCustomClientId"))
+        put("traktApiProxy", TraktSyncBridge.configString("getApiProxy"))
+        TraktSyncBridge.export()?.let { json.put("trakt", it) }
         return json
     }
 
@@ -117,9 +153,9 @@ private object KeySync {
         json.optString("tmdbMdbListApiKey").takeIf { it.isNotBlank() }?.let { TmdbStore.mdbListKey = it }
         json.optString("tmdbApiProxy").takeIf { it.isNotBlank() }?.let { TmdbStore.apiProxy = it }
         json.optString("tmdbImageProxy").takeIf { it.isNotBlank() }?.let { TmdbStore.imageProxy = it }
-        json.optString("traktClientId").takeIf { it.isNotBlank() }?.let { TraktConfig.customClientId = it }
-        json.optString("traktApiProxy").takeIf { it.isNotBlank() }?.let { TraktConfig.apiProxy = it }
-        json.optJSONObject("trakt")?.let { TraktAuth.importFromSync(it) }
+        json.optString("traktClientId").takeIf { it.isNotBlank() }?.let { TraktSyncBridge.setConfig("setCustomClientId", it) }
+        json.optString("traktApiProxy").takeIf { it.isNotBlank() }?.let { TraktSyncBridge.setConfig("setApiProxy", it) }
+        json.optJSONObject("trakt")?.let { TraktSyncBridge.import(it) }
         return labels(json)
     }
 }

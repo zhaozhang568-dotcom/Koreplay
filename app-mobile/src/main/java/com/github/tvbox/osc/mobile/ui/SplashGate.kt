@@ -48,7 +48,12 @@ import kotlinx.coroutines.withContext
  * lifts it. Content composes underneath so login/home is already warm. */
 @Composable
 fun SplashGate(content: @Composable () -> Unit) {
-    var showSplash by remember { mutableStateOf(true) }
+    // TV 首次部署时启动视频已在部署前播过，重启进主页不再重播。
+    var showSplash by remember {
+        mutableStateOf(!com.github.tvbox.osc.mobile.MainActivity.skipSplashOnce.also {
+            com.github.tvbox.osc.mobile.MainActivity.skipSplashOnce = false
+        })
+    }
     LaunchedEffect(Unit) {
         // Safety net only; normally the video completion lifts the splash.
         delay(12_000)

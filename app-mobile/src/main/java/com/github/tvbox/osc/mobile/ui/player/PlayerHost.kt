@@ -235,6 +235,8 @@ fun PlayerHost(
     manageLifecycle: Boolean = true,
     /** 退场动画期间为 false，防止退场中的页面把共享的 session.host 从小窗抢回 */
     surfaceActive: Boolean = true,
+    /** TV 详情页焦点看门狗共用的播放框焦点请求器 */
+    tvFocusRequester: androidx.compose.ui.focus.FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     val started = session.playState != VideoView.STATE_IDLE
@@ -243,7 +245,8 @@ fun PlayerHost(
     var pip by remember { mutableStateOf(false) }
     // TV 播放框焦点：控件自动隐藏后播放框本身仍可选中，确认键进/出全屏
     val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
-    val tvPlayerFocus = remember { FocusRequester() }
+    val ownTvPlayerFocus = remember { FocusRequester() }
+    val tvPlayerFocus = tvFocusRequester ?: ownTvPlayerFocus
     var tvPlayerFocused by remember { mutableStateOf(false) }
     var tvPlayerHasFocus by remember { mutableStateOf(false) }
     var hud by remember { mutableStateOf<GestureHud?>(null) }

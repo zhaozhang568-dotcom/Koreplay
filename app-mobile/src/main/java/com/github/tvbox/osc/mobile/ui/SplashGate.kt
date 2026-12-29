@@ -12,7 +12,9 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -32,6 +34,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -71,7 +74,9 @@ fun SplashGate(content: @Composable () -> Unit) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black)
+                    .background(
+                        if (isSystemInDarkTheme()) Color(0xFF0B0E14) else Color(0xFFF2F4F8),
+                    )
                     .focusRequester(focusRequester)
                     .focusable()
                     .onPreviewKeyEvent { event ->
@@ -87,6 +92,13 @@ fun SplashGate(content: @Composable () -> Unit) {
                         indication = null,
                     ) { showSplash = false },
             ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_splash_ysctv),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(120.dp),
+                )
                 bitmap?.let {
                     Image(
                         bitmap = it.asImageBitmap(),
@@ -99,6 +111,7 @@ fun SplashGate(content: @Composable () -> Unit) {
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
                         VideoView(ctx).apply {
+                            alpha = 0f
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -110,6 +123,7 @@ fun SplashGate(content: @Composable () -> Unit) {
                             )
                             setOnPreparedListener { player ->
                                 player.isLooping = false
+                                alpha = 1f
                                 start()
                             }
                             setOnCompletionListener { showSplash = false }

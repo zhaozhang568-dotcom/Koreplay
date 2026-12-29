@@ -36,14 +36,13 @@ internal fun PeekMdbRatings(
             val warmDb = DoubanTmdbBridge.cachedRatingItem(tmdbId, isMovie)
             mutableStateOf(DoubanTmdbBridge.mergeWithDouban(warmMdb, warmDb))
         }
-        val active = LocalRfwPageActive.current
-        // Pager composes adjacent pages ahead of time; read their cache before they become current.
-        LaunchedEffect(active) {
+        // 仅按条目标识加载一次，避免轮播翻页时 LocalRfwPageActive 切换导致重复构造 JSONArray 触发重组。
+        LaunchedEffect(tmdbId, isMovie, apiKey) {
             coroutineScope {
                 val mdbJob = async { if (apiKey.isNotBlank()) MdbListRatings.loadAll(tmdbId, isMovie, apiKey) else JSONArray() }
                 val dbJob = async { DoubanTmdbBridge.ratingItem(tmdbId, isMovie) }
                 val merged = DoubanTmdbBridge.mergeWithDouban(mdbJob.await(), dbJob.await())
-                if (merged.length() > 0) ratings = merged
+                if (merged.length() > 0 && merged.toString() != ratings.toString()) ratings = merged
             }
         }
         if (ratings.length() == 0) Spacer(modifier.size(0.dp)) else MdbRatingsRow(

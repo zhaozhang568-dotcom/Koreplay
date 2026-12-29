@@ -286,8 +286,8 @@ fun SettingsScreen(
                     onClick = guard(onTmdbConfig),
                     divider = hasTrailing("内容源"),
                 )
-                SettingsRow(icon = Icons.Rounded.QrCodeScanner, iconColor = SettingsTint.Blue, title = "扫码同步到电视",
-                    subtitle = if (tvMode) "用手机扫码，把 TMDB/MDBList/Trakt 同步到电视" else "扫电视二维码，同步 TMDB/MDBList/Trakt 密钥或登录账号密码",
+                SettingsRow(icon = Icons.Rounded.QrCodeScanner, iconColor = SettingsTint.Blue, title = if (tvMode) "扫码同步 / 推送" else "扫码同步到电视",
+                    subtitle = if (tvMode) "用手机扫码同步密钥，或推送接口、直播、视频到电视" else "扫电视二维码，同步密钥、登录账号，或推送接口、直播、视频",
                     onClick = guard { showQrSync = true },
                 )
                 ExtensionRows("内容源", before = false)

@@ -1634,7 +1634,7 @@ class HomeViewModel : ViewModel() {
             })
         }
 
-    private companion object {
+    internal companion object {
         /** 分类请求的最长等待：源不回包时放掉互斥锁，别把后面所有分类一起卡住 */
         const val RequestTimeoutMs = 30_000L
 

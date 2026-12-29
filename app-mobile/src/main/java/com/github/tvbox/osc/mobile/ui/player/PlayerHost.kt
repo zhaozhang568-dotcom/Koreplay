@@ -17,6 +17,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -121,7 +122,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -231,6 +241,11 @@ fun PlayerHost(
     var controls by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
     var pip by remember { mutableStateOf(false) }
+    // TV 播放框焦点：控件自动隐藏后播放框本身仍可选中，确认键进/出全屏
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    val tvPlayerFocus = remember { FocusRequester() }
+    var tvPlayerFocused by remember { mutableStateOf(false) }
+    var tvPlayerHasFocus by remember { mutableStateOf(false) }
     var hud by remember { mutableStateOf<GestureHud?>(null) }
     var dragging by remember { mutableFloatStateOf(-1f) }
     val context = LocalContext.current
@@ -362,6 +377,13 @@ fun PlayerHost(
         controls = true
         if (!fullscreen) locked = false
     }
+    // TV 控件自动隐藏时，若焦点正落在控件按钮上，先把焦点交回播放框，
+    // 否则按钮消失后焦点丢失，遥控器再也选不中播放框。
+    LaunchedEffect(controls, isTv) {
+        if (isTv && !controls && tvPlayerHasFocus && !tvPlayerFocused) {
+            runCatching { tvPlayerFocus.requestFocus() }
+        }
+    }
     LaunchedEffect(hud) {
         if (hud != null) {
             delay(900)
@@ -378,6 +400,7 @@ fun PlayerHost(
     Box(
         modifier
             .background(Color.Black)
+            .then(if (isTv) Modifier.onFocusChanged { tvPlayerHasFocus = it.hasFocus } else Modifier)
             .testTag(if (fullscreen) "playerFullscreen" else "playerInline"),
     ) {
         // Keep the cover behind the Android subtitle views, including bitmap cues.
@@ -658,6 +681,36 @@ fun PlayerHost(
                     LockPill(navBottom = navBottom, onClick = unlock)
                 }
             }
+        }
+
+        // TV 播放框选中态：整框描边，中心有一块常驻焦点靶，
+        // 方向键从选集/页签移到播放框，确认键进全屏（全屏时确认键开关控件）。
+        if (isTv && !pip && !locked) {
+            if (tvPlayerFocused) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .border(3.dp, Color(0xFF4FA7FF), RoundedCornerShape(if (fullscreen) 0.dp else 8.dp)),
+                )
+            }
+            Box(
+                Modifier.align(Alignment.Center).size(width = 180.dp, height = 100.dp)
+                    .focusRequester(tvPlayerFocus)
+                    .focusProperties { canFocus = sheet == PlayerSheet.None }
+                    .onFocusChanged { tvPlayerFocused = it.isFocused }
+                    .focusable()
+                    .onPreviewKeyEvent { event ->
+                        if (!tvPlayerFocused || event.type != KeyEventType.KeyDown) {
+                            return@onPreviewKeyEvent false
+                        }
+                        when (event.key) {
+                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                if (fullscreen) controls = !controls else onToggleFullscreen()
+                                true
+                            }
+                            else -> false
+                        }
+                    },
+            )
         }
 
         // 长按控件的标题气泡

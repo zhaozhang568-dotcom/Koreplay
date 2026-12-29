@@ -406,7 +406,7 @@ fun SettingsScreen(
                     value = "v${versionName(context)}",
                     onClick = guard(onChangelog),
                 )
-                if (!tvMode) SettingsRow(icon = Icons.Rounded.Favorite, iconColor = SettingsTint.Red, title = "赞助荣誉墙",
+                SettingsRow(icon = Icons.Rounded.Favorite, iconColor = SettingsTint.Red, title = "赞助荣誉墙",
                     value = "感谢支持影视车的朋友",
                     onClick = guard(onSponsors),
                 )

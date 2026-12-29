@@ -1,25 +1,35 @@
 package com.github.tvbox.osc.mobile.ui.settings
 
 import com.github.tvbox.osc.api.ApiConfig
+import com.github.tvbox.osc.api.DanmakuApi
 import com.orhanobut.hawk.Hawk
 
 /**
  * 影视车弹幕服务地址（设置页 → 弹幕外观），配置键为 danmaku_shell_base。
- * 弹幕优先级：此处填的地址最优先，其次接口自带弹幕地址，最后下方
- * 「LogVar 弹幕地址」列表第一个；三处都没有则不启用弹幕服务。
- * 此处支持 LogVar 地址（默认可填本地 Node.js 自建 http://127.0.0.1:9321），
- * 留空表示不启用此服务，按上面顺序回退接口自带与下方列表。
+ * 弹幕降级链：此处填的地址最优先，其次接口自带弹幕地址，最后下方
+ * 「LogVar 弹幕地址」列表第一个；前一处连不上/超时/空结果依次试下一处。
+ * 此处支持 LogVar 地址，从未填过时预置本地 Node.js 自建 http://127.0.0.1:9321，
+ * 没部署本地项目会自动降级到接口自带与下方列表，不会压住后面两处；
+ * 用户已填的不覆盖，主动清空后不再预置。
  */
 object DanmakuServiceConfig {
 
     private const val KEY_DANMAKU_SHELL_BASE = "danmaku_shell_base"
 
-    /** 用户在影视车弹幕框里实际填写的地址（可空），设置页回显用这个，不含回退 */
+    /** 影视车弹幕框地址：从未填过时预置本地地址；用户主动清空存空串，不再预置。 */
     var danmakuShellBaseFilled: String
-        get() = Hawk.get(KEY_DANMAKU_SHELL_BASE, "").trim()
+        get() {
+            val raw: String? = Hawk.get(KEY_DANMAKU_SHELL_BASE, null)
+            if (raw == null) {
+                Hawk.put(KEY_DANMAKU_SHELL_BASE, DanmakuApi.PRESET_LOCAL_DANMAKU)
+                return DanmakuApi.PRESET_LOCAL_DANMAKU
+            }
+            return raw.trim()
+        }
         set(value) {
             val normalized = value.trim().trimEnd('/')
-            if (normalized.isEmpty()) Hawk.delete(KEY_DANMAKU_SHELL_BASE) else Hawk.put(KEY_DANMAKU_SHELL_BASE, normalized)
+            Hawk.put(KEY_DANMAKU_SHELL_BASE, normalized)
+            DanmakuApi.clearLocalUnavailable()
         }
 
     /**
@@ -32,9 +42,9 @@ object DanmakuServiceConfig {
         ).orEmpty()
 
     /**
-     * 实际使用的弹幕地址：影视车框填的 > 接口自带 > 下方 LogVar 列表第一个。
-     * 播放页自动匹配走 DanmakuApi 同一优先级（直读三处，不再同步镜像），
-     * 手动搜索列表也按此顺序排。
+     * 降级链第一候选：影视车框填的 > 接口自带 > 下方 LogVar 列表第一个。
+     * 播放页自动匹配走 DanmakuApi 同一降级链（直读三处，不再同步镜像），
+     * 手动搜索列表也按此顺序排，搜不到依次试下一处。
      */
     val danmakuShellBase: String
         get() = danmakuShellBaseFilled

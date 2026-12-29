@@ -111,13 +111,13 @@ widget skins {
   transparent: {
     name: "通透", menuOrder: -1, layout: "transparent", dynamic: "dark",
     bg: 0xFF141619, card: 0xFF252A30, skeleton: 0xFF20252B,
-    ink: 0xFFF7F9FC, ink2: 0xDBEBF0F7, ink3: 0x9ECFD8E3,
+    ink: 0xFFF7F9FC, ink2: 0xEBEBF0F7, ink3: 0x9ECFD8E3,
     accent: 0xFF63C5FF, onAccent: 0xFF0A0D12, star: 0xFFFFCA58,
-    line: 0x1FFFFFFF, rule: 0x00000000, heroTop: 0x36000000, heroMid: 0xB5141619,
-    glass: 0x24141920, panelGlass: 0x85141920, glassBorder: 0x66FFFFFF,
-    glassMaterial: "clear", panelMaterial: "liquid", glassBlur: 5.5, panelBlur: 16.0,
+    line: 0x1FFFFFFF, rule: 0x00000000, heroTop: 0x1F000000, heroFade1: 0x33141619, heroMid: 0x8A141619, heroDeep: 0xE3141619,
+    glass: 0x22FFFFFF, panelGlass: 0x85141920, glassBorder: 0x7AFFFFFF,
+    glassMaterial: "clear", panelMaterial: "liquid", glassBlur: 8.5, panelBlur: 16.0,
     tile: 0x1CFFFFFF, tileBorder: 0x2EFFFFFF,
-    scrim: 0x59000000, shadow: 0x4D000000, dotOff: 0x54FFFFFF,
+    scrim: 0x59000000, shadow: 0x4D000000, dotOff: 0x59FFFFFF,
     groupLabel: 0xDCE6EFF7, groupLabelBg: 0x1CFFFFFF, glyphA: 0xFF58D9DF, glyphB: 0xFF269ED9,
     accentSoft: 0x22FFFFFF, cardRadius: 12.0, heroRadius: 0.0,
     pillRadius: 24.0, panelRadius: 30.0, chipRadius: 14.0, glyphRadius: 12.0, tileRadius: 20.0,
@@ -128,7 +128,7 @@ widget skins {
 
 // ================================================================ 首页：主视觉轮播
 
-// 竖屏通透：完整高清竖版海报，左右滑动 1:1 清晰平推（不淡出、不变模糊），底部平滑过渡融入动态取色画布。
+// 竖屏通透：完整高清竖版海报，在裁剪玻璃窗内以 0.5x 纵深视差滑动，与前景 1:1 标题 logo 拉开镜面玻璃质感；关闭推拉以保持 120Hz 零抖动。
 widget HeroTransparentPortraitPoster = T4Image(
   trailerPreview: true,
   url: switch args.item.tmdbPoster {
@@ -142,15 +142,15 @@ widget HeroTransparentPortraitPoster = T4Image(
   alignment: "topCenter",
   placeholderColor: 0x00000000,
   useOldImageOnUrlChange: true,
-  drift: true,
+  parallax: 0.5,
 );
 
-// 竖屏通透文案层：不叠加模糊层，仅用细腻动态色渐变衔接底色与保护文案可读性
+// 竖屏通透文案层：主画面 0%–68% 零压暗保留玻璃般通透海报，仅在底部最后三成平滑溶入动态画布，标题 logo 与文字靠锐利轮廓阴影悬浮于镜面之上。
 widget HeroTransparentPortraitCaption = Stack(
   fit: "expand",
   children: [
     Container(
-      duration: 550,
+      duration: 320,
       curve: "easeOutCubic",
       decoration: {
         type: "box",
@@ -158,20 +158,20 @@ widget HeroTransparentPortraitCaption = Stack(
           type: "linear",
           begin: { x: 0.0, y: -1.0 },
           end: { x: 0.0, y: 1.0 },
-          colors: [ data.home.skin.heroTop, data.home.skin.clear, data.home.skin.clear, data.home.skin.heroMid, data.home.skin.heroDeep, data.home.skin.bg ],
-          stops: [ 0.0, 0.14, 0.48, 0.72, 0.88, 1.0 ],
+          colors: [ data.home.skin.heroTop, data.home.skin.clear, data.home.skin.clear, data.home.skin.heroFade1, data.home.skin.heroMid, data.home.skin.heroDeep, data.home.skin.bg ],
+          stops: [ 0.0, 0.09, 0.68, 0.79, 0.88, 0.95, 1.0 ],
         },
       },
     ),
     Align(
       alignment: { x: 0.0, y: 1.0 },
       child: Padding(
-        padding: [ 24.0, 0.0, 24.0, 40.0 ],
+        padding: [ 24.0, 0.0, 24.0, 38.0 ],
         child: Column(
           mainAxisSize: "min",
           crossAxisAlignment: "center",
           children: [
-            HeroTitle(item: args.item, align: "center", size: 30.0, height: 92.0, maxWidth: 276.0, alignment: "bottomCenter", box: { x: 0.0, y: 1.0 }),
+            HeroTitle(item: args.item, align: "center", size: 30.0, height: 92.0, maxWidth: 280.0, alignment: "bottomCenter", box: { x: 0.0, y: 1.0 }),
             HeroMetaLine(item: args.item),
             HeroOverview(item: args.item, align: "center", lines: 2),
             PeekMdbRatings(tmdbId: args.item.tmdbId, isMovie: args.item.tmdbIsMovie, color: data.home.skin.ink),
@@ -368,7 +368,7 @@ widget HeroTitle = switch args.item.titleLogo {
       height: 1.1,
       letterSpacing: -0.4,
       shadows: switch data.home.skin.layout {
-        "transparent": [ { color: 0x73000000, blurRadius: 18.0, offset: { x: 0.0, y: 2.0 } } ],
+        "transparent": [ { color: 0x8C000000, blurRadius: 12.0, offset: { x: 0.0, y: 2.0 } } ],
         default: [],
       },
     },
@@ -383,6 +383,10 @@ widget HeroTitle = switch args.item.titleLogo {
       alignment: args.alignment,
       placeholderColor: 0x00000000,
       useOldImageOnUrlChange: true,
+      dropShadow: switch data.home.skin.layout {
+        "transparent": true,
+        default: false,
+      },
     ),
   ),
 };
@@ -462,10 +466,33 @@ widget RatingMark = switch data.home.skin.rating {
       mainAxisSize: "min",
       crossAxisAlignment: "center",
       children: [
-        Text(text: "★", style: { color: data.home.skin.star, fontSize: 13.0, height: 1.0 }),
+        Text(
+          text: "★",
+          style: {
+            color: data.home.skin.star,
+            fontSize: 13.0,
+            height: 1.0,
+            shadows: switch data.home.skin.layout {
+              "transparent": [ { color: 0x80000000, blurRadius: 8.0, offset: { x: 0.0, y: 1.5 } } ],
+              default: [],
+            },
+          },
+        ),
         Padding(
           padding: [ 4.0, 0.0, 0.0, 0.0 ],
-          child: Text(text: args.rating, style: { color: data.home.skin.ink, fontSize: 14.5, fontWeight: "w700", height: 1.0 }),
+          child: Text(
+            text: args.rating,
+            style: {
+              color: data.home.skin.ink,
+              fontSize: 14.5,
+              fontWeight: "w700",
+              height: 1.0,
+              shadows: switch data.home.skin.layout {
+                "transparent": [ { color: 0x80000000, blurRadius: 8.0, offset: { x: 0.0, y: 1.5 } } ],
+                default: [],
+              },
+            },
+          ),
         ),
       ],
     ),
@@ -521,7 +548,7 @@ widget HeroMetaLine = Padding(
           letterSpacing: 0.4,
           height: 1.0,
           shadows: switch data.home.skin.layout {
-            "transparent": [ { color: 0x59000000, blurRadius: 10.0, offset: { x: 0.0, y: 1.0 } } ],
+            "transparent": [ { color: 0x80000000, blurRadius: 8.0, offset: { x: 0.0, y: 1.5 } } ],
             default: [],
           },
         },
@@ -549,7 +576,7 @@ widget HeroOverview = Padding(
       height: 1.55,
       letterSpacing: 0.2,
       shadows: switch data.home.skin.layout {
-        "transparent": [ { color: 0x59000000, blurRadius: 10.0, offset: { x: 0.0, y: 1.0 } } ],
+        "transparent": [ { color: 0x80000000, blurRadius: 8.0, offset: { x: 0.0, y: 1.5 } } ],
         default: [],
       },
     },
@@ -610,7 +637,7 @@ widget HomeHeroCarousel = PeekCarousel(
   paused: state.menu,
   style: switch data.home.skin.layout {
     "transparent": switch data.home.isLandscape {
-      false: "slide",
+      false: "parallax",
       default: "bleed",
     },
     default: "bleed",
@@ -625,13 +652,19 @@ widget HomeHeroCarousel = PeekCarousel(
     },
   },
   indicatorInset: 48.0,
-  indicatorBottom: switch data.home.gridColumns {
-    3: 16.0,
-    default: 14.0,
+  indicatorBottom: switch data.home.skin.layout {
+    "transparent": 14.0,
+    default: switch data.home.gridColumns {
+      3: 16.0,
+      default: 14.0,
+    },
   },
   interval: 6000,
   viewportFraction: 1.0,
-  activeColor: data.home.skin.accent,
+  activeColor: switch data.home.skin.layout {
+    "transparent": 0xF2FFFFFF,
+    default: data.home.skin.accent,
+  },
   inactiveColor: data.home.skin.dotOff,
   children: [
     ...for item in data.home.home.recommend:
@@ -660,16 +693,16 @@ widget MoreMark = switch data.home.skin.more {
   "glass": PeekGlass(
     blur: 0.0,
     material: "surface",
-    radius: 15.0,
-    tintColor: 0x1EFFFFFF,
-    borderColor: 0x48FFFFFF,
+    radius: 16.0,
+    tintColor: 0x1AFFFFFF,
+    borderColor: 0x5CEBF2FA,
     child: Container(
-      padding: [ 11.0, 5.0, 6.0, 5.0 ],
+      padding: [ 12.0, 5.5, 7.0, 5.5 ],
       child: Row(
         mainAxisSize: "min",
         crossAxisAlignment: "center",
         children: [
-          Text(text: "全部", style: { color: data.home.skin.ink, fontSize: 12.0, fontWeight: "w600", height: 1.0 }),
+          Text(text: "全部", style: { color: data.home.skin.ink2, fontSize: 12.0, fontWeight: "w500", height: 1.0 }),
           Icon(icon: data.home.icons.chevronRight, fontFamily: "MaterialIcons", size: 15.0, color: data.home.skin.ink2),
         ],
       ),
@@ -752,6 +785,77 @@ widget SectionHeader = GestureDetector(
   ),
 );
 
+// 纯净玻璃框海报画面：去掉遮挡画面的居中黑块/角标，保留 100% 通透海报；通透风格加一层极淡顶部镜面反光与内贴细亮边
+widget PosterCardSurface = Container(
+  decoration: {
+    type: "box",
+    color: data.home.skin.card,
+    borderRadius: [ { x: data.home.skin.cardRadius } ],
+    boxShadow: [ { color: data.home.skin.shadow, blurRadius: 16.0, offset: { x: 0.0, y: 8.0 } } ],
+  },
+  foregroundDecoration: {
+    type: "box",
+    borderRadius: [ { x: data.home.skin.cardRadius } ],
+    border: [
+      {
+        color: switch data.home.skin.layout {
+          "transparent": 0x2EFFFFFF,
+          default: data.home.skin.line,
+        },
+        width: 0.8,
+      },
+    ],
+  },
+  child: ClipRRect(
+    borderRadius: [ { x: data.home.skin.cardRadius } ],
+    child: Stack(
+      fit: "expand",
+      children: [
+        T4Image(
+          url: switch args.item.tmdbPoster { "": args.item.pic, default: args.item.tmdbPoster },
+          fit: "cover",
+          placeholderColor: data.home.skin.card,
+        ),
+        switch data.home.skin.layout {
+          "transparent": Align(
+            alignment: { x: 0.0, y: -1.0 },
+            child: Container(
+              height: 22.0,
+              decoration: {
+                type: "box",
+                gradient: {
+                  type: "linear",
+                  begin: { x: 0.0, y: -1.0 },
+                  end: { x: 0.0, y: 1.0 },
+                  colors: [ 0x22FFFFFF, 0x00FFFFFF ],
+                },
+              },
+            ),
+          ),
+          default: SizedBoxShrink(),
+        },
+      ],
+    ),
+  ),
+);
+
+// 卡片副标题：将年份与状态/更新集数收进海报下方一行，干净无遮挡
+widget CardSubtitle = Text(
+  text: switch args.item.year {
+    "": switch args.item.remarks {
+      "": args.item.typeName,
+      default: args.item.remarks,
+    },
+    default: switch args.item.remarks {
+      "": args.item.year,
+      default: [ args.item.year, " · ", args.item.remarks ],
+    },
+  },
+  maxLines: 1,
+  overflow: "ellipsis",
+  style: { color: data.home.skin.ink3, fontSize: 11.5, fontWeight: "w500", height: 1.15 },
+);
+
 widget RowCard = GestureDetector(
   onTap: event "openSectionItem" { typeId: args.typeId, index: args.item.index },
   child: Padding(
@@ -761,72 +865,22 @@ widget RowCard = GestureDetector(
       child: Column(
         crossAxisAlignment: "start",
         children: [
-          Container(
+          SizedBox(
             height: data.home.metrics.rowCardHeight,
-            decoration: {
-              type: "box",
-              color: data.home.skin.card,
-              borderRadius: [ { x: data.home.skin.cardRadius } ],
-              border: [ { color: data.home.skin.line, width: 1.0 } ],
-              boxShadow: [ { color: data.home.skin.shadow, blurRadius: 14.0, offset: { x: 0.0, y: 6.0 } } ],
-            },
-            child: ClipRRect(
-              borderRadius: [ { x: data.home.skin.cardRadius } ],
-              child: Stack(
-                fit: "expand",
-                children: [
-                  T4Image(
-                    url: switch args.item.tmdbPoster { "": args.item.pic, default: args.item.tmdbPoster },
-                    fit: "cover", placeholderColor: data.home.skin.card,
-                  ),
-                  switch args.item.remarks {
-                    "": SizedBoxShrink(),
-                    default: Align(
-                      alignment: { x: 0.0, y: 1.0 },
-                      child: Container(
-                        padding: [ 8.0, 18.0, 8.0, 7.0 ],
-                        decoration: {
-                          type: "box",
-                          gradient: {
-                            type: "linear",
-                            begin: { x: 0.0, y: -1.0 },
-                            end: { x: 0.0, y: 1.0 },
-                            colors: [ 0x00000000, 0x8C000000 ],
-                          },
-                        },
-                        child: Text(
-                          text: args.item.remarks,
-                          maxLines: 1,
-                          overflow: "ellipsis",
-                          style: { color: 0xF2FFFFFF, fontSize: 11.0, fontWeight: "w600", height: 1.0 },
-                        ),
-                      ),
-                    ),
-                  },
-                ],
-              ),
-            ),
+            child: PosterCardSurface(item: args.item),
           ),
           Padding(
-            padding: [ 1.0, 9.0, 1.0, 0.0 ],
+            padding: [ 2.0, 8.0, 2.0, 0.0 ],
             child: Text(
               text: args.item.name,
               maxLines: 1,
               overflow: "ellipsis",
-              style: { color: data.home.skin.ink, fontSize: 14.5, fontWeight: "w600", height: 1.1 },
+              style: { color: data.home.skin.ink, fontSize: 13.5, fontWeight: "w600", height: 1.15, letterSpacing: 0.1 },
             ),
           ),
           Padding(
-            padding: [ 1.0, 6.0, 1.0, 0.0 ],
-            child: Text(
-              text: switch args.item.year {
-                "": args.item.typeName,
-                default: args.item.year,
-              },
-              maxLines: 1,
-              overflow: "ellipsis",
-              style: { color: data.home.skin.ink3, fontSize: 12.0, height: 1.0 },
-            ),
+            padding: [ 2.0, 4.0, 2.0, 0.0 ],
+            child: CardSubtitle(item: args.item),
           ),
         ],
       ),
@@ -915,19 +969,22 @@ widget RecommendRowCard = GestureDetector(
       child: Column(
         crossAxisAlignment: "start",
         children: [
-          ClipRRect(
-            borderRadius: [ { x: data.home.skin.cardRadius } ],
-            child: SizedBox(
-              height: data.home.metrics.rowCardHeight,
-              child: T4Image(
-                url: switch args.item.tmdbPoster { "": args.item.pic, default: args.item.tmdbPoster },
-                fit: "cover", placeholderColor: data.home.skin.card,
-              ),
+          SizedBox(
+            height: data.home.metrics.rowCardHeight,
+            child: PosterCardSurface(item: args.item),
+          ),
+          Padding(
+            padding: [ 2.0, 8.0, 2.0, 0.0 ],
+            child: Text(
+              text: args.item.name,
+              maxLines: 1,
+              overflow: "ellipsis",
+              style: { color: data.home.skin.ink, fontSize: 13.5, fontWeight: "w600", height: 1.15, letterSpacing: 0.1 },
             ),
           ),
           Padding(
-            padding: [ 2.0, 10.0, 2.0, 0.0 ],
-            child: Text(text: args.item.name, maxLines: 1, overflow: "ellipsis", style: { color: data.home.skin.ink, fontSize: 15.0, fontWeight: "w500" }),
+            padding: [ 2.0, 4.0, 2.0, 0.0 ],
+            child: CardSubtitle(item: args.item),
           ),
         ],
       ),
@@ -1430,18 +1487,18 @@ widget PortraitTransparentFeed = ListView(
   ],
 );
 
-// 底色 550ms 渐变：切风格、流光 / 通透跟海报动态取色时丝滑过渡；
+// 底色 320ms 平滑渐变（绘制阶段插值，零重组）：切风格、流光 / 通透跟海报动态取色时丝滑过渡；
 // 背景滚动层自带不透明画布色，作为同级 hazeSource 让顶部液态玻璃随时采样到真实背景像素
 widget root { menu: false } = Container(
   color: data.home.skin.bg,
-  duration: 550,
+  duration: 320,
   curve: "easeOutCubic",
   child: Stack(
     fit: "expand",
     children: [
       Container(
         color: data.home.skin.bg,
-        duration: 550,
+        duration: 320,
         curve: "easeOutCubic",
         child: switch data.home.skin.layout {
           "transparent": switch data.home.isLandscape {
@@ -1755,48 +1812,7 @@ widget GridCard = GestureDetector(
     children: [
       AspectRatio(
         aspectRatio: 0.6667,
-        child: Container(
-          decoration: {
-            type: "box",
-            color: data.home.skin.card,
-            borderRadius: [ { x: data.home.skin.cardRadius } ],
-            border: [ { color: data.home.skin.line, width: 1.0 } ],
-          },
-          child: ClipRRect(
-            borderRadius: [ { x: data.home.skin.cardRadius } ],
-            child: Stack(
-              fit: "expand",
-              children: [
-                T4Image(url: args.item.pic, fit: "cover", placeholderColor: data.home.skin.card),
-                Align(
-                  alignment: { x: 0.0, y: 1.0 },
-                  child: Container(
-                    height: 40.0,
-                    decoration: {
-                      type: "box",
-                      gradient: {
-                        type: "linear",
-                        begin: { x: 0.0, y: -1.0 },
-                        end: { x: 0.0, y: 1.0 },
-                        colors: [ 0x00000000, 0x99000000 ],
-                      },
-                    },
-                  ),
-                ),
-                switch args.item.year {
-                  "": SizedBoxShrink(),
-                  default: Align(
-                    alignment: { x: -1.0, y: 1.0 },
-                    child: Padding(
-                      padding: [ 8.0, 0.0, 8.0, 7.0 ],
-                      child: Text(text: args.item.year, style: { color: 0xF2FFFFFF, fontSize: 11.0, fontWeight: "w600", height: 1.0 }),
-                    ),
-                  ),
-                },
-              ],
-            ),
-          ),
-        ),
+        child: PosterCardSurface(item: args.item),
       ),
       Padding(
         padding: [ 2.0, 7.0, 2.0, 0.0 ],
@@ -1809,12 +1825,7 @@ widget GridCard = GestureDetector(
       ),
       Padding(
         padding: [ 2.0, 3.0, 2.0, 0.0 ],
-        child: Text(
-          text: args.item.remarks,
-          maxLines: 1,
-          overflow: "ellipsis",
-          style: { color: data.home.skin.accent, fontSize: 11.5, height: 1.15 },
-        ),
+        child: CardSubtitle(item: args.item),
       ),
     ],
   ),
@@ -1836,14 +1847,14 @@ widget CategoryEmpty = Center(
 
 widget categoryPage { peek: false, more: false } = Container(
   color: data.home.skin.bg,
-  duration: 550,
+  duration: 320,
   curve: "easeOutCubic",
   child: Stack(
     fit: "expand",
     children: [
       Container(
         color: data.home.skin.bg,
-        duration: 550,
+        duration: 320,
         curve: "easeOutCubic",
         child: PeekStickyGrid(
           topPadding: 54.0,

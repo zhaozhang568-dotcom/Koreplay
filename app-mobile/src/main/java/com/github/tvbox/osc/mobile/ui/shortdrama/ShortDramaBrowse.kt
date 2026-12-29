@@ -160,6 +160,7 @@ internal fun DramaTheater(
                             state.listLoading -> if (state.levels.isNotEmpty()) DramaListSkeleton(palette) else DramaGridSkeleton(if (large) 5 else 3, horizontal, palette)
                             state.listError.isNotEmpty() && state.items.isEmpty() -> DramaEmpty(state.listError, button = "重试", onClick = onRefresh, icon = Icons.Rounded.CloudOff)
                             else -> DramaItemCollection(
+                                scrollKey = "theater-${state.sourceKey}-${state.selectedCategory}-${state.levels.size}",
                                 items = state.items, folderMode = state.levels.isNotEmpty(), bottomInset = bottomInset,
                                 loadingMore = state.loadingMore, hasMore = state.hasMore,
                                 onRefresh = onRefresh, onMore = onLoadMore, onItem = onItem,
@@ -229,6 +230,7 @@ private fun DramaFilterBar(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DramaItemCollection(
+    scrollKey: String,
     items: List<DramaItem>, folderMode: Boolean, bottomInset: Dp,
     loadingMore: Boolean, hasMore: Boolean, onRefresh: () -> Unit, onMore: () -> Unit, onItem: (DramaItem) -> Unit,
     style: DramaStyle? = null,
@@ -239,7 +241,10 @@ private fun DramaItemCollection(
     val large = width >= 600
     val palette = dramaPalette()
     val horizontal = if (large) 20.dp else 16.dp
-    val grid = rememberLazyGridState()
+    val grid = androidx.compose.runtime.saveable.rememberSaveable(
+        key = scrollKey,
+        saver = androidx.compose.foundation.lazy.grid.LazyGridState.Saver,
+    ) { androidx.compose.foundation.lazy.grid.LazyGridState() }
     val isTv = LocalTvMode.current
     val firstFocus = remember { FocusRequester() }
     var firstFocusRequested by remember { mutableStateOf(false) }

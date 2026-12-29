@@ -84,22 +84,22 @@ fun TvTopNav(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = TvSafe.horizontal, vertical = 12.dp),
+            .padding(horizontal = TvSafe.contentHorizontal, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(
             painter = painterResource(R.mipmap.ic_launcher_foreground),
             contentDescription = "影视车",
-            modifier = Modifier.size(42.dp),
+            modifier = Modifier.size(32.dp),
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(8.dp))
         Text(
             text = "影视车",
-            fontSize = 21.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             color = scheme.onSurface,
         )
-        Spacer(Modifier.width(28.dp))
+        Spacer(Modifier.width(20.dp))
 
         Row(
             modifier = Modifier
@@ -109,7 +109,7 @@ fun TvTopNav(
                 .border(1.dp, scheme.outlineVariant.copy(alpha = 0.6f), CircleShape)
                 .horizontalScroll(rememberScrollState())
                 .focusGroup()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -157,19 +157,19 @@ fun TvTopNav(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                         ) { onSelect(entry.key) }
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = if (selected || focused) entry.activeIcon else entry.icon,
                         contentDescription = entry.label,
                         tint = tint,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
-                    Spacer(Modifier.width(7.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = entry.label,
-                        fontSize = 16.sp,
+                        fontSize = 14.sp,
                         fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Normal,
                         color = tint,
                     )
@@ -177,7 +177,7 @@ fun TvTopNav(
             }
         }
 
-        Spacer(Modifier.width(20.dp))
+        Spacer(Modifier.width(16.dp))
         TvClock()
     }
 }
@@ -195,7 +195,7 @@ private fun TvClock() {
     Box {
         Text(
             text = text,
-            fontSize = 17.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

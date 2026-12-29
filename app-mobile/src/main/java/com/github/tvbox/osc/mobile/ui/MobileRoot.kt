@@ -1660,6 +1660,12 @@ fun MobileRoot() {
                 val customNav = navigationConfig.enabled
                 // TV 版：顶部胶囊导航替代底栏/侧栏/自定义导航，壳恒按横屏排版
                 val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+                // TV 版去掉 Emby 和音乐（电视上没用）：上次停在这两页或启动指定时自动回首页
+                LaunchedEffect(tvMode, tab.key) {
+                    if (tvMode && (tab == Tab.Emby || tab == Tab.Music)) tab = Tab.Home
+                    // TV 版 AI 只保留 AI 字幕：AI 助手聊天页不进，落到设置里的 AI 字幕行
+                    if (tvMode && tab == Tab.Ai) tab = Tab.Settings
+                }
                 val shellLandscape = tvMode || if (!customNav) shellWindow.landscape else when (navigationConfig.position) {
                     NavPosition.AUTO -> shellWindow.landscape || shellWindow.wide
                     NavPosition.BOTTOM -> false
@@ -1741,10 +1747,10 @@ fun MobileRoot() {
                         .hazeSource(hazeState),
                 ) {
                     // TV 版单行顶栏：Logo + 胶囊导航 + 时钟，占位排版不遮内容；
-                    // 与手机底栏同一批 tab，功能一个不少。音乐/短剧页仍按原逻辑隐藏导航。
+                    // 只留首页/频道/短剧/设置等必要入口，Emby 和音乐电视上没用不显示。
                     if (tvMode && showNav) {
                         com.github.tvbox.osc.mobile.ui.tv.TvTopNav(
-                            entries = availableTabs.map { entry ->
+                            entries = availableTabs.filter { it != Tab.Emby && it != Tab.Music }.map { entry ->
                                 com.github.tvbox.osc.mobile.ui.tv.TvNavEntry(
                                     key = entry.key,
                                     label = entry.label,
@@ -1910,6 +1916,7 @@ fun MobileRoot() {
 
                             Tab.Settings -> SettingsScreen(
                                 onAi = { tab = Tab.Ai },
+                                onAiSubtitle = { navForward = true; page = Page.AiSubtitle },
                                 onBackupSync = { navForward = true; page = Page.BackupSync },
                                 onPluginManager = { (activity as? com.github.tvbox.osc.mobile.MainActivity)?.openPluginManager() },
                                 onCacheCleared = {

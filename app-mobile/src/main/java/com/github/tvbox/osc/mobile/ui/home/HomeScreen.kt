@@ -272,8 +272,10 @@ fun HomeScreen(
     var showTopBar by remember { mutableStateOf(true) }
     val statusTop = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
     // 顶栏整块高度：展开是状态栏 + 56dp，收起只剩状态栏高度，和页签栏之间不留缝
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    val homeTopBarHeight = if (tvMode) 44.dp else TopBarHeight
     val topAreaHeight by animateDpAsState(
-        targetValue = if (showTopBar) statusTop + TopBarHeight else statusTop,
+        targetValue = if (showTopBar) statusTop + homeTopBarHeight else statusTop,
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "topArea",
     )
@@ -302,6 +304,7 @@ fun HomeScreen(
                     onPush = onPush,
                     onHistory = onHistory,
                     onFavorite = onFavorite,
+                    height = homeTopBarHeight,
                 )
             }
         }
@@ -406,7 +409,9 @@ private fun HomeBody(
 ) {
     val scheme = MaterialTheme.colorScheme
 
-    Column(modifier.padding(horizontal = ContentPadding)) {
+    // TV 外层已留 32dp 安全边距，内容区不再叠加 16dp，海报墙更宽
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    Column(modifier.padding(horizontal = if (tvMode) 0.dp else ContentPadding)) {
         CategoryBar(
             classes = state.classes,
             selectedTypeId = state.selectedTypeId,
@@ -591,26 +596,29 @@ private fun PosterGrid(
     onItemLongPress: (VodItem) -> Unit,
 ) {
     val modern = isModernUi()
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     LoadMoreEffect(
         state = state,
         lastVisibleIndex = { gridState.lastVisibleIndex() },
         onLoadMore = onLoadMore,
     )
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-    // 按实际可用宽度算列数：横屏/平板自动加列，侧边导航让出的宽度不算
+    // 按实际可用宽度算列数：横屏/平板自动加列，侧边导航让出的宽度不算；TV 多列小卡
     val columns = gridColumns(
         screenWidthDp = listWidthDp(maxWidth, modern),
         style = if (isLarge) ListDisplayStyle.LargeGrid else ListDisplayStyle.Grid,
         isWide = ratio > 1.2f,
+        tvMode = tvMode,
     )
+    val inset = if (tvMode) 0.dp else modernInset(modern)
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Fixed(columns),
         modifier = Modifier.fillMaxSize(),
         // 现代首页外层不加左右边距，边距放进列表里，滚动时内容贴边更通透
-        contentPadding = PaddingValues(start = modernInset(modern), end = modernInset(modern), top = 8.dp, bottom = bottomNavClearance(ListBottomPadding, ignoreVisibility = true)),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(if (modern) 16.dp else 12.dp),
+        contentPadding = PaddingValues(start = inset, end = inset, top = if (tvMode) 6.dp else 8.dp, bottom = if (tvMode) 28.dp else bottomNavClearance(ListBottomPadding, ignoreVisibility = true)),
+        horizontalArrangement = Arrangement.spacedBy(if (tvMode) 10.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (tvMode) 12.dp else if (modern) 16.dp else 12.dp),
     ) {
         gridItemsIndexed(state.items, key = { _, it -> uniqueKeyOf(state.items, it) }) { index, item ->
             val itemOval = item.style?.type.equals("oval", true) ||
@@ -642,20 +650,22 @@ private fun BannerGrid(
     onItemLongPress: (VodItem) -> Unit,
 ) {
     val modern = isModernUi()
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     LoadMoreEffect(
         state = state,
         lastVisibleIndex = { gridState.lastVisibleIndex() },
         onLoadMore = onLoadMore,
     )
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-    val columns = gridColumns(listWidthDp(maxWidth, modern), ListDisplayStyle.Banner)
+    val columns = gridColumns(listWidthDp(maxWidth, modern), ListDisplayStyle.Banner, tvMode = tvMode)
+    val inset = if (tvMode) 0.dp else modernInset(modern)
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Fixed(columns),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = modernInset(modern), end = modernInset(modern), top = 8.dp, bottom = bottomNavClearance(ListBottomPadding, ignoreVisibility = true)),
-        horizontalArrangement = Arrangement.spacedBy(if (modern) 12.dp else 8.dp),
-        verticalArrangement = Arrangement.spacedBy(if (modern) 14.dp else 2.dp),
+        contentPadding = PaddingValues(start = inset, end = inset, top = if (tvMode) 6.dp else 8.dp, bottom = if (tvMode) 28.dp else bottomNavClearance(ListBottomPadding, ignoreVisibility = true)),
+        horizontalArrangement = Arrangement.spacedBy(if (tvMode) 10.dp else if (modern) 12.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (tvMode) 10.dp else if (modern) 14.dp else 2.dp),
     ) {
         gridItemsIndexed(state.items, key = { _, it -> uniqueKeyOf(state.items, it) }) { index, item ->
             RefreshEntrance(index, columns, gridState) {
@@ -684,15 +694,19 @@ private fun CardList(
         onLoadMore = onLoadMore,
     )
     val modern = isModernUi()
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        val inner = maxWidth - modernInset(modern) * 2
-        val columns = if (maxWidth < 600.dp) 1 else com.github.tvbox.osc.mobile.ui.adaptive.adaptiveColumns(inner, minCardWidth, 12.dp, max = 4)
+        val inset = if (tvMode) 0.dp else modernInset(modern)
+        val inner = maxWidth - inset * 2
+        val columns = if (tvMode) {
+            com.github.tvbox.osc.mobile.ui.adaptive.adaptiveColumns(inner, 260.dp, 10.dp, max = 5)
+        } else if (maxWidth < 600.dp) 1 else com.github.tvbox.osc.mobile.ui.adaptive.adaptiveColumns(inner, minCardWidth, 12.dp, max = 4)
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(columns),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = modernInset(modern), end = modernInset(modern), top = 8.dp, bottom = bottomNavClearance(ListBottomPadding, ignoreVisibility = true)),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = inset, end = inset, top = if (tvMode) 6.dp else 8.dp, bottom = if (tvMode) 28.dp else bottomNavClearance(ListBottomPadding, ignoreVisibility = true)),
+            horizontalArrangement = Arrangement.spacedBy(if (tvMode) 10.dp else 12.dp),
         ) {
             gridItemsIndexed(state.items, key = { _, it -> uniqueKeyOf(state.items, it) }) { index, item ->
                 RefreshEntrance(index, columns, gridState) { itemContent(item) }
@@ -767,8 +781,42 @@ private fun gridColumns(
     screenWidthDp: Int,
     style: ListDisplayStyle,
     isWide: Boolean = false,
+    tvMode: Boolean = false,
 ): Int {
     val available = screenWidthDp - 32
+    // TV 首页多列小卡：1080p 电视（约 960dp 宽）海报 7 列，不再 4 张大卡占满屏
+    if (tvMode) {
+        if (isWide && (style == ListDisplayStyle.Grid || style == ListDisplayStyle.LargeGrid)) {
+            return when {
+                available >= 1200 -> 5
+                available >= 760 -> 4
+                else -> 3
+            }
+        }
+        return when (style) {
+            ListDisplayStyle.Grid -> when {
+                available >= 1400 -> 9
+                available >= 1150 -> 8
+                available >= 850 -> 7
+                available >= 650 -> 6
+                available >= 480 -> 5
+                else -> 4
+            }
+            ListDisplayStyle.LargeGrid -> when {
+                available >= 1150 -> 7
+                available >= 850 -> 6
+                available >= 650 -> 5
+                else -> 4
+            }
+            ListDisplayStyle.Banner -> when {
+                available >= 1150 -> 6
+                available >= 850 -> 5
+                available >= 650 -> 4
+                else -> 3
+            }
+            else -> 1
+        }
+    }
     // 源给了横图比例时按宽卡片排，手机上两列才不会挤成小横条
     if (isWide && (style == ListDisplayStyle.Grid || style == ListDisplayStyle.LargeGrid)) {
         return when {

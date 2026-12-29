@@ -84,6 +84,8 @@ fun CategoryBar(
     onOpenPicker: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    val barHeight = if (tvMode) 40.dp else 50.dp
     // 壁纸模式：行底透明、图标切壁纸色
     val wallpaper by WallpaperStore.state.collectAsStateWithLifecycle()
     val hasWallpaper = wallpaper.isActive
@@ -106,7 +108,7 @@ fun CategoryBar(
     Row(
         Modifier
             .fillMaxWidth()
-            .height(50.dp)
+            .height(barHeight)
             .background(wallpaperSurface(scheme.surface)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -124,12 +126,12 @@ fun CategoryBar(
         Row(
             Modifier
                 .weight(1f)
-                .height(50.dp),
+                .height(barHeight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LazyRow(
                 state = listState,
-                modifier = Modifier.weight(1f).height(50.dp),
+                modifier = Modifier.weight(1f).height(barHeight),
                 contentPadding = PaddingValues(end = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(LocalThemeConfig.current.homeCategorySpacingDp.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -145,7 +147,7 @@ fun CategoryBar(
             }
             Row(
                 Modifier
-                    .height(50.dp)
+                    .height(barHeight)
                     .padding(start = 4.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -181,6 +183,7 @@ fun CategoryBar(
 @Composable
 private fun CategoryChip(name: String, selected: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     // 壁纸模式：分类 chip 使用半透明玻璃样式
     val wallpaper by WallpaperStore.state.collectAsStateWithLifecycle()
     val hasWallpaper = wallpaper.isActive
@@ -215,7 +218,7 @@ private fun CategoryChip(name: String, selected: Boolean, onClick: () -> Unit) {
     val whiteTextShadow = hasWallpaper && (useLightText != selected)
     Box(
         Modifier
-            .heightIn(min = 32.dp)
+            .heightIn(min = if (tvMode) 28.dp else 32.dp)
             .clip(shape)
             .then(
                 if (!hasWallpaper && isLight) {
@@ -240,12 +243,12 @@ private fun CategoryChip(name: String, selected: Boolean, onClick: () -> Unit) {
                 shape = shape,
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = if (tvMode) 10.dp else 12.dp, vertical = if (tvMode) 4.dp else 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = name,
-            fontSize = 15.sp,
+            fontSize = if (tvMode) 13.sp else 15.sp,
             // 裁掉 CJK 字体上下边距，使文字视觉大小与右侧 20dp 图标协调
             style = androidx.compose.ui.text.TextStyle(
                 platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),

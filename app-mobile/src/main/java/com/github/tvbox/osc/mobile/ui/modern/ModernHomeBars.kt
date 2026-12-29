@@ -69,18 +69,19 @@ internal fun ModernHomeHeader(
     height: Dp,
 ) {
     val palette = modernPalette()
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     val haptic = LocalHapticFeedback.current
     val floatingPush by com.github.tvbox.osc.mobile.ui.home.HomePushPreferences.floating.collectAsStateWithLifecycle()
     // 单行：logo · 站源名 ⌄ ……… 推送 搜索 历史 收藏。右侧按钮无底色，34 点按区里 20 的图标，
     // 外层右边距 9 → 最后一个图标右缘落在 16 的页面边距上，和下面分类栏工具钮同一条竖线
     Row(
-        Modifier.fillMaxWidth().height(height).padding(start = ModernTokens.PagePadding, end = 9.dp),
+        Modifier.fillMaxWidth().height(height).padding(start = if (tvMode) 0.dp else ModernTokens.PagePadding, end = if (tvMode) 0.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val hasLogo = logoUrl.isNotBlank()
         Box(
             Modifier
-                .size(30.dp)
+                .size(if (tvMode) 28.dp else 30.dp)
                 .modernClick(
                     pressed = 0.88f,
                     onLongClick = {
@@ -129,7 +130,7 @@ internal fun ModernHomeHeader(
                     sourceName.ifBlank { "T4" },
                     color = palette.label,
                     // 20 太抢眼，压过了下面的分类和内容；17 和右侧 20 的图标视觉重量相当
-                    fontSize = 17.sp,
+                    fontSize = if (tvMode) 15.sp else 17.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.2).sp,
                     maxLines = 1,
@@ -140,10 +141,10 @@ internal fun ModernHomeHeader(
                 Icon(ModernIcons.ChevronDown, contentDescription = "切换站源", tint = palette.secondary, modifier = Modifier.size(16.dp))
             }
         }
-        if (!floatingPush) ModernIconButton(ModernIcons.Push, "推送", onClick = onPush, size = 34.dp, iconSize = 20.dp, filled = false)
-        ModernIconButton(ModernIcons.Search, "搜索", onClick = onSearch, size = 34.dp, iconSize = 20.dp, filled = false)
-        ModernIconButton(ModernIcons.History, "播放历史", onClick = onHistory, size = 34.dp, iconSize = 20.dp, filled = false)
-        ModernIconButton(ModernIcons.Heart, "我的收藏", onClick = onFavorite, size = 34.dp, iconSize = 20.dp, filled = false)
+        if (!floatingPush) ModernIconButton(ModernIcons.Push, "推送", onClick = onPush, size = if (tvMode) 32.dp else 34.dp, iconSize = if (tvMode) 18.dp else 20.dp, filled = false)
+        ModernIconButton(ModernIcons.Search, "搜索", onClick = onSearch, size = if (tvMode) 32.dp else 34.dp, iconSize = if (tvMode) 18.dp else 20.dp, filled = false)
+        ModernIconButton(ModernIcons.History, "播放历史", onClick = onHistory, size = if (tvMode) 32.dp else 34.dp, iconSize = if (tvMode) 18.dp else 20.dp, filled = false)
+        ModernIconButton(ModernIcons.Heart, "我的收藏", onClick = onFavorite, size = if (tvMode) 32.dp else 34.dp, iconSize = if (tvMode) 18.dp else 20.dp, filled = false)
     }
 }
 
@@ -163,6 +164,7 @@ internal fun ModernCategoryBar(
     onOpenPicker: () -> Unit,
 ) {
     val palette = modernPalette()
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     val haptic = LocalHapticFeedback.current
     val listState = rememberLazyListState()
     var firstLayout by remember { mutableStateOf(true) }
@@ -179,7 +181,7 @@ internal fun ModernCategoryBar(
     }
     // 右侧工具是 34 的点按区、19 的图标：外层留 8，图标右缘正好落在 16 的页面边距上，和头部的爱心钮对齐
     Row(
-        Modifier.fillMaxWidth().height(46.dp).padding(start = if (canGoBack) 8.dp else 0.dp, end = 8.dp),
+        Modifier.fillMaxWidth().height(if (tvMode) 40.dp else 46.dp).padding(start = if (canGoBack) 8.dp else 0.dp, end = if (tvMode) 0.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (canGoBack) {
@@ -188,7 +190,7 @@ internal fun ModernCategoryBar(
         LazyRow(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxHeight().horizontalFadingEdges(start = if (canGoBack) 10.dp else 0.dp, end = 24.dp),
-            contentPadding = PaddingValues(start = if (canGoBack) 4.dp else ModernTokens.PagePadding, end = 20.dp),
+            contentPadding = PaddingValues(start = if (canGoBack) 4.dp else if (tvMode) 0.dp else ModernTokens.PagePadding, end = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(LocalThemeConfig.current.homeCategorySpacingDp.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -234,23 +236,24 @@ private fun BarTool(icon: ImageVector, label: String, active: Boolean, onClick: 
 @Composable
 private fun CategoryTab(name: String, selected: Boolean, onClick: () -> Unit) {
     val palette = modernPalette()
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     val bg by animateColorAsState(if (selected) palette.accent else palette.accent.copy(alpha = 0f), tween(220), label = "tabBg")
     val fg by animateColorAsState(if (selected) palette.onAccent else palette.secondary, tween(220), label = "tabFg")
     Box(
         Modifier
-            .height(32.dp)
+            .height(if (tvMode) 28.dp else 32.dp)
             .modernClick(pressed = 0.94f, onClick = onClick)
             .clip(RoundedCornerShape(999.dp))
             .background(bg)
             // 未选中项没有背景，不能再叠加固定左右留白，否则设置为 0 时视觉间距仍很大。
             // 选中胶囊保留内边距，保证选中态的点击和视觉尺寸。
-            .padding(horizontal = if (selected) 13.dp else 0.dp),
+            .padding(horizontal = if (selected) (if (tvMode) 11.dp else 13.dp) else 0.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             name,
             color = fg,
-            fontSize = 15.sp,
+            fontSize = if (tvMode) 13.sp else 15.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

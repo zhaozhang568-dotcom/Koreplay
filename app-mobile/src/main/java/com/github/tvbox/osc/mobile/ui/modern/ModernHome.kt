@@ -71,11 +71,13 @@ fun ModernHomeScreen(
     val haptic = LocalHapticFeedback.current
     var showSites by remember { mutableStateOf(false) }
     var showCategories by remember { mutableStateOf(false) }
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    val headerHeight = if (tvMode) 44.dp else HeaderHeight
     var showHeader by remember { mutableStateOf(true) }
     var scrolled by remember { mutableStateOf(false) }
     val statusTop = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
     val headerArea by animateDpAsState(
-        if (showHeader) HeaderHeight else 0.dp,
+        if (showHeader) headerHeight else 0.dp,
         tween(240, easing = FastOutSlowInEasing),
         label = "modernHeader",
     )
@@ -94,7 +96,7 @@ fun ModernHomeScreen(
                 .fillMaxWidth()
                 .height(headerArea)
                 .clipToBounds()
-                .graphicsLayer { alpha = (headerArea / HeaderHeight).coerceIn(0f, 1f) },
+                .graphicsLayer { alpha = (headerArea / headerHeight).coerceIn(0f, 1f) },
         ) {
             Box(Modifier.align(Alignment.BottomCenter)) {
                 ModernHomeHeader(
@@ -107,7 +109,7 @@ fun ModernHomeScreen(
                     onPush = onPush,
                     onHistory = onHistory,
                     onFavorite = onFavorite,
-                    height = HeaderHeight,
+                    height = headerHeight,
                 )
             }
         }

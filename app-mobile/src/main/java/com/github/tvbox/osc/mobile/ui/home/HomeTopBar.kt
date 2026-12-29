@@ -63,7 +63,10 @@ fun HomeTopBar(
     onPush: () -> Unit,
     onHistory: () -> Unit = {},
     onFavorite: () -> Unit = {},
+    height: Dp = TopBarHeight,
 ) {
+    // TV 下顶栏紧凑：外层已留安全边距，这里不再叠加左右边距，图标字号一并缩小
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     val scheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
     val floatingPush by HomePushPreferences.floating.collectAsStateWithLifecycle()
@@ -72,14 +75,14 @@ fun HomeTopBar(
             .fillMaxWidth()
             .background(wallpaperSurface(scheme.surface))
             .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
-            .height(TopBarHeight)
-            .padding(horizontal = 16.dp),
+            .height(height)
+            .padding(horizontal = if (tvMode) 0.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val hasLogo = logoUrl.isNotBlank()
         Box(
             Modifier
-                .size(32.dp)
+                .size(if (tvMode) 28.dp else 32.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .then(if (hasLogo) Modifier else Modifier.background(scheme.primaryContainer))
                 .combinedClickable(
@@ -134,7 +137,7 @@ fun HomeTopBar(
             Text(
                 text = sourceName.ifBlank { "T4" },
                 style = MaterialTheme.typography.titleMedium,
-                fontSize = 16.sp,
+                fontSize = if (tvMode) 14.sp else 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = scheme.onSurface,
                 maxLines = 1,
@@ -148,35 +151,35 @@ fun HomeTopBar(
             contentDescription = "推送",
             tint = scheme.onSurfaceVariant,
             modifier = Modifier
-                .size(24.dp)
+                .size(if (tvMode) 20.dp else 24.dp)
                 .clickable(onClick = onPush),
         )
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(if (tvMode) 12.dp else 16.dp))
         }
         Icon(
             Icons.Rounded.Search,
             contentDescription = "搜索",
             tint = scheme.onSurfaceVariant,
             modifier = Modifier
-                .size(24.dp)
+                .size(if (tvMode) 20.dp else 24.dp)
                 .clickable(onClick = onSearch),
         )
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(if (tvMode) 12.dp else 16.dp))
         Icon(
             Icons.Outlined.History,
             contentDescription = "播放历史",
             tint = scheme.onSurfaceVariant,
             modifier = Modifier
-                .size(24.dp)
+                .size(if (tvMode) 20.dp else 24.dp)
                 .clickable(onClick = onHistory),
         )
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(if (tvMode) 12.dp else 16.dp))
         Icon(
             Icons.Outlined.FavoriteBorder,
             contentDescription = "我的收藏",
             tint = scheme.onSurfaceVariant,
             modifier = Modifier
-                .size(24.dp)
+                .size(if (tvMode) 20.dp else 24.dp)
                 .clickable(onClick = onFavorite),
         )
         Spacer(Modifier.width(4.dp))

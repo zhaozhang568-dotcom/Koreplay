@@ -101,7 +101,10 @@ fun SettingsScreen(
     onPluginManager: () -> Unit = {},
     onBackupSync: () -> Unit = {},
     onAi: () -> Unit = {},
+    onAiSubtitle: () -> Unit = {},
 ) {
+    // TV 版 AI 只保留 AI 字幕：不进 AI 助手聊天，设置行直达字幕设置，吉祥物也不显示；手机不变
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     // 首页DIY 的主题文件读取与解析提前在后台做掉，第一次点进去不用现场解析十几套主题
     val rfwPrewarmContext = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -230,9 +233,11 @@ fun SettingsScreen(
                 color = scheme.onSurface,
                 modifier = Modifier.padding(start = 4.dp).weight(1f),
             )
-            com.github.tvbox.osc.mobile.ui.ai.AiMascot(
-                Modifier.size(40.dp).clickable { if (settingsUnlocked) showMascotSign = true else showSettingsLock = true },
-            )
+            if (!tvMode) {
+                com.github.tvbox.osc.mobile.ui.ai.AiMascot(
+                    Modifier.size(40.dp).clickable { if (settingsUnlocked) showMascotSign = true else showSettingsLock = true },
+                )
+            }
         }
 
         if (!settingsUnlocked) {
@@ -330,13 +335,19 @@ fun SettingsScreen(
 
             SettingsGroup("服务与存储") {
                 ExtensionRows("服务与存储", before = true)
-                SettingsRow(icon = Icons.Rounded.SmartToy, iconColor = SettingsTint.Purple, title = "AI 助手",
-                    value = remember(aiKeyVersion) {
-                        if (com.github.tvbox.osc.mobile.data.AiAssistant.userKey().isNotBlank()) "自填 Key · " + com.github.tvbox.osc.mobile.data.AiAssistant.model()
-                        else if (com.github.tvbox.osc.mobile.data.AiAssistant.hasBuiltinKey()) "内置 Key · " + com.github.tvbox.osc.mobile.data.AiAssistant.model()
-                        else "未填 Key"
-                    },
-                    onClick = guard(onAi))
+                if (tvMode) {
+                    SettingsRow(icon = Icons.Rounded.Subtitles, iconColor = SettingsTint.Purple, title = "AI 字幕",
+                        value = "播放时自动生成字幕",
+                        onClick = guard(onAiSubtitle))
+                } else {
+                    SettingsRow(icon = Icons.Rounded.SmartToy, iconColor = SettingsTint.Purple, title = "AI 助手",
+                        value = remember(aiKeyVersion) {
+                            if (com.github.tvbox.osc.mobile.data.AiAssistant.userKey().isNotBlank()) "自填 Key · " + com.github.tvbox.osc.mobile.data.AiAssistant.model()
+                            else if (com.github.tvbox.osc.mobile.data.AiAssistant.hasBuiltinKey()) "内置 Key · " + com.github.tvbox.osc.mobile.data.AiAssistant.model()
+                            else "未填 Key"
+                        },
+                        onClick = guard(onAi))
+                }
                 SettingsRow(icon = Icons.Rounded.Dns, iconColor = SettingsTint.Cyan, title = "DoH 切换",
                     value = remember(dohVersion) {
                         com.github.tvbox.osc.util.OkGoHelper.DOH_PROVIDER_NAMES[

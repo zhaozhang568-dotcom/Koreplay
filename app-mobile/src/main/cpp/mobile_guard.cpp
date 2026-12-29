@@ -29,7 +29,12 @@ namespace {
 static_assert(kp_guard::rsa::kMaxLimbs * 32 >= 4096);
 __attribute__((used, retain)) const char guardRsaCapability[] = "kp-guard-rsa4096-v1";
 
+// TV 单独包包名带 .tv 后缀，构建时由 -DKOREPLAY_TV_PACKAGE 区分；手机包保持原样。
+#ifdef KOREPLAY_TV_PACKAGE
+const char *kPackageName = "com.yingshiche.mobile.tv";
+#else
 const char *kPackageName = "com.yingshiche.mobile";
+#endif
 const int kFragmentSize = 4;
 
 unsigned char xtime(unsigned char value) {

@@ -1074,6 +1074,8 @@ decoration: {
 | `fadeLeft` | D | 0 | 【壳子扩展】左侧多宽比例渐隐（0–1） |
 | `fadeLeftMin` | D | 0 | 【壳子扩展】最左边保留的不透明度（0–1） |
 | `drift` | B | false | 【壳子扩展】16 秒一个来回、放大 6% 的慢推拉；缩略图和预览检查模式下不动 |
+| `parallax` | D | 0 | 【壳子扩展】搭配 `PeekCarousel(style: "parallax")` 使用的纵深视差比例（0–0.9，如 `0.5`）：海报在裁剪窗内反向抵消该比例的滑动位移，与前景 1:1 标题 logo 拉开镜面纵深 |
+| `dropShadow` | B | false | 【壳子扩展】透明 PNG 标题 logo 轮廓柔阴影，无需压暗海报即可在亮画面上保持清晰悬浮感 |
 
 加载完成 140 ms 淡入；失败显示破图图标；`fit: "contain"` 且没给占位色时不画底色。地址以 `rfwdemo:<数字>` 开头时画演示用的渐变海报（预览里的演示数据就是这样）。
 
@@ -1103,7 +1105,7 @@ decoration: {
 | `children` | WL | — | 每页一个，一般 `...for item in data.home.home.recommend:` |
 | `autoPlay` | B | true | 自动翻页，手指拖动时暂停 |
 | `interval` | I | 4500 | 翻页间隔（毫秒） |
-| `style` | S | `standard` | `standard` 普通（非当前页上下缩进 8）、`stack` 层叠卡片、【壳子扩展】`bleed` 通栏（当前页慢移淡出）、`slide` 全幅 1:1 平推（离开与进入页均保持清晰不淡出） |
+| `style` | S | `standard` | `standard` 普通（非当前页上下缩进 8）、`stack` 层叠卡片、【壳子扩展】`bleed` 通栏（当前页慢移淡出）、`slide` 全幅 1:1 平推、`parallax` 全幅玻璃视差窗（裁剪页内配合 `T4Image(parallax: 0.5)` 实现背景 0.5× 纵深滑动、前景标题 1:1 贴镜跟手） |
 | `viewportFraction` | D | 0.94 | 每页占宽度的比例；通栏写 `1.0` |
 | `showIndicators` | B | true | 显示圆点 |
 | `indicatorAlignment` | S | `end` | `end` 右下、`center` 居中、【壳子扩展】`start` 左下 |

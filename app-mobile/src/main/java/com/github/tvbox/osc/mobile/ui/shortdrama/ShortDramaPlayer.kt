@@ -1106,6 +1106,7 @@ private fun DramaFeedLandscape(
     tvPanelFocus: FocusRequester? = null,
     tvStageFocus: FocusRequester? = null,
 ) {
+    val isTvPanel = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     var watchFocused by remember { mutableStateOf(false) }
     var allFocused by remember { mutableStateOf(false) }
     var coverFocused by remember { mutableStateOf(false) }
@@ -1154,13 +1155,13 @@ private fun DramaFeedLandscape(
                 .statusBarsPadding()
                 .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 20.dp + bottomInset),
         ) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Column(Modifier.weight(1f).then(if (isTvPanel) Modifier else Modifier.verticalScroll(rememberScrollState()))) {
                 Row(verticalAlignment = Alignment.Top) {
                     Box(Modifier.width(84.dp).aspectRatio(.72f)
                         .then(if (tvStageFocus != null) Modifier.focusProperties { left = tvStageFocus } else Modifier)
                         .onFocusChanged { coverFocused = it.isFocused }
                         .clip(RoundedCornerShape(10.dp)).background(Color.White.copy(.08f))
-                        .border(if (coverFocused) 4.dp else 0.dp, if (coverFocused) DramaRed else Color.Transparent, RoundedCornerShape(10.dp))
+                        .border(4.dp, if (coverFocused) DramaRed else Color.Transparent, RoundedCornerShape(10.dp))
                         .clickable(onClick = onOpenPlayer)) {
                         if (detail.item.pic.isNotBlank()) AsyncImage(model = rememberPicModel(detail.item.pic), contentDescription = null,
                             contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -1174,7 +1175,7 @@ private fun DramaFeedLandscape(
                                 .onFocusChanged { titleFocused = it.isFocused }
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (titleFocused) DramaRed.copy(alpha = .25f) else Color.Transparent)
-                                .border(if (titleFocused) 3.5.dp else 0.dp, if (titleFocused) DramaRed else Color.Transparent, RoundedCornerShape(8.dp))
+                                .border(3.5.dp, if (titleFocused) DramaRed else Color.Transparent, RoundedCornerShape(8.dp))
                                 .clickable(onClick = onOpenPlayer).padding(horizontal = 6.dp, vertical = 4.dp))
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1186,7 +1187,7 @@ private fun DramaFeedLandscape(
                 }
                 if (description.isNotBlank()) {
                     Spacer(Modifier.height(18.dp))
-                    VodLinkText(description, fontSize = 13.5.sp, lineHeight = 21.sp, color = Color.White.copy(.72f), maxLines = 6,
+                    VodLinkText(description, fontSize = 13.5.sp, lineHeight = 21.sp, color = Color.White.copy(.72f), maxLines = if (isTvPanel) 4 else 6,
                         overflow = TextOverflow.Ellipsis, linkColor = DramaRed, onOpenLink = onOpenLink)
                 }
                 val people = listOfNotNull(
@@ -1209,12 +1210,12 @@ private fun DramaFeedLandscape(
                                 .then(if (tvStageFocus != null) Modifier.focusProperties { left = tvStageFocus } else Modifier)
                                 .onFocusChanged { allFocused = it.isFocused }.clip(RoundedCornerShape(8.dp))
                                 .background(if (allFocused) DramaRed.copy(alpha = .3f) else Color.Transparent)
-                                .border(if (allFocused) 3.5.dp else 0.dp, if (allFocused) DramaRed else Color.Transparent, RoundedCornerShape(8.dp))
+                                .border(3.5.dp, if (allFocused) DramaRed else Color.Transparent, RoundedCornerShape(8.dp))
                                 .clickable(onClick = onEpisodes).padding(horizontal = 6.dp, vertical = 4.dp))
                         Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp), tint = Color.White.copy(.55f))
                     }
                     Spacer(Modifier.height(10.dp))
-                    list.take(18).chunked(6).forEachIndexed { row, chunk ->
+                    list.take(if (isTvPanel) 12 else 18).chunked(6).forEachIndexed { row, chunk ->
                         if (row > 0) Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             chunk.forEachIndexed { col, _ ->
@@ -1244,7 +1245,7 @@ private fun DramaFeedLandscape(
                     } else Modifier)
                 .onFocusChanged { watchFocused = it.isFocused }
                 .clip(RoundedCornerShape(12.dp)).background(Brush.horizontalGradient(DramaGradient))
-                .border(if (watchFocused) 4.dp else 0.dp, if (watchFocused) Color.White else Color.Transparent, RoundedCornerShape(12.dp))
+                .border(4.dp, if (watchFocused) Color.White else Color.Transparent, RoundedCornerShape(12.dp))
                 .clickable(onClick = onOpenPlayer).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center) {
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp), tint = Color.White)
@@ -1263,7 +1264,7 @@ private fun DramaEpisodeChip(index: Int, modifier: Modifier, tvStageFocus: Focus
         .then(if (tvStageFocus != null) Modifier.focusProperties { left = tvStageFocus } else Modifier)
         .onFocusChanged { focused = it.isFocused }
         .clip(RoundedCornerShape(9.dp)).background(if (focused) DramaRed.copy(alpha = .35f) else Color.White.copy(.08f))
-        .border(if (focused) 3.5.dp else 0.dp, if (focused) DramaRed else Color.Transparent, RoundedCornerShape(9.dp))
+        .border(3.5.dp, if (focused) DramaRed else Color.Transparent, RoundedCornerShape(9.dp))
         .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Text("${index + 1}", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
     }
@@ -1276,7 +1277,7 @@ private fun DramaPanelAction(icon: ImageVector, label: String, tint: Color, modi
         .then(if (tvStageFocus != null) Modifier.focusProperties { left = tvStageFocus } else Modifier)
         .onFocusChanged { focused = it.isFocused }
         .clip(RoundedCornerShape(12.dp)).background(if (focused) DramaRed.copy(alpha = .3f) else Color.White.copy(.08f))
-        .border(if (focused) 3.5.dp else .5.dp, if (focused) DramaRed else Color.White.copy(.1f), RoundedCornerShape(12.dp))
+        .border(3.5.dp, if (focused) DramaRed else Color.White.copy(.1f), RoundedCornerShape(12.dp))
         .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         Icon(icon, null, Modifier.size(19.dp), tint = tint)
@@ -1307,10 +1308,12 @@ private fun DramaEpisodeGrid(episodes: List<DramaEpisode>, current: Int, onSelec
         }
         LazyVerticalGrid(state = grid, columns = GridCells.Adaptive(52.dp), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (ranges > 1) 2.dp else 14.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            itemsIndexed(episodes) { index, episode ->
+            itemsIndexed(episodes, key = { index, _ -> index }) { index, episode ->
                 val selected = index == current
-                Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(if (selected) video.accentSoft else video.fill)
-                    .border(1.dp, if (selected) video.accent else Color.Transparent, RoundedCornerShape(10.dp))
+                var chipFocused by remember(index) { mutableStateOf(false) }
+                Box(Modifier.aspectRatio(1f).onFocusChanged { chipFocused = it.isFocused }
+                    .clip(RoundedCornerShape(10.dp)).background(if (chipFocused) video.accentSoft else if (selected) video.accentSoft else video.fill)
+                    .border(2.5.dp, if (chipFocused) video.accent else if (selected) video.accent else Color.Transparent, RoundedCornerShape(10.dp))
                     .clickable { onSelect(index) }, contentAlignment = Alignment.Center) {
                     Text("${index + 1}", color = if (selected) video.accent else Color.White, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, fontSize = 15.sp)
                     if (selected) Icon(Icons.Rounded.GraphicEq, episode.name, Modifier.align(Alignment.BottomEnd).padding(4.dp).size(11.dp), tint = video.accent)

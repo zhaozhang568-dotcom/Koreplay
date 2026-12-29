@@ -422,7 +422,7 @@ private fun InlineChrome(player: LivePlayer, state: LiveUiState, visible: Boolea
                     GlassPill("返回直播", icon = Icons.Rounded.LiveTv, onClick = actions.resumeLive)
                     Spacer(Modifier.width(4.dp))
                 }
-                ChromeIcon(Icons.Rounded.Cast, "投屏", onClick = onCast)
+                if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) ChromeIcon(Icons.Rounded.Cast, "投屏", onClick = onCast)
                 ChromeIcon(Icons.Rounded.Fullscreen, "全屏", onClick = actions.toggleFullscreen)
             }
         }
@@ -527,10 +527,12 @@ private fun FullscreenChrome(
                     .padding(end = side + 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                RailButton(Icons.Rounded.Lock, "锁定", onLock)
-                RailButton(Icons.Rounded.PictureInPictureAlt, "小窗", onPip)
-                RailButton(Icons.Rounded.Cast, "投屏", onCast)
-                RailButton(Icons.Rounded.ScreenRotation, "旋转", actions.rotate)
+                if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) {
+                    RailButton(Icons.Rounded.Lock, "锁定", onLock)
+                    RailButton(Icons.Rounded.PictureInPictureAlt, "小窗", onPip)
+                    RailButton(Icons.Rounded.Cast, "投屏", onCast)
+                    RailButton(Icons.Rounded.ScreenRotation, "旋转", actions.rotate)
+                }
             }
 
             // 底部

@@ -683,7 +683,7 @@ private fun RfwHomeViewport(
                 val selfPull = remember(root, categoryRoot, showCategory) {
                     (if (showCategory) categoryRoot else root)?.let(::hasPullToRefresh) == true
                 }
-                if (!selfPull) HostRefreshIndicator(state.refreshing || refresh.holding, viewPadding.top)
+                if (!selfPull && !com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) HostRefreshIndicator(state.refreshing || refresh.holding, viewPadding.top)
                 // 二级分类页：盖在首页上，首页不销毁（返回时滚动位置、轮播都还在）
                 if (hasCategoryPage) {
                     androidx.compose.animation.AnimatedVisibility(

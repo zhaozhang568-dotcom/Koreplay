@@ -124,6 +124,36 @@ fun ThemeSettingScreen(onBack: () -> Unit) {
         },
     ) {
 
+        // TV 照 FeiPlay-TV：首页布局合并进主题，砍独立 DIY 入口；手机保留完整 DIY 不显示此组
+        if (com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) {
+            val layouts = listOf(
+                "" to "海报墙",
+                "沉浸光影-动态取色" to "大横幅",
+                "横向影廊" to "腾讯风格",
+                "百变Emby-多风格分区" to "Emby影院",
+            )
+            val store = com.github.tvbox.osc.mobile.ui.home.rfw.RfwThemeStore
+            val revision by store.revision.collectAsStateWithLifecycle()
+            val current = remember(revision) {
+                if (!store.enabled()) "" else store.rules().firstOrNull { it.enabled && it.isUnconditional }?.themeId ?: ""
+            }
+            SettingsGroup(
+                "首页布局",
+                footer = "海报墙为经典首页；其余三种为大屏首页样式，选中即时生效，回首页查看。",
+            ) {
+                SettingsBlock(divider = false) {
+                    SettingsChoices(layouts, current, { themeId ->
+                        if (themeId.isEmpty()) {
+                            store.setEnabled(false)
+                        } else {
+                            store.setRules(listOf(com.github.tvbox.osc.mobile.ui.home.rfw.RfwThemeRule(themeId)))
+                            store.setEnabled(true)
+                        }
+                    })
+                }
+            }
+        }
+
         SettingsGroup(
             "界面风格",
             footer = if (config.uiStyle == UiStyle.MODERN) {

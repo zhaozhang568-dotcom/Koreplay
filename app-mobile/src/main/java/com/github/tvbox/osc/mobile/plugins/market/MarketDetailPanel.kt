@@ -168,6 +168,7 @@ internal fun MarketDetailPanel(
                             DropdownMenu(versionMenu, onDismissRequest = { versionMenu = false }, modifier = Modifier.heightIn(max = 300.dp)) {
                                 names.forEach { name ->
                                     DropdownMenuItem(
+                                        modifier = Modifier.pluginTvFocus(themedShape(8.dp), scale = 1f),
                                         text = {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 Text("v$name", fontWeight = if (name == selectedName) FontWeight.SemiBold else FontWeight.Normal)
@@ -196,6 +197,7 @@ internal fun MarketDetailPanel(
                             DropdownMenu(architectureMenu, onDismissRequest = { architectureMenu = false }) {
                                 releases.map { it.abi }.distinct().forEach { abi ->
                                     DropdownMenuItem(
+                                        modifier = Modifier.pluginTvFocus(themedShape(8.dp), scale = 1f),
                                         text = { Text(abi, fontWeight = if (abi == version?.abi) FontWeight.SemiBold else FontWeight.Normal) },
                                         onClick = { selectedAbi = abi; architectureMenu = false },
                                         trailingIcon = if (abi == version?.abi) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = colors.primary) }) else null,
@@ -534,7 +536,7 @@ private fun DetailSelectorButton(icon: ImageVector, value: String, onClick: () -
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().height(40.dp),
+        modifier = Modifier.fillMaxWidth().height(40.dp).pluginTvFocus(themedShape(12.dp), scale = 1.03f),
         shape = themedShape(12.dp),
         color = colors.surfaceContainer,
     ) {

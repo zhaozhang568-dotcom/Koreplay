@@ -975,7 +975,7 @@ public class SourceViewModel extends ViewModel {
                                 String response = sp.detailContent(ids);
                                 if (notifyDetailResponse(capturedSourceKey, response)) return "";
                                 return response;
-                            } catch (Exception e) {
+                            } catch (Throwable e) {
                                 LOG.i("echo--getDetail--error: " + e.getClass().getSimpleName() + ":" + e.getMessage());
                                 return "";
                             }
@@ -1415,7 +1415,7 @@ public class SourceViewModel extends ViewModel {
                             try {
                                 trace("play", sourceBean, "请求 playerContent", "flag=" + playFlag + " url=" + requestUrl);
                                 return sp.playerContent(playFlag, requestUrl, ApiConfig.get().getVipParseFlags());
-                            } catch (Exception e) {
+                            } catch (Throwable e) {
                                 LOG.i("echo--getPlay--error: " + e.getMessage());
                                 return "";
                             }

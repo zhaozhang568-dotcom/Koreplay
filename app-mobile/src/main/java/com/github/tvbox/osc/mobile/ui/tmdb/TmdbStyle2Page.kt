@@ -73,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.graphicsLayer
@@ -207,6 +208,8 @@ internal fun TmdbStyle2Page(
     val isTv = LocalTvMode.current
     val playFocusRequester = remember { FocusRequester() }
     val bodyFocusRequester = remember { FocusRequester() }
+    val backFocusRequester = remember { FocusRequester() }
+    var tvPageHasFocus by remember { mutableStateOf(false) }
     val metrics = tmdbStyle2LayoutMetrics(screenWidth, screenHeight, landscape, isTv)
     val contentInsets = tmdbStyle2ContentInsets(landscape)
     val state by vm.state.collectAsStateWithLifecycle()
@@ -388,6 +391,13 @@ internal fun TmdbStyle2Page(
     LaunchedEffect(isTv, state.loading, state.error, tmdbId, isMovie) {
         if (isTv && !state.loading && state.error.isEmpty()) { delay(120); runCatching { playFocusRequester.requestFocus() } }
     }
+    // TV 焦点看门狗：上键滑到顶部后焦点丢了就交回播放键，下键能继续走
+    LaunchedEffect(isTv, tvPageHasFocus, overlayOpen, state.loading, state.error) {
+        if (isTv && !tvPageHasFocus && !overlayOpen && !state.loading && state.error.isEmpty()) {
+            delay(700)
+            runCatching { playFocusRequester.requestFocus() }
+        }
+    }
     LaunchedEffect(galleryHero) { if (galleryHero != null) heroListState.scrollToItem(0) }
     LaunchedEffect(heroUrl) { previewHasFrame = false }
     BackHandler(overlayOpen) { when { picker != null -> picker = null; galleryOpen -> galleryOpen = false; synopsisOpen -> synopsisOpen = false; personOpen > 0 -> personOpen = 0 } }
@@ -500,7 +510,9 @@ internal fun TmdbStyle2Page(
         }
 
         val outerColor = pageColor
-        Box(Modifier.fillMaxSize().background(outerColor).onGloballyPositioned {
+        Box(Modifier.fillMaxSize().background(outerColor)
+            .then(if (isTv) Modifier.onFocusChanged { tvPageHasFocus = it.hasFocus } else Modifier)
+            .onGloballyPositioned {
             val position = it.positionInWindow()
             pageOrigin = IntOffset(position.x.roundToInt(), position.y.roundToInt())
         }.then(if (synopsisOpen || personOpen > 0) Modifier.blur(12.dp) else Modifier)) {
@@ -529,7 +541,7 @@ internal fun TmdbStyle2Page(
                             add(Style2HeroAction(Style2RefreshGlyph, if (landscape) "切换剧照" else "切换海报", cycleArtwork))
                         }
                         val heroActions: @Composable () -> Unit = {
-                            Style2HeroActions(secondary, if (landscape && vodRef == null) "搜索播放" else "播放", onPlay, landscape, if (compact) 8.dp else 12.dp, if (isTv) playFocusRequester else null, isTv, if (isTv) bodyFocusRequester else null)
+                            Style2HeroActions(secondary, if (landscape && vodRef == null) "搜索播放" else "播放", onPlay, landscape, if (compact) 8.dp else 12.dp, if (isTv) playFocusRequester else null, isTv, if (isTv) bodyFocusRequester else null, if (isTv) backFocusRequester else null)
                         }
                         Box(Modifier.matchParentSize()) {
                             if (!landscape) heroBackdrop(Modifier.fillMaxSize(), width)
@@ -634,6 +646,7 @@ internal fun TmdbStyle2Page(
                 .padding(top = 9.dp, start = navGutter, end = navGutter, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.widthIn(min = 40.dp, max = backMaxWidth).height(40.dp).clip(CircleShape)
                     .background(Color.White.copy(alpha = .14f)).border(1.dp, Color.White.copy(alpha = .32f), CircleShape)
+                    .then(if (isTv) Modifier.focusRequester(backFocusRequester).tvDownFocus(playFocusRequester) else Modifier)
                     .clickable(onClick = onBack).padding(horizontal = if (pinned) 12.dp else 9.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Style2BackGlyph, "返回", tint = Color.White, modifier = Modifier.size(20.dp))
@@ -643,9 +656,9 @@ internal fun TmdbStyle2Page(
                 }
                 Spacer(Modifier.weight(1f))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    trailers.firstOrNull()?.let { trailer -> Style2NavButton(Style2TrailerGlyph, "播放预告片") { onTrailer(trailer) } }
+                    trailers.firstOrNull()?.let { trailer -> Style2NavButton(Style2TrailerGlyph, "播放预告片", { onTrailer(trailer) }, if (isTv) playFocusRequester else null) }
                     if (favoriteRef != null) Style2NavButton(if (favoriteSaved) Style2BookmarkFilledGlyph else Style2BookmarkGlyph,
-                        if (favoriteSaved) "取消收藏" else "收藏", toggleFavorite)
+                        if (favoriteSaved) "取消收藏" else "收藏", toggleFavorite, if (isTv) playFocusRequester else null)
                 }
             }
             picker?.let { request -> Style2PickerMenu(request, pickerHaze, pageOrigin, contentInsets) { picker = null } }
@@ -656,7 +669,7 @@ internal fun TmdbStyle2Page(
 }
 
 @Composable
-private fun Style2HeroActions(actions: List<Style2HeroAction>, playLabel: String, onPlay: () -> Unit, landscape: Boolean, margin: Dp, playFocusRequester: FocusRequester? = null, tv: Boolean = false, downFocusRequester: FocusRequester? = null) {
+private fun Style2HeroActions(actions: List<Style2HeroAction>, playLabel: String, onPlay: () -> Unit, landscape: Boolean, margin: Dp, playFocusRequester: FocusRequester? = null, tv: Boolean = false, downFocusRequester: FocusRequester? = null, upFocusRequester: FocusRequester? = null) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = margin)) {
         val secondaryWidth = minOf((actions.size * 39).dp, (maxWidth - 100.dp).coerceAtLeast(40.dp))
         val playWidth = (maxWidth - secondaryWidth - 12.dp).coerceIn(88.dp, if (tv) 150.dp else 180.dp)
@@ -664,7 +677,7 @@ private fun Style2HeroActions(actions: List<Style2HeroAction>, playLabel: String
             Row(Modifier.width(playWidth).height(if (tv) 40.dp else 44.dp).clip(CircleShape).background(Color.White.copy(alpha = .125f))
                 .border(1.dp, Color.White.copy(alpha = .125f), CircleShape)
                 .then(if (playFocusRequester != null) Modifier.focusRequester(playFocusRequester) else Modifier)
-                .tvDownFocus(downFocusRequester).clickable(onClick = onPlay),
+                .tvDownFocus(downFocusRequester).tvUpFocus(upFocusRequester).clickable(onClick = onPlay),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Style2PlayGlyph, null, tint = Color.White.copy(alpha = .95f), modifier = Modifier.size(18.dp))
                 Text(playLabel, color = Color.White.copy(alpha = .95f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -674,7 +687,7 @@ private fun Style2HeroActions(actions: List<Style2HeroAction>, playLabel: String
                 Row(Modifier.width(secondaryWidth).height(if (tv) 40.dp else 44.dp).clip(CircleShape).background(Color.White.copy(alpha = .125f))
                     .border(1.dp, Color.White.copy(alpha = .125f), CircleShape).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     actions.forEachIndexed { index, action ->
-                        Box(Modifier.width(39.dp).height(if (tv) 40.dp else 44.dp).tvDownFocus(downFocusRequester).clickable(onClick = action.onClick), Alignment.Center) {
+                        Box(Modifier.width(39.dp).height(if (tv) 40.dp else 44.dp).tvDownFocus(downFocusRequester).tvUpFocus(upFocusRequester).clickable(onClick = action.onClick), Alignment.Center) {
                             if (index > 0) Box(Modifier.align(Alignment.CenterStart).width(1.dp).height(17.dp).background(Color.White.copy(alpha = .11f)))
                             Icon(action.icon, action.label, tint = Color.White.copy(alpha = .95f), modifier = Modifier.size(18.dp))
                         }
@@ -686,9 +699,9 @@ private fun Style2HeroActions(actions: List<Style2HeroAction>, playLabel: String
 }
 
 @Composable
-private fun Style2NavButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun Style2NavButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, downFocusRequester: FocusRequester? = null) {
     Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = .14f))
-        .border(1.dp, Color.White.copy(alpha = .32f), CircleShape).clickable(onClick = onClick), Alignment.Center) {
+        .border(1.dp, Color.White.copy(alpha = .32f), CircleShape).tvDownFocus(downFocusRequester).clickable(onClick = onClick), Alignment.Center) {
         Icon(icon, label, tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }

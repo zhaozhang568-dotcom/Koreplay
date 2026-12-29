@@ -158,11 +158,10 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                 PlaybackPrefs.autoFallback
             ) {
                 if (fallbackTimer.expired(android.os.SystemClock.elapsedRealtime(), position, playbackStarted, PlaybackPrefs.fallbackWait)) {
-                    // 起播/缓冲超时先换内核重试同一地址（电视默认内核与手机不同，
-                    // 同一源手机能播电视卡住多是内核问题），内核都试过再换站源
-                    if (!autoSwitchEngine()) {
-                        onPlaybackError?.invoke(req, position.takeIf { it > 0 } ?: req.startPositionMs)
-                    }
+                    // 起播/缓冲超时多是网络/源慢，不是内核打不开：不强行换内核
+                    // （110 回归：慢缓冲被反复切 MPV/IJK 原生内核，电视上普遍崩），
+                    // 按原流程交详情页换线路/站源；真报错才先换内核（见 errorWatchdog）。
+                    onPlaybackError?.invoke(req, position.takeIf { it > 0 } ?: req.startPositionMs)
                 }
             } else {
                 fallbackTimer.reset()
@@ -704,8 +703,20 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     var userStartedPlayback by mutableStateOf(false)
         private set
 
-    /** 起播：同一个 videoView 反复换地址，不新建实例 */
+    /** 起播入口兜底：内核/原生库异常不能崩进程，失败停在详情提示换源 */
     fun play(requestIn: PlayRequest) {
+        try {
+            playInner(requestIn)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            message = PLAYBACK_ERROR_HINT
+            runCatching { releasePlayer() }
+        }
+    }
+
+    /** 起播：同一个 videoView 反复换地址，不新建实例 */
+    private fun playInner(requestIn: PlayRequest) {
         // Emby 音轨是 DTS/TrueHD/AC3/EAC3 等系统解码器解不了的编码时，地址带
         // yingshiche_mpv=1 历史标记（经节点中继时是编码后的 %3D/%253D）：
         // 只把这一集切到 EXO 并强制 FFmpeg 音频软解优先（不写 Hawk、不改
@@ -2591,11 +2602,13 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         if (current.isLive || !PlaybackPrefs.autoSwitchEngine) return false
         triedEngines.add(engine)
         // Emby 风险音轨：MPV 对 https MKV 实测播不了，排最后；IJK（FFmpeg 内核）先兜底
-        val order = if (current.requestId == embyFfmpegRequestId) listOf(2, 1, 3) else listOf(2, 3, 1)
+        // 自动换内核只在 EXO/MPV 间轮换：IJK 原生库在部分电视上直接崩进程，
+        // 自动流程不碰，留手动切换。MPV 的 libmpv 在 media3 插件里，
+        // 插件没挂上时切过去同样崩，必须先查能力（此前 MPV 无条件放行）。
+        val order = listOf(2, 3)
         val next = order.firstOrNull { candidate ->
-            candidate !in triedEngines && (candidate == 3 ||
-                com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability(
-                    if (candidate == 1) "ijk" else "media3"))
+            candidate !in triedEngines &&
+                com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability("media3")
         } ?: return false
         val fromName = when (engine) { 1 -> "IJK"; 3 -> "MPV"; else -> "EXO" }
         val toName = when (next) { 1 -> "IJK"; 3 -> "MPV"; else -> "EXO" }

@@ -952,7 +952,7 @@ private fun InlineChrome(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ShadowIcon(Icons.Rounded.Tv, "投屏", 32.dp, 18.dp) { onOpen(PlayerSheet.Cast) }
+                if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) ShadowIcon(Icons.Rounded.Tv, "投屏", 32.dp, 18.dp) { onOpen(PlayerSheet.Cast) }
                 ShadowIcon(Icons.Rounded.Link, "播放地址", 32.dp, 18.dp) { onOpen(PlayerSheet.Url) }
                 if (session.canReparse) {
                     ShadowIcon(Icons.AutoMirrored.Rounded.AltRoute, "解析线路", 32.dp, 18.dp) { onOpen(PlayerSheet.Parse) }
@@ -975,8 +975,8 @@ private fun InlineChrome(
             onNext = onNext,
         )
 
-        // 画中画入口：非全屏中央右侧，按钮/图标尺寸为 38/22
-        Box(
+        // 画中画入口：非全屏中央右侧，按钮/图标尺寸为 38/22（TV 版去掉）
+        if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) Box(
             Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 12.dp)
@@ -1214,14 +1214,14 @@ private fun FullscreenChrome(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OverlayCircle(Icons.Rounded.PictureInPicture, "画中画", 36.dp, 21.dp, onClick = onPip)
+                    if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) OverlayCircle(Icons.Rounded.PictureInPicture, "画中画", 36.dp, 21.dp, onClick = onPip)
                     OverlayCircleDm(
                         danmakuOn = session.danmakuOn,
                         size = 36.dp,
                         iconSize = 21.dp,
                         onClick = { session.toggleDanmaku() },
                     )
-                    OverlayCircle(Icons.Rounded.Tv, "投屏", 36.dp, 21.dp) { onOpen(PlayerSheet.Cast) }
+                    if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) OverlayCircle(Icons.Rounded.Tv, "投屏", 36.dp, 21.dp) { onOpen(PlayerSheet.Cast) }
                     OverlayCircle(
                         icon = if (session.engine == 1) Icons.Rounded.SmartDisplay else Icons.Rounded.SurroundSound,
                         label = "切换播放器",
@@ -1483,7 +1483,7 @@ private fun SideRails(
                     .padding(5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                RailButton(
+                if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) RailButton(
                     icon = if (locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                     label = if (locked) "解锁控件" else "锁定控件",
                     active = locked,

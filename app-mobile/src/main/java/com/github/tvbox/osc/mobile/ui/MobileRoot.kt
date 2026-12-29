@@ -817,7 +817,7 @@ fun MobileRoot() {
         }
     }
 
-    // TV 扫码推送：手机扫电视推送码发来的接口/直播/视频，在这里落到现有流程
+    // TV 扫码推送：手机扫电视推送码发来的接口/直播/视频/弹幕，在这里落到现有流程
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             com.github.tvbox.osc.mobile.ui.tv.TvPushBus.pending.filterNotNull().collectLatest { request ->
@@ -851,6 +851,11 @@ fun MobileRoot() {
                         page = Page.Tabs
                         tab = Tab.Channel
                         Toast.makeText(context, "已登记推送的直播源", Toast.LENGTH_SHORT).show()
+                    }
+                    "danmaku" -> {
+                        com.github.tvbox.osc.mobile.ui.settings.DanmakuServiceConfig
+                            .danmakuShellBaseFilled = request.content
+                        Toast.makeText(context, "已保存推送的弹幕地址", Toast.LENGTH_SHORT).show()
                     }
                     else -> {
                         page = Page.Tabs

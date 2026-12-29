@@ -359,6 +359,8 @@ fun SettingsScreen(
                     value = "本地备份 · WebDAV", onClick = guard(onBackupSync))
                 SettingsRow(icon = Icons.Rounded.Download, iconColor = SettingsTint.Blue, title = "下载与缓存",
                     value = "手动下载 · 离线播放", onClick = guard(onDownloads))
+                // TV 版去掉防杀进程和后台运行设置（电视上没用）；手机保留
+                if (!tvMode) {
                 SettingsRow(icon = Icons.Rounded.Shield, iconColor = SettingsTint.Green, title = "防杀进程",
                     value = remember(keepAliveVersion) {
                         val ka = com.github.tvbox.osc.mobile.data.keepalive.KeepAlive
@@ -372,6 +374,7 @@ fun SettingsScreen(
                 SettingsRow(icon = Icons.Rounded.Shield, iconColor = SettingsTint.Teal, title = "后台运行设置",
                     value = "自启动 · 后台放行",
                     onClick = guard { com.github.tvbox.osc.mobile.data.keepalive.KeepAlive.openBackgroundSettings(context) })
+                }
                 SettingsRow(icon = Icons.Rounded.CleaningServices, iconColor = SettingsTint.Teal, title = "存储与缓存",
                     value = cacheSize ?: "计算中…",
                     onClick = guard(onCacheManage),

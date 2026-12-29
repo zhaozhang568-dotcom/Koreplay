@@ -50,6 +50,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -67,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.tvbox.osc.mobile.ui.component.ColorPickerDialog
 import com.github.tvbox.osc.player.danmu.DanmuStyle
 import com.github.tvbox.osc.util.DanmuHelper
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** 一套可一键替换的随机色池 */
@@ -368,7 +372,7 @@ private fun IntArray.mixColor(): Int {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DanmakuStyleEditor(state: DanmakuStyleState, modifier: Modifier = Modifier, showReset: Boolean = true) {
+fun DanmakuStyleEditor(state: DanmakuStyleState, modifier: Modifier = Modifier, showReset: Boolean = true, autoFocusSelectedFont: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     val accent = com.github.tvbox.osc.mobile.ui.settings.settingsAccent()
     val context = LocalContext.current
@@ -381,6 +385,18 @@ fun DanmakuStyleEditor(state: DanmakuStyleState, modifier: Modifier = Modifier, 
     // 编辑目标：渐变第 n 组（-1 = 新增）
     var editGradientIndex by remember { mutableStateOf<Int?>(null) }
     var deleteFont by remember { mutableStateOf<DanmakuFont?>(null) }
+    // TV 设置页打开时焦点稳定落在当前选中的字体项，不在字体与输入框之间跳
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    val selectedFontFocus = remember { FocusRequester() }
+    var selectedFontFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(isTv, autoFocusSelectedFont) {
+        if (!isTv || !autoFocusSelectedFont) return@LaunchedEffect
+        repeat(8) {
+            if (selectedFontFocused) return@LaunchedEffect
+            runCatching { selectedFontFocus.requestFocus() }
+            delay(200)
+        }
+    }
 
     val pickFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -492,6 +508,10 @@ fun DanmakuStyleEditor(state: DanmakuStyleState, modifier: Modifier = Modifier, 
                 selected = state.font == font.key,
                 onClick = { state.updateFont(font.key) },
                 onDelete = if (font.imported) ({ deleteFont = font }) else null,
+                focusRequester = if (autoFocusSelectedFont && state.font == font.key) selectedFontFocus else null,
+                onFocusChanged = if (autoFocusSelectedFont && state.font == font.key) {
+                    { focused: Boolean -> selectedFontFocused = focused }
+                } else null,
             )
         }
         OutlinedButton(
@@ -825,7 +845,7 @@ private fun GradientChip(stops: List<Int>, onClick: () -> Unit, onLongClick: () 
 }
 
 @Composable
-private fun FontRow(font: DanmakuFont, selected: Boolean, onClick: () -> Unit, onDelete: (() -> Unit)?) {
+private fun FontRow(font: DanmakuFont, selected: Boolean, onClick: () -> Unit, onDelete: (() -> Unit)?, focusRequester: FocusRequester? = null, onFocusChanged: ((Boolean) -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
     val accent = com.github.tvbox.osc.mobile.ui.settings.settingsAccent()
     val family = remember(font.key) {
@@ -836,6 +856,8 @@ private fun FontRow(font: DanmakuFont, selected: Boolean, onClick: () -> Unit, o
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) accent.copy(alpha = 0.10f) else Color.Transparent)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .then(if (onFocusChanged != null) Modifier.onFocusChanged { onFocusChanged(it.isFocused) } else Modifier)
             .clickable(onClick = onClick)
             .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

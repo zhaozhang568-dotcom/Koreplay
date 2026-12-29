@@ -156,6 +156,7 @@ import com.github.tvbox.osc.mobile.data.VodItem
 import com.github.tvbox.osc.mobile.data.HomeViewModel
 import com.github.tvbox.osc.mobile.data.LoadPhase
 import com.github.tvbox.osc.mobile.data.isRecommendOnlySource
+import com.github.tvbox.osc.mobile.data.isDoubanRecommendItem
 import com.github.tvbox.osc.mobile.ui.detail.DetailScreen
 import com.github.tvbox.osc.mobile.ui.glass.GlassSurface
 import com.github.tvbox.osc.mobile.ui.home.HomeScreen
@@ -1207,7 +1208,7 @@ fun MobileRoot() {
                     com.github.tvbox.osc.mobile.data.action.MobileActionHandler.handle(
                         item = item,
                         source = actionSource,
-                        onRefresh = { homeVm.refresh() },
+                        onRefresh = { homeVm.refreshAfterAction() },
                         onOpenWebview = { url, title ->
                             enterWebview(url, title)
                         },
@@ -1222,6 +1223,19 @@ fun MobileRoot() {
                             page = Page.Search
                         },
                     )
+                }
+            }
+            // 豆瓣荐片点片不进详情/不下钻，直接全站搜索全部可播放站源（照电视端）
+            item.isDoubanRecommendItem(
+                com.github.tvbox.osc.api.ApiConfig.get().getSource(item.sourceKey.ifEmpty { homeState.sourceKey }),
+            ) -> {
+                detailVm.cancelOpening()
+                val title = item.name.replace(Regex("<[^>]*>"), "").trim()
+                if (title.isNotBlank()) {
+                    searchVm.onInput(title)
+                    searchVm.search(title, allSources = true)
+                    navForward = true
+                    page = Page.Search
                 }
             }
             item.isCategoryEntry -> {
@@ -2793,7 +2807,7 @@ fun MobileRoot() {
                         val boundName = preferred?.sourceName.orEmpty()
                         fun goSearch() {
                             searchVm.onInput(meta.title)
-                            searchVm.search(meta.title)
+                            searchVm.search(meta.title, allSources = true)
                             navForward = true
                             tmdbStack = emptyList()
                             page = Page.Search

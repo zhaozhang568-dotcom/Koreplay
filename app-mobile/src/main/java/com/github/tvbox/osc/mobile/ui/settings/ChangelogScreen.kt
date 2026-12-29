@@ -1,6 +1,7 @@
 package com.github.tvbox.osc.mobile.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,11 +30,13 @@ import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.mobile.ui.adaptive.horizontalSafePadding
 import com.github.tvbox.osc.mobile.ui.adaptive.readableWidth
 
-/** 更新日志：全部 git 提交按日期分组，时间线样式 */
+/** 更新日志：按当前端过滤（本端 + 共用），按日期分组，时间线样式 */
 @Composable
 fun ChangelogScreen(onBack: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val grouped = ChangelogData.entries.groupBy { it.date }
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    val visibleEntries = ChangelogData.entriesFor(isTv)
+    val grouped = visibleEntries.groupBy { it.date }
     SettingsListPage(title = "更新日志", onBack = onBack) {
         LazyColumn(
             Modifier
@@ -45,7 +48,7 @@ fun ChangelogScreen(onBack: () -> Unit) {
             item {
                 Column(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, bottom = 12.dp)) {
                     Text(
-                        "v${ChangelogData.entries.firstOrNull()?.date ?: ""} 以来共 ${ChangelogData.entries.size} 次更新",
+                        "v${visibleEntries.firstOrNull()?.date ?: ""} 以来共 ${visibleEntries.size} 次更新",
                         fontSize = 13.sp,
                         color = scheme.onSurfaceVariant,
                     )
@@ -76,7 +79,11 @@ fun ChangelogScreen(onBack: () -> Unit) {
                 items(entries.size, key = { entries[it].hash }) { index ->
                     val entry = entries[index]
                     val last = index == entries.lastIndex
-                    Row(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(if (isTv) Modifier.clickable { } else Modifier),
+                    ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(
                                 Modifier

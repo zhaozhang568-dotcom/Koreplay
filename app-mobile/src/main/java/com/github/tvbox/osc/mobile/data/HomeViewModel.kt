@@ -335,6 +335,22 @@ class HomeViewModel : ViewModel() {
         viewModelScope.launch { loadList(refresh = true) }
     }
 
+    /**
+     * action 伪条目（盘搜开关等）执行后刷新：清掉分类/分区/首页内容缓存再重拉，
+     * 不然开关状态翻了，列表还吃旧缓存显示旧状态；分区预览一并标脏重拉。
+     */
+    fun refreshAfterAction() {
+        categoryCache.clear()
+        staleFeeds.clear()
+        _state.value.sourceKey.takeIf { it.isNotEmpty() }?.let { SourceViewModel.clearSortCache(it) }
+        if (_state.value.sections.isNotEmpty()) {
+            _state.update { s ->
+                s.copy(sections = s.sections.mapValues { (_, section) -> section.copy(phase = LoadPhase.Loading) })
+            }
+        }
+        refresh()
+    }
+
     /** 按 key 换首页站源 */
     fun switchSiteByKey(key: String) {
         if (key == _state.value.sourceKey) return

@@ -15,6 +15,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -86,11 +87,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -162,6 +170,10 @@ fun LivePlayerView(
     var interact by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val isTv = rememberIsTv()
+    // TV 全屏真全屏：控件自动隐藏后焦点落回根节点接遥控按键，唤出后焦点落播放键
+    val rootFocus = remember { FocusRequester() }
+    val chromeFocus = remember { FocusRequester() }
+    val unlockFocus = remember { FocusRequester() }
 
     LaunchedEffect(isTv) { if (isTv) controls = true }
     LaunchedEffect(fullscreen) {
@@ -171,10 +183,27 @@ fun LivePlayerView(
             panel = FullPanel.None
         }
     }
-    LaunchedEffect(controls, interact, panel, seekPreview, player.playing) {
-        if (!isTv && controls && panel == FullPanel.None && seekPreview < 0f && player.playing) {
+    // TV 内嵌保持控件常显方便遥控进全屏；TV 全屏和手机一样自动隐藏，只留画面，
+    // 进度条和底部选项一起收起，按遥控任意方向/确认键再唤出（见根节点按键处理）。
+    LaunchedEffect(controls, interact, panel, seekPreview, player.playing, fullscreen, isTv) {
+        if (controls && panel == FullPanel.None && seekPreview < 0f && player.playing &&
+            (!isTv || fullscreen)
+        ) {
             delay(if (fullscreen) 3500 else 4500)
             controls = false
+        }
+    }
+    // 控件隐藏后把焦点收回根节点，否则焦点随控件移除而丢失，遥控按键无处可达、唤不出控件
+    LaunchedEffect(controls, panel, fullscreen, isTv, pip) {
+        if (isTv && fullscreen && !pip && !controls && panel == FullPanel.None) {
+            runCatching { rootFocus.requestFocus() }
+        }
+    }
+    // 控件唤出/进全屏时焦点落播放键（锁定态落解锁按钮），方向键可直接选底部选项
+    LaunchedEffect(controls, locked, fullscreen, isTv, pip) {
+        if (isTv && fullscreen && !pip && controls) {
+            delay(60)
+            runCatching { (if (locked) unlockFocus else chromeFocus).requestFocus() }
         }
     }
     LaunchedEffect(hud) {
@@ -202,6 +231,41 @@ fun LivePlayerView(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = TvFocusIndication(Color.White),
                 ) { actions.toggleFullscreen() } else Modifier,
+            )
+            .then(
+                if (isTv && fullscreen && !pip) Modifier
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) {
+                            false
+                        } else {
+                            val wakeKey = event.key == Key.DirectionUp ||
+                                event.key == Key.DirectionDown ||
+                                event.key == Key.DirectionLeft ||
+                                event.key == Key.DirectionRight ||
+                                event.key == Key.DirectionCenter ||
+                                event.key == Key.Enter ||
+                                event.key == Key.NumPadEnter ||
+                                event.key == Key.Menu ||
+                                event.key == Key.MediaPlayPause
+                            when {
+                                // 控件已隐藏：第一下按键只唤出控件，不误触发播放/换台
+                                !controls && panel == FullPanel.None && wakeKey -> {
+                                    controls = true
+                                    interact++
+                                    true
+                                }
+                                // 控件显示中：按键顺延自动隐藏，不拦截原有焦点移动/确认
+                                controls && wakeKey -> {
+                                    interact++
+                                    false
+                                }
+                                else -> false
+                            }
+                        }
+                    }
+                    .focusRequester(rootFocus)
+                    .focusable()
+                else Modifier,
             ),
     ) {
         AndroidView(
@@ -273,6 +337,7 @@ fun LivePlayerView(
                     },
                     onPip = { com.github.tvbox.osc.mobile.ui.player.PipController.enter(context) },
                     onCast = onOpenCast,
+                    playFocusRequester = if (isTv) chromeFocus else null,
                 )
                 AnimatedVisibility(
                     visible = locked && controls,
@@ -282,6 +347,7 @@ fun LivePlayerView(
                 ) {
                     Row(
                         Modifier
+                            .then(if (isTv) Modifier.focusRequester(unlockFocus) else Modifier)
                             .padding(start = sideInset() + 20.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(Color(0x99101418))
@@ -385,6 +451,7 @@ private fun FullscreenChrome(
     onLock: () -> Unit,
     onPip: () -> Unit,
     onCast: () -> Unit,
+    playFocusRequester: FocusRequester? = null,
 ) {
     val side = sideInset()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -444,7 +511,12 @@ private fun FullscreenChrome(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TransportButton(Icons.Rounded.SkipPrevious, 48.dp, actions.canPrevious(), actions.previous)
-                TransportButton(if (player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, 60.dp, true) { player.togglePlay() }
+                TransportButton(
+                    if (player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    60.dp,
+                    true,
+                    modifier = if (playFocusRequester != null) Modifier.focusRequester(playFocusRequester) else Modifier,
+                ) { player.togglePlay() }
                 TransportButton(Icons.Rounded.SkipNext, 48.dp, actions.canNext(), actions.next)
             }
 
@@ -979,9 +1051,15 @@ private fun ChromeIcon(icon: ImageVector, desc: String, enabled: Boolean = true,
 }
 
 @Composable
-private fun TransportButton(icon: ImageVector, size: Dp, enabled: Boolean, onClick: () -> Unit) {
+private fun TransportButton(
+    icon: ImageVector,
+    size: Dp,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     Box(
-        Modifier
+        modifier
             .size(size)
             .alpha(if (enabled) 1f else 0.35f)
             .clip(CircleShape)

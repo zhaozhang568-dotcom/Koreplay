@@ -253,20 +253,20 @@ private fun LoginForm(
                 .clip(RoundedCornerShape(percent = 50))
                 .background(Brush.radialGradient(listOf(CinemaRed.copy(alpha = 0.18f), Color.Transparent))),
         )
-        // TV：登录框是居中小窗口卡片，宽随屏自适应（约屏宽 44%，上限 460dp），
+        // TV：登录框是居中小窗口卡片，宽随屏自适应（约屏宽 34%，上限 380dp），
         // 不再拉满整屏；手机保持原全屏表单。
-        val tvCardWidth = (maxWidth * 0.44f).coerceIn(320.dp, 460.dp)
-            .coerceAtMost((maxWidth - 64.dp).coerceAtLeast(280.dp))
+        val tvCardWidth = (maxWidth * 0.34f).coerceIn(280.dp, 380.dp)
+            .coerceAtMost((maxWidth - 64.dp).coerceAtLeast(260.dp))
         Column(
             if (tvMode) {
                 Modifier
                     .width(tvCardWidth)
-                    .heightIn(max = (maxHeight - 48.dp).coerceAtLeast(320.dp))
-                    .clip(RoundedCornerShape(28.dp))
+                    .heightIn(max = (maxHeight - 48.dp).coerceAtLeast(300.dp))
+                    .clip(RoundedCornerShape(24.dp))
                     .background(CinemaCard.copy(alpha = 0.94f))
-                    .border(1.dp, CinemaLine, RoundedCornerShape(28.dp))
+                    .border(1.dp, CinemaLine, RoundedCornerShape(24.dp))
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 32.dp, vertical = 26.dp)
+                    .padding(horizontal = 24.dp, vertical = 18.dp)
             } else {
                 Modifier
                     .readableWidth()
@@ -279,18 +279,18 @@ private fun LoginForm(
             // 品牌区
             Box(
                 Modifier
-                    .size(if (tvMode) 52.dp else 64.dp)
+                    .size(if (tvMode) 40.dp else 64.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(Brush.linearGradient(listOf(CinemaGold, CinemaRed))),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Movie, null, tint = Color.White, modifier = Modifier.size(if (tvMode) 28.dp else 34.dp))
+                Icon(Icons.Rounded.Movie, null, tint = Color.White, modifier = Modifier.size(if (tvMode) 22.dp else 34.dp))
             }
-            Spacer(Modifier.height(if (tvMode) 14.dp else 20.dp))
-            Text("影视车内部专用", fontSize = if (tvMode) 26.sp else 30.sp, fontWeight = FontWeight.Bold, color = CinemaText)
+            Spacer(Modifier.height(if (tvMode) 10.dp else 20.dp))
+            Text("影视车内部专用", fontSize = if (tvMode) 22.sp else 30.sp, fontWeight = FontWeight.Bold, color = CinemaText)
             Spacer(Modifier.height(8.dp))
-            Text("好戏开场 · 请登录后使用", fontSize = 15.sp, color = CinemaMuted)
-            Spacer(Modifier.height(if (tvMode) 22.dp else 36.dp))
+            Text("好戏开场 · 请登录后使用", fontSize = if (tvMode) 13.sp else 15.sp, color = CinemaMuted)
+            Spacer(Modifier.height(if (tvMode) 16.dp else 36.dp))
 
             OutlinedTextField(
                 value = user,
@@ -300,7 +300,7 @@ private fun LoginForm(
                 singleLine = true,
                 shape = fieldShape,
                 colors = fieldColors,
-                modifier = Modifier.fillMaxWidth().focusRequester(userFocus),
+                modifier = Modifier.fillMaxWidth().then(if (tvMode) Modifier.height(52.dp) else Modifier).focusRequester(userFocus),
             )
             Spacer(Modifier.height(14.dp))
             OutlinedTextField(
@@ -313,7 +313,7 @@ private fun LoginForm(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 shape = fieldShape,
                 colors = fieldColors,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(if (tvMode) Modifier.height(52.dp) else Modifier),
             )
             Spacer(Modifier.height(14.dp))
             OutlinedTextField(
@@ -325,7 +325,7 @@ private fun LoginForm(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 shape = fieldShape,
                 colors = fieldColors,
-                modifier = Modifier.fillMaxWidth().focusRequester(imeiFocus),
+                modifier = Modifier.fillMaxWidth().then(if (tvMode) Modifier.height(52.dp) else Modifier).focusRequester(imeiFocus),
             )
             if (tvMode) {
                 Spacer(Modifier.height(6.dp))
@@ -340,7 +340,7 @@ private fun LoginForm(
                 Spacer(Modifier.height(14.dp))
                 Text(error!!, fontSize = 13.sp, color = Color(0xFFFF8F86))
             }
-            Spacer(Modifier.height(if (tvMode) 20.dp else 28.dp))
+            Spacer(Modifier.height(if (tvMode) 14.dp else 28.dp))
             Button(
                 onClick = {
                     when {
@@ -367,7 +367,7 @@ private fun LoginForm(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .height(if (tvMode) 48.dp else 56.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(
                         Brush.horizontalGradient(
@@ -378,7 +378,7 @@ private fun LoginForm(
             ) {
                 Text(if (busy) "登录中…" else "登 录", fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(if (tvMode) 14.dp else 28.dp))
             Text(
                 "仅限内部成员使用",
                 fontSize = 12.sp,

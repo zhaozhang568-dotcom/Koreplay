@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -39,6 +42,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.github.tvbox.osc.mobile.plugins.*
 import com.github.tvbox.osc.mobile.ui.theme.themedShape
+import com.github.tvbox.osc.mobile.ui.tv.LocalTvMode
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -437,7 +441,7 @@ private fun MarketSearchBar(query: String, onChange: (String) -> Unit, modifier:
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         trailing = if (query.isNotEmpty()) {
             {
-                IconButton(onClick = { onChange("") }, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = { onChange("") }, modifier = Modifier.size(34.dp).pluginTvFocus(CircleShape, scale = 1.08f)) {
                     Icon(Icons.Rounded.Close, "清除搜索", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -496,6 +500,7 @@ private fun ArchitecturePicker(value: String, choices: List<String>, onChange: (
             onClick = { expanded = true },
             shape = CircleShape,
             color = colors.surfaceContainer,
+            modifier = Modifier.pluginTvFocus(CircleShape, scale = 1.05f),
         ) {
             Row(Modifier.padding(start = 11.dp, end = 7.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Memory, null, Modifier.size(14.dp), tint = colors.primary)
@@ -507,6 +512,7 @@ private fun ArchitecturePicker(value: String, choices: List<String>, onChange: (
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             choices.forEach { choice ->
                 DropdownMenuItem(
+                    modifier = Modifier.pluginTvFocus(themedShape(8.dp), scale = 1f),
                     text = { Text(choice, fontWeight = if (choice == value) FontWeight.SemiBold else FontWeight.Normal) },
                     onClick = { expanded = false; onChange(choice) },
                     trailingIcon = if (choice == value) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = colors.primary) }) else null,
@@ -526,6 +532,23 @@ private fun MarketEntries(
     onDetails: (MarketEntry) -> Unit,
     onInstall: (MarketEntry, MarketVersion) -> Unit,
 ) {
+    // TV 打开市场焦点直接落第一张卡，遥控不用先盲按方向键找光标；只落一次，
+    // 之后切分类/搜索不抢焦点。
+    val tvMode = LocalTvMode.current
+    val firstFocus = remember { FocusRequester() }
+    var initialFocusDone by remember { mutableStateOf(false) }
+    LaunchedEffect(tvMode, entries.isNotEmpty()) {
+        if (tvMode && entries.isNotEmpty() && !initialFocusDone) {
+            // 首卡可能还没完成布局，请求不到就隔帧重试几次。
+            repeat(10) {
+                if (runCatching { firstFocus.requestFocus() }.getOrDefault(false)) {
+                    initialFocusDone = true
+                    return@LaunchedEffect
+                }
+                delay(50)
+            }
+        }
+    }
     if (entries.isEmpty()) {
         Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             PluginCard(Modifier.fillMaxWidth().padding(vertical = 8.dp), radius = 18.dp) {
@@ -542,8 +565,9 @@ private fun MarketEntries(
             contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(entries, key = { it.id }) { entry ->
+            itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
                 MarketEntryCard(
+                    modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
                     entry = entry,
                     state = state,
                     selected = entry.id == selectedId,
@@ -558,6 +582,7 @@ private fun MarketEntries(
 
 @Composable
 private fun MarketEntryCard(
+    modifier: Modifier = Modifier,
     entry: MarketEntry,
     state: PluginMarketState,
     selected: Boolean,
@@ -578,7 +603,7 @@ private fun MarketEntryCard(
     val containerColor = if (selected) colors.primary.copy(alpha = if (pluginUiDark()) 0.16f else 0.06f) else colors.surfaceContainer
 
     PluginCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         radius = 18.dp,
         color = containerColor,
         selected = selected,
@@ -889,7 +914,7 @@ private fun MarketSourceDialog(
                         Text("首页更新提醒", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
                         Text("关闭后仍可在市场和插件管理中查看更新", fontSize = 11.sp, lineHeight = 15.sp, color = colors.onSurfaceVariant)
                     }
-                    Switch(checked = state.homeUpdateNoticesEnabled, onCheckedChange = onHomeUpdateNoticesChange)
+                    Switch(checked = state.homeUpdateNoticesEnabled, onCheckedChange = onHomeUpdateNoticesChange, modifier = Modifier.pluginTvFocus(CircleShape, scale = 1f))
                 }
             }
 
@@ -905,11 +930,11 @@ private fun MarketSourceDialog(
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (address.isNotEmpty()) {
-                            IconButton(onClick = { address = "" }, modifier = Modifier.size(34.dp)) {
+                            IconButton(onClick = { address = "" }, modifier = Modifier.size(34.dp).pluginTvFocus(CircleShape, scale = 1.08f)) {
                                 Icon(Icons.Rounded.Close, "清空地址", Modifier.size(17.dp), tint = colors.onSurfaceVariant)
                             }
                         }
-                        IconButton(onClick = { readClipboard()?.let { address = it } }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { readClipboard()?.let { address = it } }, modifier = Modifier.size(36.dp).pluginTvFocus(CircleShape, scale = 1.08f)) {
                             Icon(Icons.Rounded.ContentPaste, "粘贴市场地址", Modifier.size(18.dp), tint = colors.primary)
                         }
                     }
@@ -946,11 +971,11 @@ private fun MarketSourceDialog(
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (prefix.isNotEmpty()) {
-                            IconButton(onClick = { prefix = "" }, modifier = Modifier.size(34.dp)) {
+                            IconButton(onClick = { prefix = "" }, modifier = Modifier.size(34.dp).pluginTvFocus(CircleShape, scale = 1.08f)) {
                                 Icon(Icons.Rounded.Close, "清空前缀", Modifier.size(17.dp), tint = colors.onSurfaceVariant)
                             }
                         }
-                        IconButton(onClick = { readClipboard()?.let { prefix = it } }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { readClipboard()?.let { prefix = it } }, modifier = Modifier.size(36.dp).pluginTvFocus(CircleShape, scale = 1.08f)) {
                             Icon(Icons.Rounded.ContentPaste, "粘贴前缀", Modifier.size(18.dp), tint = colors.primary)
                         }
                     }

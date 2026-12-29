@@ -1,8 +1,9 @@
-// 手机包只 arm64，TV 单独包（-PtvPackage=true）才带 32 位库。
-def tvPackage = providers.gradleProperty('tvPackage').map { it == 'true' }.orElse(false).get()
 plugins {
     id 'com.android.library'
 }
+
+// 手机包只 arm64，TV 单独包（-PtvPackage=true）才带 32 位库。
+def tvPackage = providers.gradleProperty('tvPackage').map { it == 'true' }.orElse(false).get()
 
 android {
     compileSdk 37

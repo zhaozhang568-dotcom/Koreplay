@@ -149,6 +149,11 @@ fun SearchScreen(
     onBack: () -> Unit,
     onOpenItem: (VodItem) -> Unit,
 ) {
+    // TV 照 FeiPlay-TV 搜索页（左键盘右热搜+语音），不走现代/经典手机排版
+    if (com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) {
+        TvSearchScreen(vm, onBack, onOpenItem)
+        return
+    }
     if (com.github.tvbox.osc.mobile.ui.theme.isModernUi()) {
         com.github.tvbox.osc.mobile.ui.modern.ModernSearchScreen(vm, onBack, onOpenItem)
         return
@@ -1919,3 +1924,139 @@ private fun CompactSwitch(
 }
 /** 去除 HTML 标签 */
 private fun stripHtml(text: String): String = text.replace(Regex("<[^>]*>"), "")
+
+// ---- TV 搜索（FeiPlay-TV 式）：左字母键盘，右热搜海报/联想，关键字旁语音按钮 ----
+@Composable
+private fun TvSearchScreen(vm: SearchViewModel, onBack: () -> Unit, onOpenItem: (VodItem) -> Unit) {
+    val state by vm.state.collectAsState()
+    val scheme = MaterialTheme.colorScheme
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val voiceLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val text = result.data
+            ?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()?.trim().orEmpty()
+        if (text.isNotEmpty()) vm.search(text)
+    }
+    fun startVoice() {
+        val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "请说片名")
+        }
+        runCatching { voiceLauncher.launch(intent) }.onFailure {
+            android.widget.Toast.makeText(context, "电视未安装语音识别，请用字母键盘或手机扫码输入", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    Column(Modifier.fillMaxSize().background(scheme.background).padding(horizontal = 28.dp, vertical = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TvSearchKey("返回", Modifier.width(84.dp)) { onBack() }
+            Spacer(Modifier.width(16.dp))
+            TvSearchKey("语音搜索", Modifier.width(110.dp)) { startVoice() }
+            Spacer(Modifier.width(16.dp))
+            Text(
+                text = state.input.ifEmpty { "搜索视频…（片名首字母）" },
+                fontSize = 20.sp,
+                color = if (state.input.isEmpty()) scheme.onSurfaceVariant else scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TvSearchKey("搜索", Modifier.width(96.dp)) { vm.hideSuggestions(); vm.search() }
+        }
+        Spacer(Modifier.height(14.dp))
+        if (state.hasKeyword) {
+            Box(Modifier.fillMaxSize()) { LandscapeResultsView(state, vm, onOpenItem) }
+            return@Column
+        }
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            // 左：字母数字键盘，焦点路径几何移动，最右列右键进右侧热搜
+            Column(
+                Modifier.width(430.dp).fillMaxHeight()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(scheme.surfaceVariant.copy(alpha = 0.25f))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val keys = ('A'..'Z').map { it.toString() } + listOf("删除", "清空") +
+                    ('1'..'9').map { it.toString() } + listOf("0", "空格", "搜索")
+                keys.chunked(7).forEach { rowKeys ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowKeys.forEach { key ->
+                            TvSearchKey(key, Modifier.weight(1f).height(52.dp)) {
+                                when (key) {
+                                    "删除" -> vm.onInput(state.input.dropLast(1))
+                                    "清空" -> vm.clearInput()
+                                    "空格" -> vm.onInput(state.input + " ")
+                                    "搜索" -> { vm.hideSuggestions(); vm.search() }
+                                    else -> vm.onInput(state.input + key)
+                                }
+                            }
+                        }
+                        repeat(7 - rowKeys.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("输入片名首字母，右侧出联想；按「搜索」搜全部站源。", fontSize = 13.sp, color = scheme.onSurfaceVariant)
+                if (state.history.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("搜索历史", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
+                    Spacer(Modifier.height(8.dp))
+                    LandscapeHistoryChips(state.history.take(8), vm)
+                }
+            }
+            // 右：联想优先，否则热搜分类 + 海报
+            Column(
+                Modifier.weight(1f).fillMaxHeight()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(scheme.surfaceVariant.copy(alpha = 0.18f))
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                if (state.showSuggestions && state.suggestions.isNotEmpty()) {
+                    Text("联想", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
+                    Spacer(Modifier.height(10.dp))
+                    state.suggestions.forEach { suggestion ->
+                        TvSearchKey(suggestion, Modifier.fillMaxWidth().height(48.dp)) { vm.onSuggestionSelected(suggestion) }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                } else if (state.trending.loading) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 60.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = scheme.onSurfaceVariant)
+                    }
+                } else if (state.trending.error || state.trending.groups.isEmpty()) {
+                    TrendingFailureView(onReload = { vm.loadTrending(forceRefresh = true) })
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("热搜", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
+                        Spacer(Modifier.width(12.dp))
+                        Text("${currentTrendingItems(state).size} 项", fontSize = 13.sp, color = scheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    TrendingToolbar(state, vm)
+                    Spacer(Modifier.height(14.dp))
+                    TrendingContentSection(state, vm, isLandscape = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvSearchKey(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (focused) scheme.primary.copy(alpha = 0.18f) else scheme.surface.copy(alpha = 0.65f))
+            .border(if (focused) 2.5.dp else 1.dp, if (focused) scheme.primary else scheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, fontSize = 16.sp, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}

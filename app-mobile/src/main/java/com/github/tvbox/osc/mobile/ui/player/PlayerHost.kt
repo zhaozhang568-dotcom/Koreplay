@@ -111,6 +111,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -249,6 +250,10 @@ fun PlayerHost(
     val tvPlayerFocus = tvFocusRequester ?: ownTvPlayerFocus
     var tvPlayerFocused by remember { mutableStateOf(false) }
     var tvPlayerHasFocus by remember { mutableStateOf(false) }
+    // TV 全屏控件显示时焦点落在中央播放键，方向键在控件间移动；播放靶只在控件隐藏时接管 seek
+    val tvPlayFocus = remember { FocusRequester() }
+    // 遥控按键计数：控件显示时每次按键都重置自动隐藏计时，选控件途中不消失
+    var tvKeyTick by remember { mutableIntStateOf(0) }
     var hud by remember { mutableStateOf<GestureHud?>(null) }
     var dragging by remember { mutableFloatStateOf(-1f) }
     val context = LocalContext.current
@@ -350,7 +355,7 @@ fun PlayerHost(
 
     // 影院样式的 ⋯ 菜单打开期间不自动隐藏控件
     var chromeMenuOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(session.playing, controls, dragging, fullscreen, locked, pip, chromeMenuOpen) {
+    LaunchedEffect(session.playing, controls, dragging, fullscreen, locked, pip, chromeMenuOpen, tvKeyTick) {
         // 暂停时也要自动隐藏
         if (controls && !locked && dragging < 0f && !pip && !chromeMenuOpen) {
             delay(HIDE_DELAY)
@@ -379,18 +384,24 @@ fun PlayerHost(
     LaunchedEffect(fullscreen) {
         controls = true
         if (!fullscreen) locked = false
-        // TV 进全屏焦点先落播放框：确认键暂停/播放，不会误落下一集按钮
-        if (isTv && fullscreen) {
-            delay(150)
+    }
+    // TV 全屏焦点分工：控件显示时焦点落中央播放键，方向键在控件间移动、确认执行按钮；
+    // 控件隐藏（超时/返回键）后焦点回播放靶，左右键恢复快退快进。
+    LaunchedEffect(controls, sheet, isTv, fullscreen, started, locked) {
+        if (!isTv || !fullscreen || locked || sheet != PlayerSheet.None) return@LaunchedEffect
+        delay(60)
+        if (controls && started) {
+            // 中央播放键还没挂上（缓冲/样式切换）时退回播放靶，避免焦点丢失
+            if (runCatching { tvPlayFocus.requestFocus() }.isFailure) {
+                runCatching { tvPlayerFocus.requestFocus() }
+            }
+        } else {
             runCatching { tvPlayerFocus.requestFocus() }
         }
     }
-    // TV 控件自动隐藏时，若焦点正落在控件按钮上，先把焦点交回播放框，
-    // 否则按钮消失后焦点丢失，遥控器再也选不中播放框。
-    LaunchedEffect(controls, isTv) {
-        if (isTv && !controls && tvPlayerHasFocus && !tvPlayerFocused) {
-            runCatching { tvPlayerFocus.requestFocus() }
-        }
+    // TV 全屏控件显示时按返回先收控件、焦点回播放靶，再按返回才退出全屏
+    BackHandler(enabled = isTv && fullscreen && controls && !locked && sheet == PlayerSheet.None) {
+        controls = false
     }
     LaunchedEffect(hud) {
         if (hud != null) {
@@ -409,6 +420,12 @@ fun PlayerHost(
         modifier
             .background(Color.Black)
             .then(if (isTv) Modifier.onFocusChanged { tvPlayerHasFocus = it.hasFocus } else Modifier)
+            .then(
+                if (isTv && fullscreen) Modifier.onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown && controls) tvKeyTick++
+                    false
+                } else Modifier
+            )
             .testTag(if (fullscreen) "playerFullscreen" else "playerInline"),
     ) {
         // Keep the cover behind the Android subtitle views, including bitmap cues.
@@ -498,6 +515,7 @@ fun PlayerHost(
             AnimatedVisibility(visibleState = chrome, enter = fadeIn(), exit = fadeOut()) {
                 if (fullscreen && cinema) {
                     CinemaFullscreenChrome(
+                        tvPlayFocus = tvPlayFocus,
                         segmentAction = segmentAction,
                         session = session,
                         statusTop = statusTop,
@@ -530,6 +548,7 @@ fun PlayerHost(
                     )
                 } else if (fullscreen) {
                     FullscreenChrome(
+                        tvPlayFocus = tvPlayFocus,
                         segmentAction = segmentAction,
                         session = session,
                         statusTop = statusTop,
@@ -704,7 +723,7 @@ fun PlayerHost(
             Box(
                 Modifier.align(Alignment.Center).size(width = 180.dp, height = 100.dp)
                     .focusRequester(tvPlayerFocus)
-                    .focusProperties { canFocus = sheet == PlayerSheet.None }
+                    .focusProperties { canFocus = sheet == PlayerSheet.None && !(fullscreen && controls && started) }
                     .onFocusChanged { tvPlayerFocused = it.isFocused }
                     .focusable()
                     .onPreviewKeyEvent { event ->
@@ -720,18 +739,17 @@ fun PlayerHost(
                                 } else onToggleFullscreen()
                                 true
                             }
-                            Key.DirectionLeft -> if (fullscreen) {
+                            // seek 只在控件隐藏时拦截；控件显示时方向键归控件区移动焦点
+                            Key.DirectionLeft -> if (fullscreen && !controls) {
                                 session.skipBack()
-                                controls = true
                                 true
                             } else false
-                            Key.DirectionRight -> if (fullscreen) {
+                            Key.DirectionRight -> if (fullscreen && !controls) {
                                 session.skipForward()
-                                controls = true
                                 true
                             } else false
                             Key.DirectionUp, Key.DirectionDown -> if (fullscreen && !controls) {
-                                // 控件隐藏时上下键先亮控件，焦点仍在播放框；再按才进按钮区
+                                // 控件隐藏时上下键亮控件，焦点随即落中央播放键进按钮区
                                 controls = true
                                 true
                             } else false
@@ -1194,6 +1212,7 @@ internal fun isBuffering(session: PlayerSession): Boolean =
 
 @Composable
 private fun FullscreenChrome(
+    tvPlayFocus: FocusRequester? = null,
     segmentAction: (@Composable () -> Unit)?,
     session: PlayerSession,
     statusTop: Dp,
@@ -1321,6 +1340,7 @@ private fun FullscreenChrome(
         // 中央
         Box(Modifier.weight(1f).fillMaxWidth()) {
             FullscreenTransport(
+                tvPlayFocus = tvPlayFocus,
                 session = session,
                 hasPrev = hasPrev,
                 hasNext = hasNext,
@@ -1458,6 +1478,7 @@ private fun FullscreenChrome(
 /** 全屏中央：两侧 42/23 + 主键 58 */
 @Composable
 private fun FullscreenTransport(
+    tvPlayFocus: FocusRequester? = null,
     session: PlayerSession,
     hasPrev: Boolean,
     hasNext: Boolean,
@@ -1491,6 +1512,7 @@ private fun FullscreenTransport(
         Box(
             Modifier
                 .peekTooltip(if (session.playing) "暂停" else "播放")
+                .then(if (tvPlayFocus != null) Modifier.focusRequester(tvPlayFocus) else Modifier)
                 .size(58.dp)
                 .clip(CircleShape)
                 .background(ScrimBlack)
@@ -2913,10 +2935,13 @@ internal fun Context.findActivity(): Activity? {
     return null
 }
 
-internal fun Modifier.clickableNoRipple(enabled: Boolean = true, onClick: () -> Unit): Modifier =
+internal fun Modifier.clickableNoRipple(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
+    // TV 下控件聚焦要有明显描边，否则方向键移动了也看不见光标；手机保持无涟漪
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     this.clickable(
         enabled = enabled,
-        indication = null,
-        interactionSource = MutableInteractionSource(),
+        indication = if (isTv) com.github.tvbox.osc.mobile.ui.tv.TvFocusIndication(Color(0xFF4FA7FF)) else null,
+        interactionSource = remember { MutableInteractionSource() },
         onClick = onClick,
     )
+}

@@ -13,6 +13,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.orhanobut.hawk.Hawk
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -35,26 +36,34 @@ data class LiveLoadResult(
 object LiveRepository {
 
     suspend fun load(useCache: Boolean): Result<LiveLoadResult> = withContext(Dispatchers.IO) {
-        val error = loadConfig(useCache)
-        if (error != null) return@withContext Result.failure(IllegalStateException(error))
-        val obj = currentLivesObject()
-        initLiveJar(obj)
-        var groups = ApiConfig.get().channelGroupList.toList()
-        if (groups.size == 1 && groups[0].groupName.orEmpty().startsWith("http://127.0.0.1")) {
-            groups = loadProxyLives(groups[0].groupName)
-                ?: return@withContext Result.failure(IllegalStateException("直播源没有返回频道"))
+        // TV启动慢：进频道时接口强制刷新/爬虫运行时可能还没就绪，代理直播源首拉为空。
+        // 手机快撞不上，TV撞上就卡死在「没有返回频道」。自动重试几轮，后两轮不用缓存重拉配置。
+        var lastError = "直播源没有返回频道"
+        for (attempt in 0 until 3) {
+            if (attempt > 0) delay(1500L * attempt)
+            val error = loadConfig(useCache && attempt == 0)
+            if (error != null) { lastError = error; continue }
+            val obj = currentLivesObject()
+            initLiveJar(obj)
+            var groups = ApiConfig.get().channelGroupList.toList()
+            if (groups.size == 1 && groups[0].groupName.orEmpty().startsWith("http://127.0.0.1")) {
+                val proxyGroups = loadProxyLives(groups[0].groupName)
+                if (proxyGroups == null) { lastError = "直播源没有返回频道"; continue }
+                groups = proxyGroups
+            }
+            val snapshot = groups.map(::snapshot).filter { it.channels.isNotEmpty() }
+            if (snapshot.isEmpty()) { lastError = "当前直播源没有解析出频道"; continue }
+            return@withContext Result.success(
+                LiveLoadResult(
+                    groups = snapshot,
+                    configCatchup = obj?.takeIf { it.has("catchup") && it.get("catchup").isJsonObject }?.getAsJsonObject("catchup"),
+                    logoTemplate = obj?.takeIf { it.has("logo") }?.let { runCatching { it.get("logo").asString }.getOrNull() },
+                    variants = variantNames(),
+                    variantIndex = ApiConfig.getLiveGroupIndex(),
+                ),
+            )
         }
-        val snapshot = groups.map(::snapshot).filter { it.channels.isNotEmpty() }
-        if (snapshot.isEmpty()) return@withContext Result.failure(IllegalStateException("当前直播源没有解析出频道"))
-        Result.success(
-            LiveLoadResult(
-                groups = snapshot,
-                configCatchup = obj?.takeIf { it.has("catchup") && it.get("catchup").isJsonObject }?.getAsJsonObject("catchup"),
-                logoTemplate = obj?.takeIf { it.has("logo") }?.let { runCatching { it.get("logo").asString }.getOrNull() },
-                variants = variantNames(),
-                variantIndex = ApiConfig.getLiveGroupIndex(),
-            ),
-        )
+        Result.failure(IllegalStateException(lastError))
     }
 
     /** 多源切换：选 lives[] 的另一项重新走 loadLiveApi */
@@ -177,6 +186,12 @@ object LiveRepository {
         val ext = uri.getQueryParameter("ext")?.takeIf { it.isNotBlank() } ?: return null
         val url = decodeExt(ext)
         val lower = url.trim().lowercase()
+        if (lower.startsWith("clan://localhost/")) {
+            // 本地聚合配置的直播源是 clan 地址，换成本机文件服务地址再拉
+            val address = runCatching { ControlManager.get().getAddress(true) }.getOrNull().orEmpty()
+            if (address.isBlank()) return null
+            return fetchText(address + "file/" + url.substring("clan://localhost/".length))
+        }
         if (!(lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("rtsp://") ||
                 lower.startsWith("rtmp://") || lower.startsWith("rtp://"))
         ) {
@@ -229,8 +244,18 @@ object LiveRepository {
     }
 
     private fun fetchText(url: String): String? = runCatching {
-        val client = OkGoHelper.getDefaultClient() ?: com.github.catvod.net.OkHttp.client()
-        client.newCall(Request.Builder().url(url).build()).execute().use { it.body()?.string() }
+        val base = OkGoHelper.getDefaultClient() ?: com.github.catvod.net.OkHttp.client()
+        val client = base.newBuilder()
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        val builder = Request.Builder().url(url)
+        // 带上配置声明的直播请求头/UA，部分订阅只认这个 UA，裸请求被拒就返回空
+        runCatching { Hawk.get<HashMap<String, String>>(HawkConfig.LIVE_WEB_HEADER) }.getOrNull()
+            ?.forEach { (k, v) -> if (k.isNotBlank() && v.isNotBlank()) builder.header(k, v) }
+        client.newCall(builder.build()).execute().use { resp ->
+            if (!resp.isSuccessful) null else resp.body()?.string()?.takeIf { it.isNotBlank() }
+        }
     }.getOrNull()
 
     /** 爬虫按默认 9978 拼的本地代理地址换成实际端口 */

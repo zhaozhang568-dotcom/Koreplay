@@ -45,6 +45,7 @@ import androidx.core.content.ContextCompat
 import com.github.tvbox.osc.mobile.ext.zhuiju.trakt.TraktAuth
 import com.github.tvbox.osc.mobile.ext.zhuiju.trakt.TraktConfig
 import com.github.tvbox.osc.mobile.tmdb.TmdbStore
+import com.github.tvbox.osc.mobile.ui.settings.InternalAuth
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -155,7 +156,7 @@ private fun lanIpv4(): String? {
     return candidates.firstOrNull()?.hostAddress
 }
 
-private data class Pairing(val host: String, val port: Int, val token: String, val expiresAt: Long)
+private data class Pairing(val host: String, val port: Int, val token: String, val expiresAt: Long, val mode: String)
 
 private fun parsePairing(text: String): Pairing? {
     if (!text.startsWith("ysctv://sync?")) return null
@@ -168,11 +169,15 @@ private fun parsePairing(text: String): Pairing? {
     val token = params["t"]?.takeIf { it.length >= 32 } ?: return null
     val expiresAt = params["e"]?.toLongOrNull() ?: return null
     if (System.currentTimeMillis() > expiresAt) return null
-    return Pairing(host, port, token, expiresAt)
+    val mode = params["m"] ?: "keys"
+    if (mode != "keys" && mode != "login") return null
+    return Pairing(host, port, token, expiresAt, mode)
 }
 
 /** 电视端一次性接收服务：只接受局域网来源、令牌正确的一次加密提交，成功或过期即关闭。 */
 private class TvSyncReceiver(
+    private val mode: String = "keys",
+    private val onPayload: (JSONObject) -> List<String> = { KeySync.apply(it) },
     private val onDone: (List<String>) -> Unit,
     private val onError: (String) -> Unit,
 ) {
@@ -186,7 +191,7 @@ private class TvSyncReceiver(
         val host = lanIpv4() ?: return null
         val port = server?.localPort ?: return null
         fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
-        return "ysctv://sync?v=1&h=${enc(host)}&p=$port&t=${enc(token)}&e=$expiresAt"
+        return "ysctv://sync?v=1&m=$mode&h=${enc(host)}&p=$port&t=${enc(token)}&e=$expiresAt"
     }
 
     fun start() {
@@ -254,7 +259,7 @@ private class TvSyncReceiver(
                     read += n
                 }
                 val plain = decrypt(token, JSONObject(String(body, 0, read)))
-                val applied = KeySync.apply(JSONObject(plain))
+                val applied = onPayload(JSONObject(plain))
                 if (applied.isEmpty()) {
                     respond(socket, 400, "empty")
                     return false
@@ -304,6 +309,68 @@ fun TvQrSyncDialog(isTv: Boolean, onDismiss: () -> Unit) {
         title = { Text("扫码同步密钥") },
         text = {
             if (isTv) TvQrContent() else PhoneScanContent()
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+    )
+}
+
+/** TV 登录页扫码输入：手机扫码把移动端用户名/密码加密发过来自动填充，imei 不传、电视上自己填。 */
+@Composable
+fun TvLoginQrDialog(onFilled: (user: String, pass: String) -> Unit, onDismiss: () -> Unit) {
+    var status by remember { mutableStateOf("用手机影视车设置里的「扫码同步到电视」扫这个码，账号密码会自动填好") }
+    var qrText by remember { mutableStateOf<String?>(null) }
+    var filled by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val receiver = remember {
+        TvSyncReceiver(
+            mode = "login",
+            onPayload = { json ->
+                val user = json.optString("loginUser").trim()
+                val pass = json.optString("loginPass")
+                if (user.isBlank() || pass.isBlank()) emptyList()
+                else {
+                    filled = user to pass
+                    listOf("用户名", "密码")
+                }
+            },
+            onDone = { status = "已收到账号密码，填一下 imei 就能登录" },
+            onError = { status = it },
+        )
+    }
+    DisposableEffect(receiver) {
+        receiver.start()
+        onDispose { receiver.stop() }
+    }
+    LaunchedEffect(receiver) {
+        repeat(20) {
+            qrText = receiver.qrText()
+            if (qrText != null) return@LaunchedEffect
+            kotlinx.coroutines.delay(150)
+        }
+        if (qrText == null) status = "没拿到电视局域网地址，确认电视已连 Wi-Fi/网线再重试"
+    }
+    LaunchedEffect(filled) {
+        filled?.let { (user, pass) ->
+            onFilled(user, pass)
+            onDismiss()
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("扫码输入账号") },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val text = qrText
+                if (text != null) {
+                    val bitmap = remember(text) { qrBitmap(text) }
+                    Image(bitmap.asImageBitmap(), contentDescription = "登录同步二维码", modifier = Modifier.size(260.dp))
+                    Spacer(Modifier.height(12.dp))
+                }
+                Text(status)
+                Spacer(Modifier.height(8.dp))
+                Text("只同步用户名和密码，imei 不传、要在电视上自己填。二维码不含账号信息，3 分钟内有效，同一局域网加密直连发送。")
+            }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("关闭") }
@@ -366,14 +433,16 @@ private fun PhoneScanContent() {
     var pairing by remember { mutableStateOf<Pairing?>(null) }
     var status by remember { mutableStateOf("对准电视上的二维码") }
     var sending by remember { mutableStateOf(false) }
-    val payload = remember { KeySync.collect() }
-    val labels = remember { KeySync.labels(payload) }
+    val keyPayload = remember { KeySync.collect() }
+    val keyLabels = remember { KeySync.labels(keyPayload) }
+    // 登录同步只发用户名/密码，imei 不传，电视上自己填
+    val loginPayload = remember {
+        InternalAuth.saved()?.let {
+            JSONObject().put("loginUser", it.user).put("loginPass", it.pass)
+        } ?: JSONObject()
+    }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        if (labels.isEmpty()) {
-            Text("手机上还没配置 TMDB / MDBList / Trakt 密钥，先在手机填好再扫码同步。")
-            return@Column
-        }
         val current = pairing
         if (current == null) {
             if (hasPermission) {
@@ -383,7 +452,8 @@ private fun PhoneScanContent() {
                         val parsed = parsePairing(text)
                         if (parsed != null) {
                             pairing = parsed
-                            status = "已扫到电视，确认后把密钥同步过去"
+                            status = if (parsed.mode == "login") "已扫到电视登录码，确认后把账号密码同步过去"
+                            else "已扫到电视，确认后把密钥同步过去"
                         } else {
                             status = "这个码不是电视同步码，或已过期"
                         }
@@ -398,9 +468,22 @@ private fun PhoneScanContent() {
             Spacer(Modifier.height(12.dp))
             Text(status)
         } else {
+            val isLogin = current.mode == "login"
+            val payload = if (isLogin) loginPayload else keyPayload
+            val labels = if (isLogin) listOf("用户名", "密码") else keyLabels
+            if (payload.length() == 0) {
+                Text(
+                    if (isLogin) "手机上还没登录影视车，先在手机登录好再扫码同步账号。"
+                    else "手机上还没配置 TMDB / MDBList / Trakt 密钥，先在手机填好再扫码同步。",
+                )
+                return@Column
+            }
             Text("将同步到电视：${labels.joinToString("、")}")
             Spacer(Modifier.height(8.dp))
-            Text("只在同一局域网内加密直连发送，不经过服务器。Trakt 令牌两台共用，刷新后另一台可能需要重新同步。")
+            Text(
+                if (isLogin) "只在同一局域网内加密直连发送，不经过服务器。imei 不会同步，电视上自己填。"
+                else "只在同一局域网内加密直连发送，不经过服务器。Trakt 令牌两台共用，刷新后另一台可能需要重新同步。",
+            )
             Spacer(Modifier.height(12.dp))
             Text(status)
             Spacer(Modifier.height(8.dp))

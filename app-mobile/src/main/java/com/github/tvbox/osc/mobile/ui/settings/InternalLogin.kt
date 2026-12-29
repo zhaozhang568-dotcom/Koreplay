@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -215,7 +216,9 @@ private fun LoginForm(
     )
     val fieldShape = RoundedCornerShape(16.dp)
     val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    var showQrLogin by remember { mutableStateOf(false) }
     val userFocus = remember { FocusRequester() }
+    val imeiFocus = remember { FocusRequester() }
     LaunchedEffect(tvMode) {
         if (tvMode) {
             // TV 打开登录框焦点先落在用户名，遥控器不用先找焦点。
@@ -322,8 +325,17 @@ private fun LoginForm(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 shape = fieldShape,
                 colors = fieldColors,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(imeiFocus),
             )
+            if (tvMode) {
+                Spacer(Modifier.height(6.dp))
+                TextButton(
+                    onClick = { showQrLogin = true },
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
+                    Text("扫码输入：手机扫码同步账号密码", color = CinemaGold, fontSize = 14.sp)
+                }
+            }
             if (error != null) {
                 Spacer(Modifier.height(14.dp))
                 Text(error!!, fontSize = 13.sp, color = Color(0xFFFF8F86))
@@ -375,4 +387,20 @@ private fun LoginForm(
             )
         }
     }
+    if (showQrLogin) {
+        com.github.tvbox.osc.mobile.ui.tv.TvLoginQrDialog(
+            onFilled = { scannedUser, scannedPass ->
+                user = scannedUser
+                pass = scannedPass
+                error = null
+                // imei 不随扫码同步，留空自己填，焦点直接落到 imei 框
+                imei = ""
+            },
+            onDismiss = {
+                showQrLogin = false
+                runCatching { imeiFocus.requestFocus() }
+            },
+        )
+    }
+
 }

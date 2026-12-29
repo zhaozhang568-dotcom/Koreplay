@@ -148,6 +148,8 @@ android {
             cmake {
                 cppFlags '-std=c++17'
                 arguments '-DANDROID_STL=c++_shared'
+                // TV 单独包的原生校验认 .tv 包名；手机包不传此宏，guard 保持原样。
+                if (tvPackage) { arguments '-DKOREPLAY_TV_PACKAGE=1' }
             }
         }
     }

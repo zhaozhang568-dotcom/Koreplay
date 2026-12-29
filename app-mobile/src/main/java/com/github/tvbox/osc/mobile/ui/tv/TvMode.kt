@@ -24,7 +24,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.platform.LocalContext
@@ -177,7 +176,12 @@ private class TvFocusIndicationNode(
     override fun ContentDrawScope.draw() {
         if (focused) {
             // 聚焦放大一点点，描边画在控件内侧，避免被父级 clip 切掉。
-            withTransform({ scale(1.03f, 1.03f, center) }) { drawContent() }
+            drawContext.canvas.save()
+            drawContext.canvas.translate(center.x, center.y)
+            drawContext.canvas.scale(1.03f, 1.03f)
+            drawContext.canvas.translate(-center.x, -center.y)
+            drawContent()
+            drawContext.canvas.restore()
             val inset = 1.5.dp.toPx()
             drawRoundRect(
                 color = color,

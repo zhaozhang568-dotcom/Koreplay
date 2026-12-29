@@ -811,7 +811,7 @@ public final class CapabilityBootstrap {
                 }
                 bytes += entry.size;
             }
-            android.util.Log.i("CapabilityBootstrap", deferred check " + pending.size() + " cached files, "
+            android.util.Log.i("CapabilityBootstrap", "deferred check " + pending.size() + " cached files, "
                     + (bytes >> 20) + " MB in " + (android.os.SystemClock.elapsedRealtime() - started) + " ms");
         };
         Runnable start = () -> {

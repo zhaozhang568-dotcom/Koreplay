@@ -86,6 +86,8 @@ for arch in aarch64 arm; do
 done
 
 COMMON="-fPIC -O2 -fvisibility=hidden -fvisibility-inlines-hidden -std=c++17 -fno-exceptions -fno-rtti -nostdinc++"
+# TV 单独包：KOREPLAY_TV_PACKAGE=1 时 guard 校验认 .tv 包名；缓存键含 COMMON，不会串包
+if [ "${KOREPLAY_TV_PACKAGE:-0}" = "1" ]; then COMMON="$COMMON -DKOREPLAY_TV_PACKAGE=1"; fi
 FLAGS="-mllvm -passes=sub,mba"
 
 # 缓存键：参与编译与材料生成的输入 + 工具链版本

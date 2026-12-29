@@ -197,6 +197,8 @@ android {
                     def common = ["--target=${triple}", '-fPIC', '-O2', '-fvisibility=hidden',
                                   '-std=c++17', '-fno-exceptions', '-fno-rtti',
                                   "--sysroot=${sysroot}", '-I', include]
+                    // 混淆工具链单独编译 guard 时也要带 TV 包名宏，否则 TV 包校验认手机包名闪退
+                    if (tvPackage) { common += '-DKOREPLAY_TV_PACKAGE=1' }
                     exec { commandLine([compiler.absolutePath] + common + guardFlags +
                             ['-c', new File(cpp, 'mobile_guard.cpp').absolutePath, '-o', obfuscated.absolutePath]) }
                     exec { commandLine([compiler.absolutePath] + common +

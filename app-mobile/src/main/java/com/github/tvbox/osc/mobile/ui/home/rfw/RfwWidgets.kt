@@ -25,7 +25,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -436,6 +442,48 @@ private fun apiLongPress(tap: RfwEvent?): RfwEvent? = when {
     else -> null
 }
 
+/**
+ * TV DIY 首页焦点注册表：主题卡片常被全屏 Stack 包裹，系统几何焦点搜索
+ * 从源胶囊往下找不到横幅/卡片（边界互相重叠）。把每个可点元素按中心点
+ * 登记，方向键显式找该方向最近的候选并请求焦点；没有候选时放行给系统
+ * （回顶栏页签、懒列表滚动加载）。
+ */
+internal object RfwTvFocus {
+    private val entries = mutableMapOf<FocusRequester, Rect>()
+
+    fun register(requester: FocusRequester, rect: Rect) {
+        if (rect.width > 0f && rect.height > 0f) entries[requester] = rect
+    }
+
+    fun unregister(requester: FocusRequester) {
+        entries.remove(requester)
+    }
+
+    fun move(from: FocusRequester, key: Key): Boolean {
+        val cur = entries[from] ?: return false
+        var best: FocusRequester? = null
+        var bestScore = Float.MAX_VALUE
+        for ((requester, rect) in entries) {
+            if (requester === from) continue
+            val dx = rect.center.x - cur.center.x
+            val dy = rect.center.y - cur.center.y
+            val score = when (key) {
+                Key.DirectionDown -> if (dy > 8f) dy * 3f + kotlin.math.abs(dx) else continue
+                Key.DirectionUp -> if (dy < -8f) -dy * 3f + kotlin.math.abs(dx) else continue
+                Key.DirectionRight -> if (dx > 8f) dx * 3f + kotlin.math.abs(dy) else continue
+                Key.DirectionLeft -> if (dx < -8f) -dx * 3f + kotlin.math.abs(dy) else continue
+                else -> return false
+            }
+            if (score < bestScore) {
+                bestScore = score
+                best = requester
+            }
+        }
+        val target = best ?: return false
+        return runCatching { target.requestFocus() }.getOrDefault(false)
+    }
+}
+
 @Composable
 private fun RfwGesture(e: RfwElement, modifier: Modifier) {
     val ignore = LocalRfwIgnorePointer.current || LocalRfwInspector.current != null || LocalRfwStatic.current
@@ -452,8 +500,14 @@ private fun RfwGesture(e: RfwElement, modifier: Modifier) {
     // TV 大屏作业：主题里每个可点元素都是遥控焦点，确认=点击，菜单键=长按，聚焦描边
     val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     var tvFocused by remember { mutableStateOf(false) }
+    val tvFocusRequester = remember { FocusRequester() }
+    DisposableEffect(tvFocusRequester) {
+        onDispose { RfwTvFocus.unregister(tvFocusRequester) }
+    }
     val tvModifier = if (!isTv || ignore || (onTap == null && onLong == null)) Modifier
     else Modifier
+        .focusRequester(tvFocusRequester)
+        .onGloballyPositioned { RfwTvFocus.register(tvFocusRequester, it.boundsInRoot()) }
         .onFocusChanged { tvFocused = it.isFocused }
         .then(if (tvFocused) Modifier.border(3.dp, Color(0xFF4FA7FF), RoundedCornerShape(12.dp)) else Modifier)
         .focusable()
@@ -466,6 +520,8 @@ private fun RfwGesture(e: RfwElement, modifier: Modifier) {
                 Key.Menu -> {
                     long.value?.let(dispatch.value); true
                 }
+                Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight ->
+                    RfwTvFocus.move(tvFocusRequester, event.key)
                 else -> false
             }
         }

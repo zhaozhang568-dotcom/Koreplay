@@ -109,6 +109,7 @@ object RfwSkins {
             val clear = withAlpha(bg, 0x00)
             m.putIfAbsent("clear", clear)
             m.putIfAbsent("heroTop", withAlpha(bg, 0x73))
+            m.putIfAbsent("heroFade1", withAlpha(bg, 0x33))
             m.putIfAbsent("heroMid", withAlpha(bg, 0xA6))
             m.putIfAbsent("heroDeep", bg)
             m.putIfAbsent("heroLeft", withAlpha(bg, 0xCC))
@@ -197,9 +198,8 @@ object RfwSkins {
         val glowHue = if (gray) 215.0 else ph
         val glowSat = if (gray) 0.10 else (ps * 0.80).coerceIn(0.28, 0.62)
 
-        val bg = withLuminance(bgHue, bgSat, 0.017)
+        val bg = withLuminance(bgHue, bgSat, 0.019)
         val accent = if (gray) 0xFF7AC8FFL else withLuminance(ah, as0.coerceIn(0.52, 0.88), 0.50)
-        val glassTone = withLuminance(bgHue, (bgSat * 0.55).coerceIn(0.08, 0.32), 0.038)
         val panelTone = withLuminance(bgHue, (bgSat * 0.50).coerceIn(0.08, 0.30), 0.028)
 
         m["bg"] = bg
@@ -207,26 +207,28 @@ object RfwSkins {
         m["card"] = withLuminance(bgHue, (bgSat * 0.65).coerceIn(0.08, 0.34), 0.042)
         m["skeleton"] = withLuminance(bgHue, (bgSat * 0.55).coerceIn(0.06, 0.28), 0.030)
         m["ink"] = 0xFFF7F9FCL
-        m["ink2"] = 0xDBEBF0F7L
+        m["ink2"] = 0xEBEBF0F7L
         m["ink3"] = 0x9ECFD8E3L
         m["accent"] = accent
         m["onAccent"] = 0xFF0A0D12L
         m["star"] = 0xFFFFCA58L
-        m["heroTop"] = 0x36000000L
-        m["heroMid"] = withAlpha(bg, 0x99)
-        m["heroDeep"] = withAlpha(bg, 0xE6)
+        m["heroTop"] = 0x1F000000L
+        m["heroFade1"] = withAlpha(bg, 0x33)
+        m["heroMid"] = withAlpha(bg, 0x8A)
+        m["heroDeep"] = withAlpha(bg, 0xE3)
         m["heroLeft"] = withAlpha(bg, 0xCC)
         m["heroLeftMid"] = withAlpha(bg, 0x6B)
         m["bar"] = withAlpha(bg, 0xEB)
-        m["glass"] = withAlpha(glassTone, 0x24)
+        // 顶部悬浮玻璃用恒定高透亮白薄膜，直接透出海报真实色彩并避免换页重建 AGSL 着色器
+        m["glass"] = 0x22FFFFFFL
         m["panelGlass"] = withAlpha(panelTone, 0x85)
-        m["glassBorder"] = 0x66FFFFFFL
+        m["glassBorder"] = 0x7AFFFFFFL
         m["tile"] = 0x1CFFFFFFL
         m["tileBorder"] = 0x2EFFFFFFL
         m["line"] = 0x1FFFFFFFL
         m["scrim"] = 0x59000000L
         m["shadow"] = 0x4D000000L
-        m["dotOff"] = 0x54FFFFFFL
+        m["dotOff"] = 0x59FFFFFFL
         m["accentSoft"] = 0x22FFFFFFL
         m["groupLabel"] = 0xDCE6EFF7L
         m["groupLabelBg"] = 0x1CFFFFFFL

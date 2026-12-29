@@ -149,6 +149,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     private var playbackStarted = false
     private val ticker = object : Runnable {
         override fun run() {
+          try {
             updateWatchTime()
             syncProgress()
             val req = request
@@ -171,6 +172,10 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                 playState != VideoView.STATE_ERROR &&
                 playState != VideoView.STATE_PLAYBACK_COMPLETED
             if (alive) main.postDelayed(this, 400)
+          } catch (_: Throwable) {
+            // 换内核/换源回调异常不能崩主线程：停在当前画面提示手动处理
+            message = PLAYBACK_ERROR_HINT
+          }
         }
     }
 
@@ -233,6 +238,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     private var errorPosition = 0L
     /** 等待播放器自行恢复短暂错误，再尝试换源。 */
     private val errorWatchdog = Runnable {
+      try {
         if (videoView.currentPlayState == VideoView.STATE_ERROR) {
             // A failed signed live URL must be resolved again, not opened in a loop.
             if (request?.isLive == true && !liveRecoveryAttempted) {
@@ -257,6 +263,9 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
             }
             message = playbackErrorMessage()
         }
+      } catch (_: Throwable) {
+        message = PLAYBACK_ERROR_HINT
+      }
     }
     private var liveRecoveryAttempted = false
     /** MPV 本地代理恢复阶段：0 未恢复 1 已重新解析 2 已切 EXO，换集重置 */
@@ -2595,10 +2604,15 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         if (next != 2) mpvSuppressRequestId = current.requestId
         toast("$fromName 播不了，已自动切 $toName")
         message = ""
-        val position = videoView.currentPosition.coerceAtLeast(0L)
-        releasePlayer()
-        play(current.copy(startPositionMs = position))
-        return true
+        val position = runCatching { videoView.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+        return try {
+            releasePlayer()
+            play(current.copy(startPositionMs = position))
+            true
+        } catch (_: Throwable) {
+            message = PLAYBACK_ERROR_HINT
+            false
+        }
     }
 
 

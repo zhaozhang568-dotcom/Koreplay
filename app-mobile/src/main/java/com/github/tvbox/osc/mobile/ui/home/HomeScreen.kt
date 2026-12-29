@@ -179,7 +179,8 @@ fun HomeScreen(
                 onRefresh = { if (!booting) onRefresh() },
                 onOpenItem = { item ->
                     if (!booting && !com.github.tvbox.osc.mobile.ui.home.rfw.RfwSkeleton.isPlaceholder(item)) {
-                        if (item.isCategoryEntry) onOpenFolder(item) else onOpenDetail(item)
+                        // 统一走 onOpenDetail 分发：action 开关优先于 folder 下钻，普通文件夹在里面再下钻
+                        onOpenDetail(item)
                     }
                 },
                 onLongPressItem = { item -> if (!booting && !com.github.tvbox.osc.mobile.ui.home.rfw.RfwSkeleton.isPlaceholder(item)) onItemLongPress(item) },

@@ -236,6 +236,19 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 4.dp).weight(1f),
             )
             if (!tvMode) {
+                // 顶部扫一扫：机器人旁边，扫电视二维码同步密钥/登录账号
+                Box(
+                    Modifier.size(40.dp).clickable { if (settingsUnlocked) showQrSync = true else showSettingsLock = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.QrCodeScanner,
+                        contentDescription = "扫一扫",
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Spacer(Modifier.size(4.dp))
                 com.github.tvbox.osc.mobile.ui.ai.AiMascot(
                     Modifier.size(40.dp).clickable { if (settingsUnlocked) showMascotSign = true else showSettingsLock = true },
                 )
@@ -420,7 +433,7 @@ fun SettingsScreen(
                     value = "v${versionName(context)}",
                     onClick = guard(onChangelog),
                 )
-                SettingsRow(icon = Icons.Rounded.Favorite, iconColor = SettingsTint.Red, title = "赞助榜",
+                SettingsRow(icon = Icons.Rounded.Favorite, iconColor = SettingsTint.Red, title = "赞助荣誉墙",
                     value = "感谢支持影视车的朋友",
                     onClick = guard(onSponsors),
                 )

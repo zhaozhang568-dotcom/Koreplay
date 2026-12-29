@@ -53,7 +53,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 设置 → 赞助榜：单独页面，照原版开源贡献者页样式（SettingsPage 顶栏 + 顶部荣誉卡 +
+ * 设置 → 赞助荣誉墙：单独页面，照原版开源贡献者页样式（SettingsPage 顶栏 + 顶部荣誉卡 +
  * 分组名单行 + 金属徽章名次）。名单与官网 sponsors.json 同步；名单为空或前三名未满时虚位以待占位，有人上榜自动顶掉。
  */
 private data class SponsorEntry(val name: String, val amount: String, val message: String)
@@ -121,7 +121,7 @@ fun SponsorsScreen(onBack: () -> Unit) {
     val wide = settingsWide()
 
     SettingsPage(
-        title = "赞助榜",
+        title = "赞助荣誉墙",
         onBack = onBack,
         actions = {
             SettingsTopAction("官网", onClick = { openUrl("https://yingshiche.pages.dev/") })
@@ -258,7 +258,7 @@ private fun SponsorsHeaderCard(data: SponsorsData?, loading: Boolean) {
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                "影视车赞助荣誉",
+                "赞助荣誉墙",
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = (-0.2).sp,

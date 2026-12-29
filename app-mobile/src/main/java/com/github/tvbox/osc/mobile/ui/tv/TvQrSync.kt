@@ -306,7 +306,7 @@ private fun qrBitmap(text: String, sizePx: Int = 720): Bitmap {
 fun TvQrSyncDialog(isTv: Boolean, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("扫码同步密钥") },
+        title = { Text(if (isTv) "扫码同步密钥" else "扫一扫") },
         text = {
             if (isTv) TvQrContent() else PhoneScanContent()
         },
@@ -319,7 +319,7 @@ fun TvQrSyncDialog(isTv: Boolean, onDismiss: () -> Unit) {
 /** TV 登录页扫码输入：手机扫码把移动端用户名/密码加密发过来自动填充，imei 不传、电视上自己填。 */
 @Composable
 fun TvLoginQrDialog(onFilled: (user: String, pass: String) -> Unit, onDismiss: () -> Unit) {
-    var status by remember { mutableStateOf("用手机影视车设置里的「扫码同步到电视」扫这个码，账号密码会自动填好") }
+    var status by remember { mutableStateOf("用手机影视车顶部机器人旁边的「扫一扫」扫这个码，账号密码会自动填好") }
     var qrText by remember { mutableStateOf<String?>(null) }
     var filled by remember { mutableStateOf<Pair<String, String>?>(null) }
     val receiver = remember {
@@ -380,7 +380,7 @@ fun TvLoginQrDialog(onFilled: (user: String, pass: String) -> Unit, onDismiss: (
 
 @Composable
 private fun TvQrContent() {
-    var status by remember { mutableStateOf("用手机影视车设置里的「扫码同步密钥」扫这个码") }
+    var status by remember { mutableStateOf("用手机影视车顶部机器人旁边的「扫一扫」扫这个码") }
     var qrText by remember { mutableStateOf<String?>(null) }
     val receiver = remember {
         TvSyncReceiver(

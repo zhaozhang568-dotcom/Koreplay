@@ -250,7 +250,7 @@ class SearchViewModel : ViewModel() {
         val token: String,
     )
 
-    fun search(keywordRaw: String? = null, restrictSourceKey: String? = null) {
+    fun search(keywordRaw: String? = null, restrictSourceKey: String? = null, allSources: Boolean = false) {
         val word = (keywordRaw ?: _state.value.input).trim()
         if (word.isEmpty()) return
         suggestJob?.cancel()
@@ -264,11 +264,11 @@ class SearchViewModel : ViewModel() {
                 showSuggestions = false, suggestions = emptyList(),
             )
         }
-        beginSearch(word, restrictSourceKey)
+        beginSearch(word, restrictSourceKey, allSources)
     }
 
     /** 起一轮新搜索：通过 shutdownNow + cancel 停止上一轮后重新排队 */
-    private fun beginSearch(word: String, restrictSourceKey: String?) {
+    private fun beginSearch(word: String, restrictSourceKey: String?, allSources: Boolean = false) {
         cancelAggregation()
         stopSearchRuntime()
         cancelNetwork()
@@ -286,6 +286,13 @@ class SearchViewModel : ViewModel() {
         val toSearch = if (restrictSourceKey != null) {
             // 追剧推荐绑定站源：只在绑定的源里搜
             beans.filter { it.key == restrictSourceKey }
+        } else if (allSources) {
+            // 全站搜索（豆瓣荐片点片等）：不受只搜默认/屏蔽名单影响，只排除无播放资源的推荐源
+            val homeKey = ApiConfig.get().homeSourceBean?.key
+            val enabled = beans.filter { !it.isRecommendOnlySource() }
+            val byKey = enabled.associateBy { it.key }
+            SourceHealthStore.sortKeys(enabled.map { it.key }, pinnedKey = homeKey)
+                .mapNotNull { byKey[it] }
         } else if (current.onlyDefaultSource) {
             val home = ApiConfig.get().homeSourceBean
             beans.filter { home != null && it.key == home.key }

@@ -29,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -214,7 +216,10 @@ internal fun AudioHomeScreen(
     onDownloads: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val gridState = rememberLazyGridState()
+    val gridState = rememberSaveable(
+        key = "audio-home-${state.source?.key.orEmpty()}-${state.tab}",
+        saver = LazyGridState.Saver,
+    ) { LazyGridState() }
     val context = LocalContext.current
     var style by remember { mutableStateOf(ReadingStylePrefs.load()) }
     var pickerOpen by remember { mutableStateOf(false) }

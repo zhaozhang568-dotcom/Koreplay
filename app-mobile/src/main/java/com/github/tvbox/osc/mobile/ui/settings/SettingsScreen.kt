@@ -319,7 +319,7 @@ fun SettingsScreen(
                     },
                     onClick = guard(onNavigationSetting),
                 )
-                if (!tvMode) SettingsRow(icon = Icons.Rounded.Wallpaper, iconColor = SettingsTint.Indigo, title = "壁纸背景", value = wallpaperSubtitle(wallpaperState), onClick = guard(onWallpaperSetting),
+                SettingsRow(icon = Icons.Rounded.Wallpaper, iconColor = SettingsTint.Indigo, title = "壁纸背景", value = wallpaperSubtitle(wallpaperState), onClick = guard(onWallpaperSetting),
                     divider = hasTrailing("个性化"),
                 )
                 ExtensionRows("个性化", before = false)

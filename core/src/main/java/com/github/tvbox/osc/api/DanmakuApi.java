@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -38,6 +39,12 @@ public class DanmakuApi {
     private static final int EPISODE_QUERY_EMPTY = 1;
     private static final Handler handler = new Handler(Looper.getMainLooper());
     private static final AtomicInteger searchSeq = new AtomicInteger();
+    /** 预置本地弹幕地址：没部署 Node 项目时靠降级链自动改用接口/LogVar，不压住后面两处。 */
+    public static final String PRESET_LOCAL_DANMAKU = "http://127.0.0.1:9321";
+    private static final long LOCAL_TIMEOUT = TimeUnit.SECONDS.toMillis(3);
+    private static final long LOCAL_UNAVAILABLE_TTL = TimeUnit.MINUTES.toMillis(5);
+    /** 本会话内连不上的本地地址及标记时间，避免每集反复等它超时。 */
+    private static final ConcurrentHashMap<String, Long> localUnavailableAt = new ConcurrentHashMap<>();
 
     public interface SearchCallback {
         void onFound(String url);
@@ -82,15 +89,52 @@ public class DanmakuApi {
     }
 
     public static void search(String name, String episode, SearchCallback callback) {
-        String apiUrl = getApiUrl();
-//        LOG.i("echo-danmaku search apiUrl: " + apiUrl);
-        if (TextUtils.isEmpty(apiUrl) || callback == null) return;
+        if (callback == null) return;
+        List<String> candidates = candidateApiUrls();
+        if (candidates.isEmpty()) return;
         try {
             OkHttp.cancel(TAG);
             int seq = searchSeq.incrementAndGet();
-//            LOG.i("echo-danmaku search title: " + safeLog(name) + ", episode: " + safeLog(episode));
+            searchCandidate(candidates, 0, name, episode, callback, seq);
+        } catch (Throwable th) {
+            LOG.e("echo-danmaku search start error: " + th.getMessage());
+            notifyNotFound(callback, searchSeq.get());
+        }
+    }
+
+    /** 降级链：当前候选连不上/超时/空结果（onNotFound）就依次试下一个候选。 */
+    private static void searchCandidate(List<String> candidates, int index, String name, String episode,
+                                        SearchCallback callback, int seq) {
+        if (!isCurrentSearch(seq)) return;
+        if (index >= candidates.size()) {
+            notifyNotFound(callback, seq);
+            return;
+        }
+        String apiUrl = candidates.get(index);
+        SearchCallback wrapped = new SearchCallback() {
+            @Override
+            public void onFound(String url) {
+                callback.onFound(url);
+            }
+
+            @Override
+            public void onFound(String url, String animeTitle, String episodeTitle) {
+                callback.onFound(url, animeTitle, episodeTitle);
+            }
+
+            @Override
+            public void onNotFound() {
+                if (index + 1 < candidates.size()) {
+                    LOG.i("echo-danmaku fallback to next source: " + (index + 1));
+                    searchCandidate(candidates, index + 1, name, episode, callback, seq);
+                } else {
+                    callback.onNotFound();
+                }
+            }
+        };
+        try {
             if (!hasPlaceholder(apiUrl) && !isDanmakuSearchApi(apiUrl)) {
-                searchBuiltin(apiUrl, name, episode, callback, 0, seq);
+                searchBuiltin(apiUrl, name, episode, wrapped, 0, seq);
                 return;
             }
             newCall(apiUrl, name, episode).enqueue(new Callback() {
@@ -98,7 +142,8 @@ public class DanmakuApi {
                 public void onFailure(@NonNull Call call, @NonNull IOException e) {
                     if (!isCurrentSearch(seq)) return;
                     LOG.e("echo-danmaku search error: " + e.getMessage());
-                    notifyNotFound(callback, seq);
+                    markLocalUnavailable(apiUrl);
+                    notifyNotFound(wrapped, seq);
                 }
 
                 @Override
@@ -111,21 +156,22 @@ public class DanmakuApi {
                             handler.post(new Runnable() {
                                 @Override
                                 public void run() {
-                                    if (isCurrentSearch(seq)) callback.onFound(url);
+                                    if (isCurrentSearch(seq)) wrapped.onFound(url);
                                 }
                             });
                         } else {
-                            notifyNotFound(callback, seq);
+                            notifyNotFound(wrapped, seq);
                         }
                     } catch (Throwable th) {
                         LOG.e("echo-danmaku search parse error: " + th.getMessage());
-                        notifyNotFound(callback, seq);
+                        notifyNotFound(wrapped, seq);
                     }
                 }
             });
         } catch (Throwable th) {
-            LOG.e("echo-danmaku search start error: " + th.getMessage());
-            notifyNotFound(callback, searchSeq.get());
+            LOG.e("echo-danmaku search candidate error: " + th.getMessage());
+            markLocalUnavailable(apiUrl);
+            notifyNotFound(wrapped, seq);
         }
     }
 
@@ -133,20 +179,51 @@ public class DanmakuApi {
         if (callback == null) return;
         OkHttp.cancel(TAG);
         int seq = searchSeq.incrementAndGet();
-        String apiUrl = getApiUrl();
-        if (TextUtils.isEmpty(apiUrl)) {
+        List<String> candidates = candidateApiUrls();
+        if (candidates.isEmpty()) {
             notifySearchListError(callback, seq, "弹幕搜索接口为空");
             return;
         }
+        searchListCandidate(candidates, 0, name, episode, callback, seq);
+    }
+
+    private static void searchListCandidate(List<String> candidates, int index, String name, String episode,
+                                            SearchListCallback callback, int seq) {
+        if (!isCurrentSearch(seq)) return;
+        if (index >= candidates.size()) {
+            notifySearchListError(callback, seq, "未找到相关结果");
+            return;
+        }
+        String apiUrl = candidates.get(index);
+        SearchListCallback wrapped = new SearchListCallback() {
+            @Override
+            public void onSuccess(List<DanmuSearchResult> results) {
+                if ((results == null || results.isEmpty()) && index + 1 < candidates.size()) {
+                    searchListCandidate(candidates, index + 1, name, episode, callback, seq);
+                } else {
+                    callback.onSuccess(results);
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                markLocalUnavailable(apiUrl);
+                if (index + 1 < candidates.size()) {
+                    searchListCandidate(candidates, index + 1, name, episode, callback, seq);
+                } else {
+                    callback.onError(message);
+                }
+            }
+        };
         if (!hasPlaceholder(apiUrl) && !isDanmakuSearchApi(apiUrl)) {
-            searchBuiltinList(apiUrl, name, callback, seq);
+            searchBuiltinList(apiUrl, name, wrapped, seq);
             return;
         }
         try {
             newCall(apiUrl, name, episode).enqueue(new Callback() {
                 @Override
                 public void onFailure(@NonNull Call call, @NonNull IOException e) {
-                    notifySearchListError(callback, seq, getErrorMessage(e));
+                    notifySearchListError(wrapped, seq, getErrorMessage(e));
                 }
 
                 @Override
@@ -154,16 +231,16 @@ public class DanmakuApi {
                     try {
                         if (!response.isSuccessful()) throw new IOException("HTTP " + response.code());
                         String body = response.body() == null ? "" : response.body().string();
-                        notifySearchListSuccess(callback, seq, parseSearchList(body));
+                        notifySearchListSuccess(wrapped, seq, parseSearchList(body));
                     } catch (Throwable th) {
-                        notifySearchListError(callback, seq, getErrorMessage(th));
+                        notifySearchListError(wrapped, seq, getErrorMessage(th));
                     } finally {
                         response.close();
                     }
                 }
             });
         } catch (Throwable th) {
-            notifySearchListError(callback, seq, getErrorMessage(th));
+            notifySearchListError(wrapped, seq, getErrorMessage(th));
         }
     }
 
@@ -179,7 +256,7 @@ public class DanmakuApi {
             notifySearchResultSuccess(callback, seq, result.getUrl());
             return;
         }
-        OkHttp.newCall(OkHttp.client(DANMAKU_TIMEOUT), result.getUrl(), TAG).enqueue(new Callback() {
+        OkHttp.newCall(OkHttp.client(timeoutFor(result.getUrl())), result.getUrl(), TAG).enqueue(new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 notifySearchResultError(callback, seq, getErrorMessage(e));
@@ -219,7 +296,7 @@ public class DanmakuApi {
 
     /** 同步 GET，返回响应体；失败抛 IOException，由调用方在 IO 线程处理 */
     public static String httpGetString(String url) throws IOException {
-        Call call = OkHttp.newCall(OkHttp.client(DANMAKU_TIMEOUT), url, TAG);
+        Call call = OkHttp.newCall(OkHttp.client(timeoutFor(url)), url, TAG);
         Response response = call.execute();
         try {
             if (!response.isSuccessful()) throw new IOException("HTTP " + response.code());
@@ -232,7 +309,7 @@ public class DanmakuApi {
     private static void searchBuiltinList(String apiUrl, String name, SearchListCallback callback, int seq) {
         String baseUrl = normalizeBaseUrl(apiUrl);
         String searchUrl = baseUrl + "/api/v2/search/episodes?anime=" + encode(Trans.t2s(name == null ? "" : name));
-        OkHttp.newCall(OkHttp.client(DANMAKU_TIMEOUT), searchUrl, TAG).enqueue(new Callback() {
+        OkHttp.newCall(OkHttp.client(timeoutFor(searchUrl)), searchUrl, TAG).enqueue(new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 notifySearchListError(callback, seq, getErrorMessage(e));
@@ -265,11 +342,11 @@ public class DanmakuApi {
         final String searchUrl = baseUrl + "/api/v2/search/episodes?anime=" + encode(simpleName)
                 + (TextUtils.isEmpty(episodeQuery) ? "" : "&episode=" + encode(episodeQuery));
 //        LOG.i("echo-danmaku builtin search episodes: " + searchUrl + ", retry=" + retry + ", mode=" + queryMode);
-        OkHttp.newCall(OkHttp.client(DANMAKU_TIMEOUT), searchUrl, TAG).enqueue(new Callback() {
+        OkHttp.newCall(OkHttp.client(timeoutFor(searchUrl)), searchUrl, TAG).enqueue(new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 if (!isCurrentSearch(seq)) return;
-                if (retry < BUILTIN_MAX_RETRY) {
+                if (retry < (isLocalUrl(apiUrl) ? 0 : BUILTIN_MAX_RETRY)) {
                     LOG.e("echo-danmaku builtin search error: " + e.getMessage() + ", retry later");
                     handler.postDelayed(new Runnable() {
                         @Override
@@ -279,6 +356,7 @@ public class DanmakuApi {
                     }, 1500L * (retry + 1));
                 } else {
                     LOG.e("echo-danmaku builtin search error: " + e.getMessage());
+                    markLocalUnavailable(apiUrl);
                     searchBuiltinAnime(baseUrl, simpleName, simpleEpisode, callback, seq, true);
                 }
             }
@@ -321,11 +399,12 @@ public class DanmakuApi {
     private static void searchBuiltinAnime(String baseUrl, String name, String episode, SearchCallback callback, int seq, boolean notifyOnEmpty) {
         final String searchUrl = baseUrl + "/api/v2/search/anime?keyword=" + encode(name);
         LOG.i("echo-danmaku builtin search anime: " + searchUrl);
-        OkHttp.newCall(OkHttp.client(DANMAKU_TIMEOUT), searchUrl, TAG).enqueue(new Callback() {
+        OkHttp.newCall(OkHttp.client(timeoutFor(searchUrl)), searchUrl, TAG).enqueue(new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 if (!isCurrentSearch(seq)) return;
                 LOG.e("echo-danmaku builtin anime error: " + e.getMessage());
+                markLocalUnavailable(baseUrl);
                 if (notifyOnEmpty) notifyNotFound(callback, seq);
             }
 
@@ -351,11 +430,12 @@ public class DanmakuApi {
     private static void loadBuiltinBangumi(String baseUrl, String animeId, String title, String episode, SearchCallback callback, int seq) {
         final String bangumiUrl = baseUrl + "/api/v2/bangumi/" + animeId;
 //        LOG.i("echo-danmaku builtin bangumi: " + bangumiUrl);
-        OkHttp.newCall(OkHttp.client(DANMAKU_TIMEOUT), bangumiUrl, TAG).enqueue(new Callback() {
+        OkHttp.newCall(OkHttp.client(timeoutFor(bangumiUrl)), bangumiUrl, TAG).enqueue(new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 if (!isCurrentSearch(seq)) return;
                 LOG.e("echo-danmaku builtin bangumi error: " + e.getMessage());
+                markLocalUnavailable(baseUrl);
                 notifyNotFound(callback, seq);
             }
 
@@ -387,11 +467,12 @@ public class DanmakuApi {
                 + ", matched number: " + episodeMatch.number
                 + ", episodeId: " + episodeMatch.id);
         LOG.i("echo-danmaku builtin comment: " + commentUrl);
-        OkHttp.newCall(OkHttp.client(DANMAKU_TIMEOUT), commentUrl, TAG).enqueue(new Callback() {
+        OkHttp.newCall(OkHttp.client(timeoutFor(commentUrl)), commentUrl, TAG).enqueue(new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 if (!isCurrentSearch(seq)) return;
                 LOG.e("echo-danmaku builtin comment error: " + e.getMessage());
+                markLocalUnavailable(baseUrl);
                 notifyNotFound(callback, seq);
             }
 
@@ -446,23 +527,69 @@ public class DanmakuApi {
     }
 
     /**
-     * 弹幕优先级（播放自动匹配与手动搜索一致）：
-     * 1) 影视车弹幕框（danmaku_shell_base）填的地址；
+     * 弹幕降级链（播放自动匹配与手动搜索一致）：
+     * 1) 影视车弹幕框（danmaku_shell_base）填的地址，未填过时预置本地地址；
      * 2) 接口自带弹幕地址（ApiConfig.getDanmaku()）；
      * 3) 下方 LogVar 列表第一个。
-     * 旧版把列表第一个同步进 DANMU_API 且排在接口前面，接口自带会被列表压住，故改直读列表。
+     * 前一处连不上/超时/空结果依次试下一处，预置本地地址没部署也不会压住后面两处。
      */
     private static String getApiUrl() {
-        String shell = shellApiUrl();
-        if (!TextUtils.isEmpty(shell)) return shell;
-        String config = ApiConfig.get().getDanmaku().trim();
-        if (!TextUtils.isEmpty(config)) return config;
-        return listFirstApiUrl();
+        List<String> candidates = candidateApiUrls();
+        return candidates.isEmpty() ? "" : candidates.get(0);
+    }
+
+    private static List<String> candidateApiUrls() {
+        List<String> candidates = new ArrayList<>();
+        addCandidate(candidates, shellApiUrl());
+        addCandidate(candidates, ApiConfig.get().getDanmaku());
+        addCandidate(candidates, listFirstApiUrl());
+        // 本会话刚连不上的本地地址先跳过，避免每集反复等超时；全被跳过时仍保留原链试一次
+        List<String> available = new ArrayList<>();
+        for (String candidate : candidates) {
+            if (!isLocalUnavailable(candidate)) available.add(candidate);
+        }
+        return available.isEmpty() ? candidates : available;
+    }
+
+    private static void addCandidate(List<String> candidates, String url) {
+        String value = url == null ? "" : url.trim();
+        while (value.endsWith("/")) value = value.substring(0, value.length() - 1);
+        if (!TextUtils.isEmpty(value) && !candidates.contains(value)) candidates.add(value);
     }
 
     private static String shellApiUrl() {
-        String shell = Hawk.get("danmaku_shell_base", "");
-        return shell == null ? "" : shell.trim();
+        String shell = Hawk.get("danmaku_shell_base", null);
+        if (shell == null) {
+            // 从未填过：预置本地弹幕地址，用户已填的不覆盖；用户主动清空会存空串，不再预置
+            Hawk.put("danmaku_shell_base", PRESET_LOCAL_DANMAKU);
+            return PRESET_LOCAL_DANMAKU;
+        }
+        return shell.trim();
+    }
+
+    public static boolean isLocalUrl(String url) {
+        String value = url == null ? "" : url.trim().toLowerCase();
+        return value.startsWith("http://127.0.0.1") || value.startsWith("https://127.0.0.1")
+                || value.startsWith("http://localhost") || value.startsWith("https://localhost");
+    }
+
+    private static long timeoutFor(String url) {
+        return isLocalUrl(url) ? LOCAL_TIMEOUT : DANMAKU_TIMEOUT;
+    }
+
+    private static void markLocalUnavailable(String url) {
+        if (isLocalUrl(url)) localUnavailableAt.put(normalizeBaseUrl(url), System.currentTimeMillis());
+    }
+
+    private static boolean isLocalUnavailable(String url) {
+        if (!isLocalUrl(url)) return false;
+        Long at = localUnavailableAt.get(normalizeBaseUrl(url));
+        return at != null && System.currentTimeMillis() - at < LOCAL_UNAVAILABLE_TTL;
+    }
+
+    /** 用户改了弹幕地址（手动填/扫码推送）后清掉不可用标记，立即按新地址试。 */
+    public static void clearLocalUnavailable() {
+        localUnavailableAt.clear();
     }
 
     /**

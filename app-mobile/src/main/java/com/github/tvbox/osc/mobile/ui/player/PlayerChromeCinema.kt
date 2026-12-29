@@ -191,8 +191,10 @@ internal fun CinemaInlineChrome(
                 }
             }
             GlassCapsule(height = 34.dp) {
-                Glyph(CinemaIcons.Cast, "投屏", box = 34.dp, icon = 18.dp) { onOpen(PlayerSheet.Cast) }
-                Glyph(CinemaIcons.Pip, "画中画", box = 34.dp, icon = 18.dp, onClick = onPip)
+                if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) {
+                    Glyph(CinemaIcons.Cast, "投屏", box = 34.dp, icon = 18.dp) { onOpen(PlayerSheet.Cast) }
+                    Glyph(CinemaIcons.Pip, "画中画", box = 34.dp, icon = 18.dp, onClick = onPip)
+                }
                 Glyph(CinemaIcons.More, "更多", box = 34.dp, icon = 19.dp) { menu = !menu }
             }
         }
@@ -313,7 +315,7 @@ internal fun CinemaFullscreenChrome(
         ) {
             GlassCircle(CinemaIcons.Back, "退出全屏", icon = 18.dp, onClick = onBack)
             Spacer(Modifier.width(10.dp))
-            GlassCapsule(height = 40.dp) {
+            if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) GlassCapsule(height = 40.dp) {
                 Glyph(CinemaIcons.Pip, "画中画", box = 40.dp, icon = 21.dp, onClick = onPip)
                 Glyph(CinemaIcons.Cast, "投屏", box = 40.dp, icon = 21.dp) { onOpen(PlayerSheet.Cast) }
             }
@@ -500,7 +502,7 @@ internal fun CinemaSideRails(
                 Modifier.align(Alignment.CenterStart).offset(y = drop).padding(start = side - 6.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                GlassCircle(
+                if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) GlassCircle(
                     if (locked) CinemaIcons.Lock else CinemaIcons.Unlock,
                     if (locked) "解锁控件" else "锁定控件",
                     tint = if (locked) Lit else Color.White,

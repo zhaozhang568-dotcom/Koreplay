@@ -204,7 +204,10 @@ fun KoreplayTheme(config: ThemeConfig = ThemeConfig(), content: @Composable () -
 @Composable
 private fun adaptiveDensity(base: Density): Density {
     val config = LocalConfiguration.current
-    val scale = phoneScale(config)
+    // TV 不走手机密度缩放：1080p 电视短边常见 540dp，按手机公式会放大 1.5 倍，
+    // 有效画面只剩 640x360dp，登录框和首页都溢出成近黑满屏。电视用系统原生密度。
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.rememberIsTv()
+    val scale = if (tvMode) 1f else phoneScale(config)
     return remember(base, scale) {
         if (scale == 1f) base else Density(base.density * scale, base.fontScale)
     }
@@ -224,7 +227,8 @@ private fun phoneScale(config: android.content.res.Configuration): Float {
 @Composable
 private fun adaptiveConfiguration(): android.content.res.Configuration {
     val config = LocalConfiguration.current
-    val scale = phoneScale(config)
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.rememberIsTv()
+    val scale = if (tvMode) 1f else phoneScale(config)
     return remember(config, scale) {
         if (scale == 1f) {
             config

@@ -46,6 +46,14 @@ object RfwPalette {
         return runCatching { deferred.await() }.getOrDefault(FALLBACK)
     }
 
+    /** 同步读取已经提取完成的内存缓存，翻页切色时单次原子更新、不再多跑一遍主题求值。 */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun cached(url: String): List<Long>? {
+        val deferred = synchronized(cache) { cache[url] } ?: return null
+        if (!deferred.isCompleted || deferred.isCancelled) return null
+        return runCatching { deferred.getCompleted() }.getOrNull()
+    }
+
     private suspend fun compute(context: Context, url: String): List<Long> {
         val request = picSampleRequest(context, url, 160) ?: return FALLBACK
         val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult ?: return FALLBACK

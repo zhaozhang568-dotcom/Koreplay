@@ -412,6 +412,18 @@ fun DetailScreen(
     val tvDetailPlayerFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var tvDetailHasFocus by remember { mutableStateOf(false) }
     val tvDetailMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    // TV 详情版式：剧场版（左播右简介、底选集横排）/ 经典版（原分栏页签），记住选择；手机不读
+    var tvTheater by remember {
+        mutableStateOf(
+            context.getSharedPreferences("tv_detail", android.content.Context.MODE_PRIVATE)
+                .getBoolean("theater", true),
+        )
+    }
+    fun setTvTheater(theater: Boolean) {
+        tvTheater = theater
+        context.getSharedPreferences("tv_detail", android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean("theater", theater).apply()
+    }
     LaunchedEffect(tvDetailMode, tvDetailHasFocus, playerSheet, posterOpen, state.summaryExpanded, pip) {
         if (tvDetailMode && !tvDetailHasFocus && playerSheet == PlayerSheet.None &&
             !posterOpen && !state.summaryExpanded && !pip
@@ -802,6 +814,17 @@ fun DetailScreen(
         0.dp
     }
 
+    // TV 剧场版：有扩展模块自管详情布局时不启用，仍走经典版
+    val tvTheaterActive = tvDetailMode && tvTheater && !fullscreen && !pip && vpmContentSpec == null
+    val theaterPlayerWidth = if (tvTheaterActive) {
+        minOf(
+            usableWidth * 0.57f,
+            (layout.heightDp.dp - statusTop - 244.dp) * 16f / 9f,
+        ).coerceAtLeast(240.dp)
+    } else {
+        0.dp
+    }
+
     // 竖屏详情页：播放器下方那块区域在「页签 + 内容」和「面板」之间二选一
     val inlineHost = !fullscreen && !pip && !split && layout.portrait
     val inlineSlot = when {
@@ -842,6 +865,48 @@ fun DetailScreen(
         }
         if (!pip) {
             Row(Modifier.fillMaxSize().padding(start = startInset, end = endInset)) {
+            if (tvTheaterActive) {
+                TvDetailTheater(
+                    state = state,
+                    playerWidth = theaterPlayerWidth,
+                    immersive = immersive,
+                    isFavorite = isFavorite,
+                    danmakuOn = session.danmakuOn,
+                    playerFocus = tvDetailPlayerFocus,
+                    onSelectSource = onSelectSource,
+                    onSelectQuality = onSelectQuality,
+                    onPlay = ::playEpisode,
+                    onToggleReversed = onToggleReversed,
+                    onToggleEpisodeLayout = onToggleEpisodeLayout,
+                    onToggleSummary = onToggleSummary,
+                    onToggleFavorite = onToggleFavorite,
+                    onToggleDanmaku = { session.toggleDanmaku() },
+                    onDanmakuSearch = { playerSheet = PlayerSheet.DanmakuSearch },
+                    onDownload = if (state.currentEpisode != null) {
+                        { onDownloadEpisode(state.episodeIndex) }
+                    } else {
+                        null
+                    },
+                    onFullscreen = { fullscreen = true },
+                    onClassic = { setTvTheater(false) },
+                    onRecommend = {
+                        setTvTheater(false)
+                        if (recommendTabIndex >= 0) tab = recommendTabIndex
+                    },
+                    onQuickSearch = {
+                        setTvTheater(false)
+                        if (quickSearchTabIndex >= 0) tab = quickSearchTabIndex
+                    },
+                    onGlobalSearch = {
+                        setTvTheater(false)
+                        if (quickSearchTabIndex >= 0) tab = quickSearchTabIndex
+                    },
+                    onRetry = onRetry,
+                    onOpenPerson = onOpenPersonSheet,
+                    onShowPoster = { posterOpen = true },
+                    modifier = Modifier.weight(1f).fillMaxHeight().padding(top = statusTop),
+                )
+            } else {
             if (split) {
                 // 左栏：播放器占位 + 正在播（播放器本体叠在占位上，切全屏不重建画面）
                 Column(Modifier.width(playerWidth).fillMaxHeight()) {
@@ -1117,6 +1182,7 @@ fun DetailScreen(
                 }
                 }
         }
+            }
         }
         }
 
@@ -1190,7 +1256,14 @@ fun DetailScreen(
                     startInset = startInset,
                     endInset = endInset,
                     containerWidthDp = layout.widthDp,
-                )?.zIndex(2f) ?: if (split) {
+                )?.zIndex(2f) ?: if (tvTheaterActive) {
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = startInset + 24.dp)
+                        .offset(y = statusTop + 16.dp)
+                        .width(theaterPlayerWidth)
+                        .aspectRatio(16f / 9f)
+                } else if (split) {
                     Modifier
                         .align(Alignment.TopStart)
                         .padding(start = startInset)
@@ -1216,6 +1289,25 @@ fun DetailScreen(
         }
     }
 
+
+    // TV 经典版切回剧场版：右下角悬浮钮，遥控可达
+    if (tvDetailMode && !tvTheater && !fullscreen && !pip && vpmContentSpec == null) {
+        Box(Modifier.fillMaxSize().zIndex(3f)) {
+            TvTheaterChip(
+                label = "剧场版",
+                selected = false,
+                fg = if (immersive) Color.White else scheme.onSurface,
+                sub = if (immersive) Color.White.copy(alpha = 0.74f) else scheme.onSurfaceVariant,
+                chipBg = if (immersive) Color.Black.copy(alpha = 0.45f)
+                else scheme.surfaceContainerHighest.copy(alpha = 0.85f),
+                accent = scheme.primary,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = endInset + 24.dp, bottom = 24.dp),
+                onClick = { setTvTheater(true) },
+            )
+        }
+    }
 
     // 下载进度条：播放页直接显示，不用回设置页看
     Box(Modifier.fillMaxSize()) {

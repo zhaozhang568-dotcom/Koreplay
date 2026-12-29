@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -499,9 +500,14 @@ internal fun HomeItemList(
     // 比例始终按源声明的走（手动切只换排版），条目自己带 style 时按条目
     val posterRatio = state.sourceStyle?.ratio?.takeIf { it > 0f } ?: POSTER_RATIO
     val oval = state.sourceStyle?.type.equals("oval", true)
+    // 滚动状态按站源+分类稳定保存：页面销毁重建、样式/比例后到变化都不丢位置；
+    // 换分类是新 key，自然从顶部开始
+    val gridState = rememberSaveable(
+        key = "home-grid-${state.sourceKey}-${state.selectedTypeId}",
+        saver = LazyGridState.Saver,
+    ) { LazyGridState() }
     key(state.selectedTypeId, effectiveStyle, posterRatio, oval) {
         // 所有样式都走网格（列表样式在宽屏上并排多列），滚动位置统一读网格
-        val gridState = rememberLazyGridState()
         com.github.tvbox.osc.mobile.ui.adaptive.NavigationScrollToTop(gridState)
         LaunchedEffect(gridState) {
             var last = -1

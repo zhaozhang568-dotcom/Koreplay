@@ -21,6 +21,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -140,6 +141,11 @@ fun ShortDramaPlayer(
     val pager = rememberPagerState(initialPage = initialEpisode.coerceIn(0, (episodes.size - 1).coerceAtLeast(0))) { episodes.size }
     var currentIndex by remember(detail) { mutableIntStateOf(if (feedMode) 0 else pager.currentPage) }
     var controls by remember(detail) { mutableStateOf(true) }
+    // TV 舞台焦点：控件隐藏后焦点交回舞台，上下键切集、确认键开关控件
+    val isTvPlayer = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    val tvStageRequester = remember { FocusRequester() }
+    var tvStageFocused by remember { mutableStateOf(false) }
+    var tvPlayerHasFocus by remember { mutableStateOf(false) }
     var normalSpeed by remember(detail) { mutableFloatStateOf(1f) }
     var boost by remember { mutableStateOf(false) }
     var longPressSpeed by remember { mutableFloatStateOf(Hawk.get<Number>("short_drama_long_press_speed", 2f).toFloat()) }
@@ -289,6 +295,15 @@ fun ShortDramaPlayer(
             }
         }
         LaunchedEffect(detail) { delay(3000); controls = false }
+        // TV 焦点看门狗：控件按钮随自动隐藏消失后焦点会丢，交回舞台
+        LaunchedEffect(active, panel, tvPlayerHasFocus) {
+            if (isTvPlayer && active && !feedMode &&
+                panel.isEmpty() && !tvPlayerHasFocus
+            ) {
+                delay(600)
+                runCatching { tvStageRequester.requestFocus() }
+            }
+        }
         LaunchedEffect(fullscreen, controls, panel) { if (fullscreen && controls && panel.isEmpty()) { delay(4000); controls = false } }
     }
     // 手指还在拖的时候继续放当前这一集，翻到新一集再由它接手，声音不中断
@@ -576,18 +591,27 @@ fun ShortDramaPlayer(
         )
     } else
     Box(Modifier.fillMaxSize().background(Color.Black)
-        .then(if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) Modifier else Modifier.onPreviewKeyEvent { event ->
-            if (feedMode || fullscreen || locked || panel.isNotEmpty() || event.type != KeyEventType.KeyDown) {
+        .then(if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) Modifier else Modifier
+            .onFocusChanged { tvPlayerHasFocus = it.hasFocus }
+            .onPreviewKeyEvent { event ->
+            if (feedMode || locked || panel.isNotEmpty() || event.type != KeyEventType.KeyDown) {
                 return@onPreviewKeyEvent false
             }
             when (event.key) {
                 Key.DirectionDown -> {
-                    if (currentIndex + 1 < episodes.size) scope.launch { pager.animateScrollToPage(currentIndex + 1) }
-                    true
+                    if (fullscreen) false else {
+                        if (currentIndex + 1 < episodes.size) scope.launch { pager.animateScrollToPage(currentIndex + 1) }
+                        true
+                    }
                 }
                 Key.DirectionUp -> {
-                    if (currentIndex > 0) scope.launch { pager.animateScrollToPage(currentIndex - 1) }
-                    true
+                    if (fullscreen) false else {
+                        if (currentIndex > 0) scope.launch { pager.animateScrollToPage(currentIndex - 1) }
+                        true
+                    }
+                }
+                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                    if (tvStageFocused) { controls = !controls; true } else false
                 }
                 else -> false
             }
@@ -782,6 +806,16 @@ fun ShortDramaPlayer(
                     modifier = Modifier.align(Alignment.BottomCenter).then(inlinePadding),
                 )
             }
+        }
+        // TV 舞台常驻焦点靶：控件隐藏后焦点落在这里，描边提示当前选中画面
+        if (isTvPlayer && !feedMode && panel.isEmpty()) {
+            if (tvStageFocused) Box(Modifier.fillMaxSize().border(3.dp, DramaRed, RoundedCornerShape(12.dp)))
+            Box(
+                Modifier.align(Alignment.Center).size(width = 180.dp, height = 100.dp)
+                    .focusRequester(tvStageRequester)
+                    .onFocusChanged { tvStageFocused = it.isFocused }
+                    .focusable(),
+            )
         }
         if (boost) Row(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = if (fullscreen) 24.dp else 64.dp).clip(CircleShape)
             .background(Color.Black.copy(.55f)).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

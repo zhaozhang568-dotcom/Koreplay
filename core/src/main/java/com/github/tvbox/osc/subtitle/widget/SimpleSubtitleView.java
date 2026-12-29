@@ -71,6 +71,12 @@ public class SimpleSubtitleView extends TextView
 
     private TextView backGroundText = null;//用于描边的TextView
     private boolean lyricMode;
+    private OnSubtitleChangeListener mSubtitleChangeObserver;
+    private final java.util.Map<Subtitle, Subtitle> currentLyrics = new java.util.IdentityHashMap<>();
+
+    private static long interval(Subtitle cue) {
+        return ((long) cue.start.mseconds << 32) | (cue.end.mseconds & 0xffffffffL);
+    }
 
     public SimpleSubtitleView(final Context context) {
         super(context);
@@ -99,11 +105,29 @@ public class SimpleSubtitleView extends TextView
 
     @Override
     public void onSubtitlePrepared(@Nullable final List<Subtitle> subtitles) {
+        // 同一时间段的 SSA 歌词可能包含多行。仅观察者使用当前行，保留原生字幕渲染。
+        currentLyrics.clear();
+        if (mSubtitleChangeObserver != null && subtitles != null) {
+            java.util.Map<Long, Subtitle> centers = new java.util.HashMap<>();
+            for (Subtitle cue : subtitles) {
+                if (cue.lyricCurrent) centers.put(interval(cue), cue);
+            }
+            if (!centers.isEmpty()) {
+                for (Subtitle cue : subtitles) {
+                    Subtitle center = centers.get(interval(cue));
+                    if (center != null) currentLyrics.put(cue, center);
+                }
+            }
+        }
         start();
     }
 
     @Override
     public void onSubtitleChanged(@Nullable final Subtitle subtitle) {
+        if (mSubtitleChangeObserver != null) {
+            Subtitle center = currentLyrics.get(subtitle);
+            mSubtitleChangeObserver.onSubtitleChanged(center != null ? center : subtitle);
+        }
         if (subtitle == null) {
             setText(EMPTY_TEXT);
             return;
@@ -161,6 +185,11 @@ public class SimpleSubtitleView extends TextView
         this.lyricMode = lyricMode;
     }
 
+    /** 额外观察当前字幕行，不替换视图自身对字幕引擎的监听。 */
+    public void setSubtitleChangeObserver(OnSubtitleChangeListener listener) {
+        mSubtitleChangeObserver = listener;
+    }
+
     public String getPlaySubtitleCacheKey() {
         return mSubtitleEngine.getPlaySubtitleCacheKey();
     }
@@ -174,6 +203,7 @@ public class SimpleSubtitleView extends TextView
 
     @Override
     public void reset() {
+        currentLyrics.clear();
         mSubtitleEngine.reset();
     }
 
@@ -199,6 +229,7 @@ public class SimpleSubtitleView extends TextView
 
     @Override
     public void destroy() {
+        currentLyrics.clear();
         mSubtitleEngine.destroy();
     }
 

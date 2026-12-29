@@ -196,9 +196,11 @@ object ShortDramaRepository {
         )
     }
     private val dramaTags = setOf("短剧", "shortdrama", "short_drama")
+    // 自动归类在设置里无法取消，避免把短视频、短篇小说等误判成短剧。
+    private val dramaName = Regex("""短[剧劇]|漫短|(?<![\p{L}\p{N}])短(?![\p{L}\p{N}])""")
     fun isAutomatic(source: SourceBean): Boolean =
         source.category.trim().lowercase() in dramaTags || source.genre.trim().lowercase() in dramaTags ||
-            source.name.contains("[短]") ||
+            source.name.contains("[短]") || dramaName.containsMatchIn(source.name) ||
             // 旧注入快照 category 被写成本地注入、本地 sources.json 以前也不写 category，
             // 靠站源名/脚本文件名里的短剧标记兜底认回（非短剧源不会带这种标记）
             normalizedName(source.name).contains("短剧") ||
@@ -208,7 +210,7 @@ object ShortDramaRepository {
     // 手动短剧分类不能只按接口地址分桶：更新/刷新接口后 API_URL 变化（影视车接口重生成、切自定义站源），
     // 旧分桶读不到就像被清掉要重新添加。改全局持久化，并合并旧分桶数据迁移；同时存站源名，
     // 接口刷新导致 key 变化时仍能认回。
-    // 上游 SpecialSources（特殊源归类）经此读短剧手动归类，故公开；存储仍是二开全局+旧分桶迁移
+    // 特殊源归类经此读短剧手动归类，故公开；存储为全局+旧分桶迁移
     fun manualKeys(): MutableSet<String> {
         val global = Hawk.get("short_drama_assignments_global", arrayListOf<String>())
         val scopedKeys = Hawk.get(scoped("assignments"), arrayListOf<String>())

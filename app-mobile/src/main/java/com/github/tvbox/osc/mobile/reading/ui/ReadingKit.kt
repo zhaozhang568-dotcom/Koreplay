@@ -79,6 +79,8 @@ import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import com.github.tvbox.osc.mobile.reading.data.ReadingItem
 import com.github.tvbox.osc.mobile.reading.data.ReadingSource
+import com.github.tvbox.osc.mobile.ui.image.rememberPicModel
+import com.github.tvbox.osc.util.DefaultConfig
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -94,9 +96,12 @@ fun ReadingCover(
     title: String = "",
     domain: ReadingDomain = ReadingDomain.Novel,
 ) {
+    val resolvedUrl = remember(url) {
+        if (url.startsWith("proxy://")) runCatching { DefaultConfig.checkReplaceProxy(url) }.getOrDefault(url) else url
+    }
     val palette = remember(title, domain) { coverPalette(title, domain) }
-    var failed by remember(url) { mutableStateOf(false) }
-    val showImage = url.isNotBlank() && !ReadingCoverPlaceholder.isPlaceholder(url) && !failed
+    var failed by remember(resolvedUrl) { mutableStateOf(false) }
+    val showImage = resolvedUrl.isNotBlank() && !ReadingCoverPlaceholder.isPlaceholder(resolvedUrl) && !failed
     val dark = isReadingDark()
     val shape = RoundedCornerShape(radius)
     Box(
@@ -121,8 +126,9 @@ fun ReadingCover(
             modifier = Modifier.fillMaxSize(),
         )
         if (showImage) {
+            val imageModel = rememberPicModel(resolvedUrl)
             AsyncImage(
-                model = url,
+                model = imageModel ?: resolvedUrl,
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()

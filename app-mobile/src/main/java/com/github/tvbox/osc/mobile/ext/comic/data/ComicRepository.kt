@@ -23,6 +23,11 @@ object ComicRepository {
             size > MAX_CACHE
     }
 
+    private val headerCache = object : LinkedHashMap<String, Map<String, String>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<String, String>>?): Boolean =
+            size > MAX_CACHE
+    }
+
     private val detailCache = object : LinkedHashMap<String, ComicDetail>(24, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ComicDetail>?): Boolean =
             size > MAX_DETAIL_CACHE
@@ -66,8 +71,16 @@ object ComicRepository {
         withContext(Dispatchers.IO) {
             val key = keyOf(source, chapterId)
             cached(key)?.let { return@withContext it }
-            val pages = source.episodeBook?.load(chapterId)?.let(TvBoxApiSite::parsePlayUrl)
-                ?: TvBoxApiSite.chapterPages(source, chapterId)
+            val episodeBook = source.episodeBook
+            val pages = if (episodeBook != null) {
+                val loaded = TvBoxApiSite.parsePlayUrl(episodeBook.load(chapterId))
+                rememberHeaders(key, episodeBook.headers(chapterId))
+                loaded
+            } else {
+                val payload = TvBoxApiSite.chapterPayload(source, chapterId)
+                rememberHeaders(key, payload.headers)
+                payload.pages
+            }
             if (pages.isNotEmpty()) remember(key, pages)
             pages
         }
@@ -83,11 +96,19 @@ object ComicRepository {
 
     fun cachedPages(source: ComicSource, chapterId: String): List<String>? = cached(keyOf(source, chapterId))
 
+    fun cachedHeaders(source: ComicSource, chapterId: String): Map<String, String> =
+        synchronized(headerCache) { headerCache[keyOf(source, chapterId)].orEmpty() }
+
     private fun keyOf(source: ComicSource, chapterId: String): String = (source.episodeBook?.sessionApi ?: source.key) + "|" + chapterId
 
     private fun cached(key: String): List<String>? = synchronized(pageCache) { pageCache[key] }
 
     private fun remember(key: String, pages: List<String>) {
         synchronized(pageCache) { pageCache[key] = pages }
+    }
+
+    private fun rememberHeaders(key: String, headers: Map<String, String>) {
+        if (headers.isEmpty()) return
+        synchronized(headerCache) { headerCache[key] = headers }
     }
 }

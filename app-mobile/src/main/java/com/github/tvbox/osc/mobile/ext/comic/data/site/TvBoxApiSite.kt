@@ -1,6 +1,5 @@
 package com.github.tvbox.osc.mobile.ext.comic.data.site
 
-import com.github.tvbox.osc.mobile.extension.ReadingPushes
 import com.github.tvbox.osc.mobile.ext.comic.data.ComicChapter
 import com.github.tvbox.osc.mobile.ext.comic.data.ComicClass
 import com.github.tvbox.osc.mobile.ext.comic.data.ComicDetail
@@ -10,27 +9,26 @@ import com.github.tvbox.osc.mobile.ext.comic.data.ComicItem
 import com.github.tvbox.osc.mobile.ext.comic.data.ComicPageResult
 import com.github.tvbox.osc.mobile.ext.comic.data.ComicSource
 import com.github.tvbox.osc.mobile.reading.data.ReadingFilters
-import com.github.tvbox.osc.mobile.reading.data.site.LocalPyReadingSite
-import java.net.URLEncoder
+import com.github.tvbox.osc.mobile.reading.data.ReadingItem
+import com.github.tvbox.osc.mobile.reading.data.ReadingSource
+import com.github.tvbox.osc.mobile.reading.data.site.DrpyReadingSite
+import java.net.URI
+import java.net.URLDecoder
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** 一话解析后的图片列表与对应请求头 */
+internal data class ComicChapterPayload(
+    val pages: List<String>,
+    val headers: Map<String, String> = emptyMap(),
+)
+
 /**
- * 漫画接口源：直接吃「接口配置」里漫画站点（drpy / TVBox 的 `/api/<站点名>`）的 JSON。
- *
- * - 分类  `<api>&filter=true`              → `{class:[{type_id,type_name}]}`
- * - 列表  `<api>&ac=list&t=<tid>&pg=<n>`   → `{list:[{vod_id,vod_name,vod_pic,vod_remarks}],pagecount}`
- * - 搜索  `<api>&wd=<关键词>&pg=<n>`        → 同上
- * - 详情  `<api>&ac=detail&ids=<id>`        → `{list:[{...vod_play_url:"名称$地址#..."}]}`
- * - 章节  `<api>&play=<章节地址>&flag=<播放源>` → `{url:"pics://图1&&图2..."}`，也兼容 JSON 数组 / 单图 / 图片页
- *
- * 源由 [ApiComicSites] 从接口配置里挑出来，用 [EXT] 标记，[handles] 判断走这条链路。
+ * 漫画接口适配：复用 [DrpyReadingSite] 的全类型站源通道（T4 / py / js / jar / Node / T0 / T1 / VPM）。
  */
 object TvBoxApiSite {
 
     const val EXT = "tvbox"
-
-    private const val CHAPTER_SEP = "|||"
 
     private const val DESKTOP_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
@@ -43,196 +41,90 @@ object TvBoxApiSite {
     // ---------------- 五个接口 ----------------
 
     fun home(source: ComicSource): ComicHome {
-        val root = runCatching { request(source, "filter=true") }.getOrNull()
-        val classes = runCatching { root?.let(::classesOf) ?: emptyList() }.getOrDefault(emptyList())
-        val filters = runCatching { root?.let(ReadingFilters::parse) ?: emptyMap() }.getOrDefault(emptyMap())
-        val firstClass = classes.firstOrNull()?.id.orEmpty()
-        val items = runCatching { listOf(source, firstClass, 1).items }.getOrDefault(emptyList())
-        val initial = items.ifEmpty { parseItems(source, root) }
-        if (initial.isNotEmpty() || classes.isNotEmpty()) {
-            return ComicHome(classes = classes, items = initial, filters = filters)
-        }
-        // 有些接口不支持 filter=true，退回成"首页列表"
-        val fallback = runCatching { request(source, "ac=list&t=&pg=1") }.getOrNull()
-        return ComicHome(classes = emptyList(), items = parseItems(source, fallback), filters = filters)
+        val loaded = DrpyReadingSite.home(toReadingSource(source))
+        return ComicHome(
+            classes = loaded.classes.map { ComicClass(it.id, it.name) },
+            items = loaded.items.map(::toComicItem),
+            filters = loaded.filters,
+        )
     }
 
     /** [ext] = Base64(JSON) 的筛选参数，空串表示不筛 */
     fun category(source: ComicSource, classId: String, page: Int, ext: String = ""): ComicPageResult {
-        val result = listOf(source, classId, page, ext)
-        if (result.items.isEmpty() && page == 1 && ext.isBlank()) {
-            // 老接口给空列表时，试一次不带 t 的首页
-            val retry = runCatching { listOf(source, "", 1) }.getOrNull()
-            if (retry != null && retry.items.isNotEmpty()) return retry
-        }
-        return result
+        val loaded = DrpyReadingSite.category(toReadingSource(source), classId, page, ext)
+        return ComicPageResult(
+            items = loaded.items.map(::toComicItem),
+            page = loaded.page,
+            pageCount = loaded.pageCount,
+        )
     }
 
     fun search(source: ComicSource, keyword: String, page: Int): ComicPageResult {
-        val json = request(source, "wd=${encode(keyword)}&pg=${page.coerceAtLeast(1)}")
-        return pageResult(source, json, page)
+        val loaded = DrpyReadingSite.search(toReadingSource(source), keyword, page)
+        return ComicPageResult(
+            items = loaded.items.map(::toComicItem),
+            page = loaded.page,
+            pageCount = loaded.pageCount,
+        )
     }
 
     fun detail(source: ComicSource, id: String): ComicDetail {
-        val json = request(source, "ac=detail&ids=${encode(id)}")
-        // 版本差异：有的是 {list:[{...}]}，有的直接返回对象
-        val node = json.optJSONArray("list")?.optJSONObject(0) ?: json
-        val playFrom = node.optString("vod_play_from").ifBlank { node.optString("vod_play_from_s") }
-        val playUrl = node.optString("vod_play_url").ifBlank { node.optString("vod_play_url_s") }
-        val flag = playFrom.split("$$$").firstOrNull()?.trim().orEmpty()
-        val chapters = chaptersOf(playUrl, flag)
-        val item = ComicItem(
-            id = id,
-            // 有的源详情接口不回 vod_name（酷我听书直接空），别拿 id 当书名，交给上层用列表/缓存里的书名兜底
-            name = node.optString("vod_name").trim(),
-            cover = node.optString("vod_pic").trim(),
-            remarks = node.optString("vod_remarks").trim(),
-            author = node.optString("vod_director").trim().ifBlank { node.optString("vod_actor").trim() },
-            intro = node.optString("vod_content").trim(),
-            sourceKey = source.key,
+        val loaded = DrpyReadingSite.detail(toReadingSource(source), id)
+        return ComicDetail(
+            item = toComicItem(loaded.item),
+            chapters = loaded.chapters.map { ComicChapter(it.id, it.name) },
         )
-        return ComicDetail(item = item, chapters = chapters)
     }
 
-    fun chapterPages(source: ComicSource, chapterId: String): List<String> {
-        val flag = chapterId.substringBefore(CHAPTER_SEP, "")
-        val url = if (chapterId.contains(CHAPTER_SEP)) chapterId.substringAfter(CHAPTER_SEP) else chapterId
-        if (url.isBlank()) return emptyList()
-        val json = request(source, "play=${encode(url)}&flag=${encode(flag)}")
-        val value = json.optString("url").ifBlank { json.optString("data") }
-        val images = parsePlayUrl(value)
-        if (images.isNotEmpty()) return images
-        // 返回的是图片页 HTML 时，抓页面里的 img
-        val page = value.trim()
-        if (page.startsWith("http")) {
-            val html = runCatching { ComicHttp.get(page, header(source)) }.getOrNull().orEmpty()
-            return imagesOfHtml(html)
+    fun chapterPages(source: ComicSource, chapterId: String): List<String> =
+        chapterPayload(source, chapterId).pages
+
+    internal fun chapterPayload(source: ComicSource, chapterId: String): ComicChapterPayload {
+        val raw = DrpyReadingSite.playRaw(toReadingSource(source), chapterId)
+        return parseChapterPayload(raw, source.header) { pageUrl, reqHeaders ->
+            runCatching { ComicHttp.get(pageUrl, reqHeaders) }.getOrNull().orEmpty()
         }
-        return emptyList()
     }
 
-    // ---------------- 内部实现 ----------------
+    internal fun parseChapterPayload(
+        raw: String,
+        sourceHeaders: Map<String, String> = emptyMap(),
+        fetchHtml: (String, Map<String, String>) -> String = { _, _ -> "" },
+    ): ComicChapterPayload {
+        val body = ReadingFilters.decodePayload(raw).trim()
+        if (body.isEmpty()) return ComicChapterPayload(emptyList(), sourceHeaders)
 
-    private fun listOf(
-        source: ComicSource,
-        classId: String,
-        page: Int,
-        ext: String = "",
-    ): ComicPageResult {
-        val pg = page.coerceAtLeast(1)
-        val query = buildString {
-            append("ac=list&t=").append(encode(classId)).append("&pg=").append(pg)
-            // 有筛选就带上 Base64(JSON)，源没筛选项时这段不拼
-            if (ext.isNotBlank()) append("&filter=1&ext=").append(encode(ext))
-        }
-        val json = request(source, query)
-        return pageResult(source, json, pg)
-    }
-
-    private fun request(source: ComicSource, query: String): JSONObject {
-        val bridge = ReadingPushes.bridge
-        if (bridge != null && bridge.handles(source.api)) {
-            return JSONObject(bridge.request(source.api, query))
-        }
-        if (LocalPyReadingSite.handles(source.api)) {
-            return JSONObject(LocalPyReadingSite.request(source.key, source.api, query))
-        }
-        val url = apiUrl(source.api, query)
-        return JSONObject(ReadingFilters.decodePayload(ComicHttp.get(url, header(source), 25000)))
-    }
-
-    /** 站源自带的 header 优先，兜底给桌面 UA（部分 drpy 站点按 UA 分模板） */
-    private fun header(source: ComicSource): Map<String, String> {
-        val headers = LinkedHashMap<String, String>()
-        headers["User-Agent"] = DESKTOP_UA
-        source.header.forEach { (name, value) ->
-            if (name.isNotBlank() && value.isNotBlank() &&
-                !name.equals("User-Agent", ignoreCase = true)
-            ) {
-                headers[name] = value
+        var responseHeaders = sourceHeaders
+        var candidateUrl = body
+        if (body.startsWith("{")) {
+            val json = runCatching { JSONObject(body) }.getOrNull()
+            if (json != null) {
+                responseHeaders = mergeHeaders(sourceHeaders, extractHeaders(json))
+                val fromArrays = extractArrayField(json, "images", "pages", "pics", "url", "data")
+                if (fromArrays.isNotEmpty()) {
+                    return ComicChapterPayload(fromArrays, responseHeaders)
+                }
+                candidateUrl = json.optString("url")
+                    .ifBlank { json.optString("data") }
+                    .ifBlank { json.optString("image") }
+                    .trim()
             }
         }
-        return headers
-    }
 
-    private fun apiUrl(api: String, query: String): String {
-        val base = api.trim()
-        val join = if (base.contains("?")) "&" else "?"
-        return base + join + query
-    }
-
-    private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
-
-    private fun classesOf(json: JSONObject): List<ComicClass> {
-        val array = json.optJSONArray("class") ?: json.optJSONArray("classes") ?: return emptyList()
-        val out = ArrayList<ComicClass>()
-        for (index in 0 until array.length()) {
-            val o = array.optJSONObject(index) ?: continue
-            val id = o.optString("type_id").ifBlank { o.optString("id") }.trim()
-            val name = o.optString("type_name").ifBlank { o.optString("name") }.trim()
-            if (id.isBlank() && name.isBlank()) continue
-            out.add(ComicClass(id = id, name = name.ifBlank { id }))
+        val images = parsePlayUrl(candidateUrl)
+        if (images.isNotEmpty()) {
+            return ComicChapterPayload(images, responseHeaders)
         }
-        return out
-    }
 
-    private fun pageResult(source: ComicSource, json: JSONObject?, page: Int): ComicPageResult {
-        val items = parseItems(source, json)
-        var pageCount = json?.optInt("pagecount") ?: 0
-        if (pageCount <= 0) pageCount = json?.optInt("page_count") ?: 0
-        // drpy 默认给 9999，别让它变成真的无限翻页
-        if (pageCount > 500) pageCount = if (items.size >= 10) 500 else page
-        if (pageCount <= 0 && items.size >= 10) pageCount = page + 1
-        if (pageCount < page) pageCount = page
-        return ComicPageResult(items = items, page = page, pageCount = pageCount)
-    }
-
-    private fun parseItems(source: ComicSource, json: JSONObject?): List<ComicItem> {
-        if (json == null) return emptyList()
-        val array = json.optJSONArray("list") ?: json.optJSONArray("data") ?: return emptyList()
-        val out = ArrayList<ComicItem>()
-        for (index in 0 until array.length()) {
-            val o = array.optJSONObject(index) ?: continue
-            val id = o.optString("vod_id").ifBlank { o.optString("id") }.trim()
-            val name = o.optString("vod_name").ifBlank { o.optString("name") }.trim()
-            if (id.isBlank() || name.isBlank()) continue
-            // drpy 的防空占位条目
-            if (id == "no_data" || name.startsWith("无数据")) continue
-            out.add(
-                ComicItem(
-                    id = id,
-                    name = name,
-                    cover = o.optString("vod_pic").ifBlank { o.optString("pic") }.trim(),
-                    remarks = o.optString("vod_remarks").ifBlank { o.optString("remarks") }.trim(),
-                    intro = o.optString("vod_content").trim(),
-                    sourceKey = source.key,
-                ),
-            )
+        val page = candidateUrl.trim()
+        if (page.startsWith("http://", true) || page.startsWith("https://", true)) {
+            val (cleanPage, pageHeaders) = splitPageUrlAndHeaders(page, responseHeaders, addAutoReferer = false)
+            val reqHeaders = mergeHeaders(mapOf("User-Agent" to DESKTOP_UA), pageHeaders)
+            val html = fetchHtml(cleanPage, reqHeaders)
+            val extracted = imagesOfHtml(html, cleanPage)
+            if (extracted.isNotEmpty()) return ComicChapterPayload(extracted, pageHeaders)
         }
-        return out
-    }
-
-    /** 把 `名称$地址#名称$地址` 拆成章节；地址里可能含 `$`，所以从最后一个 `$` 切 */
-    private fun chaptersOf(playUrl: String, flag: String): List<ComicChapter> {
-        if (playUrl.isBlank()) return emptyList()
-        val group = playUrl.split("$$$").firstOrNull().orEmpty()
-        val out = ArrayList<ComicChapter>()
-        val seen = HashSet<String>()
-        for ((index, entry) in group.split('#').withIndex()) {
-            val line = entry.trim()
-            if (line.isEmpty()) continue
-            val cut = line.indexOf('$')
-            val name = if (cut >= 0) line.substring(0, cut).trim() else ""
-            val url = if (cut >= 0) line.substring(cut + 1).trim() else line
-            if (url.isBlank() || !seen.add(url)) continue
-            out.add(
-                ComicChapter(
-                    id = flag + CHAPTER_SEP + url,
-                    name = name.ifBlank { "第 ${index + 1} 话" },
-                ),
-            )
-        }
-        return out
+        return ComicChapterPayload(emptyList(), responseHeaders)
     }
 
     /** play 返回的 url 可能是 pics:// 列表、JSON 数组、单图 */
@@ -246,44 +138,187 @@ object TvBoxApiSite {
         }
         if (raw.startsWith("[")) {
             val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-            val out = ArrayList<String>()
-            for (index in 0 until array.length()) {
-                val o = array.opt(index)
-                val url = when (o) {
-                    is String -> o
-                    is JSONObject -> o.optString("url")
-                    else -> ""
-                }.trim()
-                if (url.isNotEmpty()) out.add(url)
-            }
-            return out
+            return parseImageArray(array)
         }
         if (isImage(raw)) return listOf(raw)
         return emptyList()
     }
 
-    private fun isImage(url: String): Boolean {
-        val clean = url.substringBefore('?').substringBefore('#').lowercase()
-        return IMAGE_TAIL.any { clean.endsWith(it) }
+    /** 解析 TVBox 图片链接上的 `@Headers=` / `@Referer=` / `@User-Agent=` / `@Cookie=` 并合并章节请求头 */
+    internal fun splitPageUrlAndHeaders(
+        rawUrl: String,
+        chapterHeaders: Map<String, String>,
+        addAutoReferer: Boolean = true,
+    ): Pair<String, Map<String, String>> {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("file:", true) || trimmed.startsWith("data:", true)) {
+            return trimmed to emptyMap()
+        }
+        val cleanUrl = trimmed.substringBefore('@')
+        val inline = LinkedHashMap<String, String>()
+        if (trimmed.contains('@')) {
+            trimmed.substringAfter("@Headers=", "")
+                .takeIf { it.isNotEmpty() }
+                ?.substringBefore('@')
+                ?.let { encoded ->
+                    val decoded = runCatching { URLDecoder.decode(encoded, "UTF-8") }.getOrDefault(encoded)
+                    runCatching { JSONObject(decoded) }.getOrNull()?.let { obj ->
+                        val keys = obj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            val v = obj.optString(k, "").trim()
+                            if (k.isNotBlank() && v.isNotBlank()) inline[k] = v
+                        }
+                    }
+                }
+            fun attrValue(name: String): String? =
+                trimmed.substringAfter("@$name=", "").takeIf { it.isNotEmpty() }?.substringBefore('@')
+            attrValue("Cookie")?.let { inline["Cookie"] = it }
+            attrValue("User-Agent")?.let { inline["User-Agent"] = it }
+            attrValue("Referer")?.let { inline["Referer"] = it }
+        }
+        val merged = mergeHeaders(chapterHeaders, inline)
+        if (addAutoReferer && merged.keys.none { it.equals("Referer", ignoreCase = true) }) {
+            autoReferer(cleanUrl)?.let { merged["Referer"] = it }
+        }
+        return cleanUrl to merged
     }
 
-    /** 图片页兜底：从 HTML 里挖 img 地址（兼容懒加载属性） */
-    private fun imagesOfHtml(html: String): List<String> {
-        if (html.isBlank()) return emptyList()
+    // ---------------- 内部实现 ----------------
+
+    private fun toReadingSource(source: ComicSource): ReadingSource = ReadingSource(
+        key = source.key,
+        name = source.name,
+        api = source.api,
+        header = source.header,
+        ext = source.ext,
+        episodeBook = source.episodeBook,
+    )
+
+    private fun toComicItem(item: ReadingItem): ComicItem = ComicItem(
+        id = item.id,
+        name = item.name,
+        cover = item.cover,
+        remarks = item.remarks,
+        author = item.author,
+        intro = item.intro,
+        sourceKey = item.sourceKey,
+    )
+
+    private fun extractArrayField(json: JSONObject, vararg names: String): List<String> {
+        for (name in names) {
+            val array = json.optJSONArray(name) ?: continue
+            val parsed = parseImageArray(array)
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return emptyList()
+    }
+
+    private fun parseImageArray(array: JSONArray): List<String> {
         val out = ArrayList<String>()
-        val regex = Regex("<img\\b[^>]*>", RegexOption.IGNORE_CASE)
-        for (match in regex.findAll(html)) {
-            val tag = match.value
-            val url = attr(tag, "data-src") ?: attr(tag, "data-original") ?: attr(tag, "src") ?: continue
-            if (!isImage(url)) continue
-            if (out.none { it == url }) out.add(url)
+        for (index in 0 until array.length()) {
+            val o = array.opt(index)
+            val url = when (o) {
+                is String -> o
+                is JSONObject -> o.optString("url").ifBlank { o.optString("src") }
+                else -> ""
+            }.trim()
+            if (url.isNotEmpty()) out.add(url)
         }
         return out
     }
 
+    private fun extractHeaders(json: JSONObject): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        fun put(name: String, value: String) {
+            if (name.isBlank() || value.isBlank()) return
+            out.keys.firstOrNull { it.equals(name, ignoreCase = true) }?.let(out::remove)
+            out[name] = value.trim()
+        }
+        fun append(raw: Any?) {
+            when (raw) {
+                is JSONObject -> {
+                    val keys = raw.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        put(k, raw.optString(k, ""))
+                    }
+                }
+                is JSONArray -> {
+                    for (i in 0 until raw.length()) raw.optJSONObject(i)?.let(::append)
+                }
+                is String -> {
+                    val text = raw.trim()
+                    if (text.startsWith("{")) runCatching { JSONObject(text) }.getOrNull()?.let(::append)
+                }
+            }
+        }
+        append(json.opt("header"))
+        append(json.opt("headers"))
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            when {
+                k.equals("ua", true) || k.equals("user-agent", true) || k.equals("userAgent", true) ->
+                    put("User-Agent", json.optString(k, ""))
+                k.equals("referer", true) -> put("Referer", json.optString(k, ""))
+                k.equals("cookie", true) -> put("Cookie", json.optString(k, ""))
+            }
+        }
+        return out
+    }
+
+    private fun mergeHeaders(vararg maps: Map<String, String>): LinkedHashMap<String, String> =
+        LinkedHashMap<String, String>().apply {
+            maps.forEach { map ->
+                map.forEach { (name, value) ->
+                    if (name.isBlank() || value.isBlank()) return@forEach
+                    keys.firstOrNull { it.equals(name, ignoreCase = true) }?.let(::remove)
+                    put(name, value)
+                }
+            }
+        }
+
+    private fun autoReferer(url: String): String? {
+        if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return null
+        val uri = runCatching { URI(url) }.getOrNull() ?: return null
+        val host = uri.host?.takeIf { it.isNotBlank() } ?: return null
+        if (host == "127.0.0.1" || host.equals("localhost", true) || host == "::1") return null
+        return "${uri.scheme ?: "https"}://$host/"
+    }
+
+    private fun isImage(url: String): Boolean {
+        val clean = url.substringBefore('@').substringBefore('?').substringBefore('#').lowercase()
+        return IMAGE_TAIL.any { clean.endsWith(it) }
+    }
+
+    /** 图片页兜底：从 HTML 里挖 img 地址（兼容懒加载属性和相对路径） */
+    private fun imagesOfHtml(html: String, baseUrl: String): List<String> {
+        if (html.isBlank()) return emptyList()
+        val baseUri = runCatching { URI(baseUrl) }.getOrNull()
+        val out = ArrayList<String>()
+        val regex = Regex("<img\\b[^>]*>", RegexOption.IGNORE_CASE)
+        for (match in regex.findAll(html)) {
+            val tag = match.value
+            val raw = attr(tag, "data-src") ?: attr(tag, "data-original") ?: attr(tag, "src") ?: continue
+            val resolved = resolveUrl(raw.trim(), baseUri)
+            if (!isImage(resolved)) continue
+            if (out.none { it == resolved }) out.add(resolved)
+        }
+        return out
+    }
+
+    private fun resolveUrl(raw: String, baseUri: URI?): String {
+        if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) return raw
+        if (raw.startsWith("//")) return "https:$raw"
+        if (baseUri != null) {
+            runCatching { return baseUri.resolve(raw).toString() }
+        }
+        return raw
+    }
+
     private fun attr(tag: String, name: String): String? {
-        val match = Regex("$name=\"([^\"]+)\"").find(tag) ?: return null
+        val match = Regex("$name\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(tag) ?: return null
         return match.groupValues.getOrNull(1)?.takeIf { it.isNotBlank() }
     }
 }
-

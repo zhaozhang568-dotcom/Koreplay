@@ -5,7 +5,7 @@ enum class NavMaterial(val label: String) { SOLID("纯色"), TRANSLUCENT("半透
 enum class NavLabels(val label: String) { ALWAYS("始终显示"), SELECTED("仅选中显示"), NEVER("只显示图标") }
 enum class NavIconStyle(val label: String) { ADAPTIVE("选中实心"), OUTLINED("始终线框"), FILLED("始终实心") }
 enum class NavIndicator(val label: String) { LENS("滑动镜片"), PILL("胶囊"), CIRCLE("圆形"), LINE("下划线"), DOT("圆点"), NONE("仅颜色") }
-enum class NavPosition(val label: String) { AUTO("自动适配"), BOTTOM("始终底部"), SIDE("宽屏侧栏") }
+enum class NavPosition(val label: String) { AUTO("自动适配"), BOTTOM("始终底部"), SIDE("始终侧栏") }
 enum class NavAlignment(val label: String) { CENTER("居中"), START("靠左"), END("靠右") }
 enum class NavColorMode(val label: String) { THEME("跟随主题"), WALLPAPER("跟随壁纸"), CUSTOM("自定义") }
 enum class NavMotion(val label: String) { FOLLOW("跟随全局"), OFF("关闭"), SOFT("轻柔"), STANDARD("标准"), LIVELY("活泼") }
@@ -240,16 +240,38 @@ enum class NavigationPreset(val label: String, val description: String) {
     SPLIT("分体导航", "主导航与独立快捷操作"),
 }
 
-/** Applying an appearance preset retains the user's destinations and startup preference. */
+/** Applying an appearance preset retains the user's destinations, colors, position, interaction and startup preferences. */
 fun NavigationConfig.withPreset(preset: NavigationPreset): NavigationConfig {
-    val base = NavigationConfig(enabled = true, optionalItems = optionalItems, order = order, hidden = hidden, overflow = overflow,
-        itemOverrides = itemOverrides, startupKey = startupKey, quickAction = quickAction)
+    val base = NavigationConfig(
+        enabled = true,
+        position = position,
+        railOnRight = railOnRight,
+        railWidthDp = railWidthDp,
+        maxVisibleItems = maxVisibleItems,
+        colorMode = colorMode,
+        lightColors = lightColors,
+        darkColors = darkColors,
+        autoContrast = autoContrast,
+        motion = motion,
+        haptics = haptics,
+        animateIcons = animateIcons,
+        swipeToSwitch = swipeToSwitch,
+        hideOnScroll = hideOnScroll,
+        reselectScrollTop = reselectScrollTop,
+        quickAction = quickAction,
+        optionalItems = optionalItems,
+        order = order,
+        hidden = hidden,
+        overflow = overflow,
+        itemOverrides = itemOverrides,
+        startupKey = startupKey,
+    )
     return when (preset) {
         NavigationPreset.CLASSIC -> base.copy(layout = NavLayout.FLOATING, material = NavMaterial.FROSTED,
             heightDp = 56, sideMarginDp = 28, indicator = NavIndicator.NONE, glass = NavGlass(frost = 0.65f))
         NavigationPreset.LIQUID -> base
         NavigationPreset.FLAT -> base.copy(layout = NavLayout.DOCKED, material = NavMaterial.SOLID,
-            heightDp = 64, bottomGapDp = 0, sideMarginDp = 0, indicator = NavIndicator.PILL, glass = NavGlass(shadow = 0f))
+            heightDp = 64, bottomGapDp = 0, sideMarginDp = 0, cornerDp = 0, indicator = NavIndicator.PILL, glass = NavGlass(shadow = 0f))
         NavigationPreset.COMPACT -> base.copy(labels = NavLabels.NEVER, heightDp = 52, widthPercent = 82,
             material = NavMaterial.FROSTED, indicator = NavIndicator.CIRCLE)
         NavigationPreset.EXPAND -> base.copy(labels = NavLabels.SELECTED, horizontalLabels = true,

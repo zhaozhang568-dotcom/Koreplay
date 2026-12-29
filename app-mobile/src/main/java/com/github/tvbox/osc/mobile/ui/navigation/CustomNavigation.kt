@@ -124,12 +124,12 @@ fun navigationBarHeight(config: NavigationConfig): Dp {
     val content = if (config.labels == NavLabels.NEVER) config.iconSizeDp.dp
         else if (config.horizontalLabels) maxOf(config.iconSizeDp.dp, labelHeight)
         else config.iconSizeDp.dp + config.labelGapDp.dp + labelHeight
-    return maxOf(48.dp, config.heightDp.dp, content + 20.dp + navMarkerSpace(config))
+    return maxOf(48.dp, config.heightDp.dp, content + 14.dp + navMarkerSpace(config))
 }
 
 private fun navMarkerSpace(config: NavigationConfig): Dp {
     val thickness = when (config.indicator) { NavIndicator.LINE -> 3f; NavIndicator.DOT -> 4f; else -> return 0.dp }
-    return (config.indicatorInsetDp + thickness + config.indicatorBorder * 2 - 2).coerceAtLeast(0f).dp
+    return (config.indicatorInsetDp.coerceAtMost(10) + thickness + 2f).dp
 }
 
 /** 主栏摆法：[direct] 直接显示，[overflow] 收进「更多」（按原顺序） */
@@ -187,7 +187,7 @@ fun SharedNavigationBar(
     dockedRail: PaddingValues = PaddingValues(0.dp),
 ) {
     val height = navigationBarHeight(config)
-    val palette = navigationPalette(config)
+    val palette = navigationPalette(config, preview)
     val theme = LocalThemeConfig.current
     val haptics = LocalHapticFeedback.current
     val systemMotion = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
@@ -247,22 +247,18 @@ fun SharedNavigationBar(
         val entries = if (plan.hasMore) direct + more else direct
         val selectedIndex = entries.indexOfFirst { it.key == selectedKey }.let { if (it < 0 && menu.any { e -> e.key == selectedKey }) entries.lastIndex else it }
         val lensY by androidx.compose.animation.core.animateDpAsState(
-            5.dp + (railHeight + config.itemGapDp.dp) * selectedIndex.coerceAtLeast(0),
+            4.dp + (railHeight + config.itemGapDp.dp) * selectedIndex.coerceAtLeast(0),
             if (animate) tween(duration) else snap(), label = "railLensY")
         val docked = config.layout == NavLayout.DOCKED
         val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
         val extraWidth = if (docked) dockedRail.calculateStartPadding(layoutDirection) + dockedRail.calculateEndPadding(layoutDirection) else 0.dp
         val outer = if (docked) modifier.fillMaxHeight().width(config.railWidthDp.dp + extraWidth) else modifier.width(config.railWidthDp.dp)
+        val railDockedEdge = if (!docked) NavDockedEdge.NONE else if (config.railOnRight) NavDockedEdge.START else NavDockedEdge.END
         Box(outer.then(swipeModifier)) {
             // 贴底 = 贴边：一整条直角侧栏，不再是悬在半空、上下都露底的一截
             NavGlassSurface(config, palette.glass, hazeState, palette.background, palette.gradientEnd,
-                palette.border, palette.light, if (docked) RoundedCornerShape(0.dp) else shape, Modifier.matchParentSize())
-            if (docked) {
-                // 和内容之间一道发丝线，对应底部通栏的顶边
-                Box(Modifier.align(if (config.railOnRight) Alignment.CenterStart else Alignment.CenterEnd)
-                    .fillMaxHeight().width(0.5.dp)
-                    .background(if (palette.light) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.08f)))
-            }
+                palette.border, palette.light, if (docked) RoundedCornerShape(0.dp) else shape, Modifier.matchParentSize(),
+                dockedEdge = railDockedEdge)
             BoxWithConstraints(Modifier.fillMaxSize().then(if (docked) Modifier.padding(dockedRail) else Modifier)) {
             val railViewport = maxHeight
             Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
@@ -271,28 +267,29 @@ fun SharedNavigationBar(
                 contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxWidth()) {
             if (config.indicator == NavIndicator.LENS && selectedIndex >= 0) {
-                val lensShape = RoundedCornerShape(config.cornerDp.dp.coerceAtLeast(8.dp))
+                val lensShape = indicatorShape(config, vertical = true)
                 Box(Modifier.fillMaxWidth().offset(y = lensY).height(railHeight).padding(horizontal = railPadding)
                     .padding(config.indicatorInsetDp.dp).clip(lensShape)
                     .background(palette.indicator.copy(alpha = config.indicatorOpacity))
-                    .border(config.indicatorBorder.dp, palette.indicator.copy(alpha = (config.indicatorOpacity + 0.12f).coerceAtMost(1f)), lensShape))
+                    .optionalBorder(config.indicatorBorder, palette.indicator.copy(alpha = (config.indicatorOpacity + 0.12f).coerceAtMost(1f)), lensShape))
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = railPadding, vertical = 5.dp),
+            Column(Modifier.fillMaxWidth().padding(horizontal = railPadding, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(config.itemGapDp.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 entries.forEach { item ->
                     val isMore = item.key == more.key
                     Box {
                         NavButton(item, if (isMore) menu.any { it.key == selectedKey } else item.key == selectedKey,
                             config.copy(horizontalLabels = false, expandSelected = false), palette, animate, duration,
-                            Modifier.fillMaxWidth().height(railHeight), sharedLens = config.indicator == NavIndicator.LENS,
+                            Modifier.fillMaxWidth().height(railHeight), vertical = true, sharedLens = config.indicator == NavIndicator.LENS,
                             onClick = { if (isMore) overflowOpen = true else choose(item.key) },
                             onLongClick = onEdit)
                         if (isMore) NavigationOverflow(overflowOpen, menu, selectedKey, onDismiss = { overflowOpen = false },
                             onSelect = { overflowOpen = false; choose(it) })
                     }
                 }
-                if (config.layout == NavLayout.SPLIT) NavButton(quickItem(config.quickAction), false, config.copy(labels = NavLabels.NEVER),
-                    palette, animate, duration, Modifier.fillMaxWidth().height(railHeight),
+                if (config.layout == NavLayout.SPLIT) NavButton(quickItem(config.quickAction), false,
+                    config.copy(labels = NavLabels.NEVER, indicator = NavIndicator.NONE),
+                    palette, animate, duration, Modifier.fillMaxWidth().height(railHeight), vertical = true,
                     onClick = { quick(config.quickAction) }, onLongClick = onEdit)
             }
             }
@@ -312,7 +309,8 @@ fun SharedNavigationBar(
         val showSplit = config.layout == NavLayout.SPLIT && width >= height + 64.dp
         val splitWidth = if (showSplit) height + 8.dp else 0.dp
         val mainWidth = (width - splitWidth).coerceAtLeast(48.dp)
-        val expansion = if (config.expandSelected && config.horizontalLabels) 0.75f else 0f
+        val canExpand = config.expandSelected && config.labels != NavLabels.NEVER
+        val expansion = if (canExpand) 0.75f else 0f
         // 每项最低 40dp：和经典底栏一样能把 7 项塞进 360dp 的手机，再挤才收进“更多”
         val itemUnit = 40f
         val capacity = floor((mainWidth.value - 8f + config.itemGapDp - itemUnit * expansion) / (itemUnit + config.itemGapDp)).toInt().coerceAtLeast(1)
@@ -322,16 +320,9 @@ fun SharedNavigationBar(
         val direct = plan.direct.mapNotNull { key -> eligible.firstOrNull { it.key == key } }
         val menu = menuOf(plan, eligible, available)
         val entries = if (plan.hasMore) direct + more else direct
-        // 靠左、靠右时栏宽收到内容宽度
-        val naturalWidth = 44.dp * entries.size + config.itemGapDp.dp * (entries.size - 1).coerceAtLeast(0) + 8.dp
-        val rowWidth = if (config.layout != NavLayout.DOCKED && config.alignment != NavAlignment.CENTER && config.widthPercent >= 100) {
-            minOf(width, naturalWidth)
-        } else {
-            width
-        }
         val expandedIndex = entries.indexOfFirst { it.key == selectedKey }.takeIf { it >= 0 }
         val animatedWeights = entries.indices.map { index ->
-            val weight by animateFloatAsState(if (config.expandSelected && config.horizontalLabels && index == expandedIndex) 1.75f else 1f,
+            val weight by animateFloatAsState(if (canExpand && index == expandedIndex) 1.75f else 1f,
                 if (animate) tween(duration) else snap(), label = "navigationItemWidth")
             weight
         }
@@ -341,25 +332,28 @@ fun SharedNavigationBar(
         val weights = animatedWeights.map { 1f + (it - 1f) * expansionScale }
         val alignment = when (config.alignment) { NavAlignment.START -> Alignment.CenterStart; NavAlignment.END -> Alignment.CenterEnd; NavAlignment.CENTER -> Alignment.Center }
         val extend = if (config.layout == NavLayout.DOCKED) dockedInset else 0.dp
-        Row(Modifier.align(alignment).padding(horizontal = margin).width(rowWidth).height(height + extend).then(swipeModifier),
+        Row(Modifier.align(alignment).padding(horizontal = margin).width(width).height(height + extend).then(swipeModifier),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                val segmentation = if (config.layout == NavLayout.ISLANDS) Modifier.clip(IslandsShape(weights, config.itemGapDp.dp, config.cornerDp.dp)) else Modifier
+                val surfaceShape: Shape = if (config.layout == NavLayout.ISLANDS) {
+                    IslandsShape(weights, config.itemGapDp.dp, config.cornerDp.dp)
+                } else shape
+                val barDockedEdge = if (config.layout == NavLayout.DOCKED) NavDockedEdge.TOP else NavDockedEdge.NONE
                 NavGlassSurface(config, palette.glass, hazeState, palette.background, palette.gradientEnd,
-                    palette.border, palette.light, shape, Modifier.matchParentSize().then(segmentation), segmented = config.layout == NavLayout.ISLANDS)
+                    palette.border, palette.light, surfaceShape, Modifier.matchParentSize(),
+                    segmented = config.layout == NavLayout.ISLANDS, dockedEdge = barDockedEdge)
                 val selectedIndex = entries.indexOfFirst { it.key == selectedKey }.let { if (it < 0 && menu.any { e -> e.key == selectedKey }) entries.lastIndex else it }
                 if (config.indicator == NavIndicator.LENS && selectedIndex >= 0 && config.layout != NavLayout.ISLANDS) {
                     SlidingLens(selectedIndex, weights, config, palette, animate, duration, Modifier.matchParentSize().padding(bottom = extend))
                 }
-                val innerVerticalPadding = ((height - 48.dp) / 2).coerceIn(0.dp, 4.dp)
-                Row(Modifier.fillMaxSize().padding(bottom = extend).padding(horizontal = if (config.layout == NavLayout.ISLANDS) 0.dp else 4.dp,
-                    vertical = if (config.layout == NavLayout.ISLANDS) 0.dp else innerVerticalPadding),
+                Row(Modifier.fillMaxSize().padding(bottom = extend),
                     horizontalArrangement = Arrangement.spacedBy(config.itemGapDp.dp)) {
                     entries.forEachIndexed { index, item ->
                         val isMore = item.key == more.key
                         Box(Modifier.weight(weights[index]).fillMaxHeight()) {
                             NavButton(item, index == selectedIndex, config, palette, animate, duration,
-                                Modifier.fillMaxSize(), sharedLens = config.indicator == NavIndicator.LENS && config.layout != NavLayout.ISLANDS,
+                                Modifier.fillMaxSize(), vertical = false,
+                                sharedLens = config.indicator == NavIndicator.LENS && config.layout != NavLayout.ISLANDS,
                                 onClick = { if (isMore) overflowOpen = true else choose(item.key) },
                                 onLongClick = onEdit)
                             if (isMore) NavigationOverflow(overflowOpen, menu, selectedKey, onDismiss = { overflowOpen = false },
@@ -374,99 +368,216 @@ fun SharedNavigationBar(
                 Box(Modifier.size(height)) {
                     NavGlassSurface(config, palette.glass, hazeState, palette.background, palette.gradientEnd, palette.border,
                         palette.light, RoundedCornerShape(50), Modifier.matchParentSize())
-                    NavButton(quickItem(config.quickAction), false, config.copy(labels = NavLabels.NEVER), palette, animate, duration,
-                        Modifier.fillMaxSize(), onClick = { quick(config.quickAction) }, onLongClick = onEdit)
+                    NavButton(quickItem(config.quickAction), false,
+                        config.copy(labels = NavLabels.NEVER, indicator = NavIndicator.NONE), palette, animate, duration,
+                        Modifier.fillMaxSize(), vertical = false, onClick = { quick(config.quickAction) }, onLongClick = onEdit)
                 }
             }
         }
     }
 }
 
-private data class NavPalette(val background: Color, val gradientEnd: Color, val selected: Color, val inactive: Color,
-    val selectedLabel: Color, val label: Color, val indicator: Color, val border: Color, val glass: NavGlass, val light: Boolean,
-    val selectedProtection: Color, val inactiveProtection: Color)
+internal data class NavResolvedColors(
+    val background: Color,
+    val gradientEnd: Color,
+    val selected: Color,
+    val inactive: Color,
+    val selectedLabel: Color,
+    val label: Color,
+    val indicator: Color,
+    val border: Color,
+    val effectiveLight: Boolean,
+    val effectiveBackground: Color,
+    val tintAlpha: Float,
+)
+
+/** 与设置页色条共用同一套默认色和回落链，避免预览与实际渲染不一致 */
+internal fun resolveNavRawColors(
+    config: NavigationConfig,
+    dark: Boolean,
+    surface: Color,
+    pageBackground: Color,
+    primary: Color,
+    primaryContainer: Color,
+    outlineVariant: Color,
+    accentLight: Color,
+    accentDark: Color,
+    wallpaperActive: Boolean,
+    wallpaperLightText: Boolean,
+): NavResolvedColors {
+    val colors = if (dark) config.darkColors else config.lightColors
+    val glass = if (dark) config.darkGlass ?: config.glass else config.glass
+    val isGlass = config.material == NavMaterial.TRANSLUCENT ||
+        config.material == NavMaterial.FROSTED || config.material == NavMaterial.LIQUID
+    val tintAlpha = if (isGlass) (1f - glass.transmission * (1f - glass.tintStrength)).coerceIn(0f, 1f) else 1f
+    val custom = config.colorMode == NavColorMode.CUSTOM
+    fun pick(value: Int?, fallback: Color) = if (custom) value?.let(::Color) ?: fallback else fallback
+    val base = when (config.colorMode) {
+        NavColorMode.THEME -> surface
+        NavColorMode.WALLPAPER -> if (wallpaperActive) {
+            if (wallpaperLightText) Color(0xFFF0F1F4) else Color(0xFF1B1D23)
+        } else surface
+        NavColorMode.CUSTOM -> colors.background?.let(::Color) ?: surface
+    }
+    val gradientEnd = pick(colors.gradientEnd, primaryContainer)
+    val backdrop = if (wallpaperActive) {
+        if (wallpaperLightText) Color(0xFF1B1D23) else Color(0xFFECEEF4)
+    } else pageBackground
+    val effectiveBackground = when (config.material) {
+        NavMaterial.SOLID -> base.compositeOver(pageBackground)
+        NavMaterial.GRADIENT -> lerp(base, gradientEnd, 0.5f).compositeOver(pageBackground)
+        else -> base.copy(alpha = tintAlpha).compositeOver(backdrop)
+    }
+    val effectiveLight = effectiveBackground.luminance() > 0.45f
+    val readable = if (effectiveLight) Color(0xFF1B1D23) else Color(0xFFF6F7FA)
+    // 底色明暗与当前主题一致时用主题主色（保留动态取色）；反相（如浅色界面配深色栏/壁纸反切）用对应明暗强调色
+    val defaultAccent = if (effectiveLight == !dark) primary else if (effectiveLight) accentLight else accentDark
+    val defaultInactiveAlpha = if (config.autoContrast && isGlass && tintAlpha < 0.35f) 0.78f else 0.68f
+    val selected = pick(colors.selected, defaultAccent)
+    val inactive = pick(colors.inactive, readable.copy(alpha = defaultInactiveAlpha))
+    val selectedLabel = pick(colors.selectedLabel, selected)
+    val label = pick(colors.label, inactive)
+    val indicator = pick(colors.indicator, selected)
+    val defaultBorder = if (isGlass) {
+        if (effectiveLight) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f)
+    } else outlineVariant
+    val border = pick(colors.border, defaultBorder)
+    return NavResolvedColors(
+        background = base,
+        gradientEnd = gradientEnd,
+        selected = selected,
+        inactive = inactive,
+        selectedLabel = selectedLabel,
+        label = label,
+        indicator = indicator,
+        border = border,
+        effectiveLight = effectiveLight,
+        effectiveBackground = effectiveBackground,
+        tintAlpha = tintAlpha,
+    )
+}
+
+private data class NavPalette(
+    val background: Color,
+    val gradientEnd: Color,
+    val selected: Color,
+    val inactive: Color,
+    val selectedLabel: Color,
+    val label: Color,
+    val indicator: Color,
+    val border: Color,
+    val glass: NavGlass,
+    val light: Boolean,
+)
 
 @Composable
-private fun navigationPalette(config: NavigationConfig): NavPalette {
+private fun navigationPalette(config: NavigationConfig, preview: Boolean): NavPalette {
     // 壁纸模式下页面配色的 surface / background 是透明的（好透出壁纸）。导航栏盖在内容上面，
     // 拿透明色当底色，「纯色」也会变成全透明，下面滚过去的海报全透上来，所以这里用原主题配色
     val scheme = com.github.tvbox.osc.mobile.ui.wallpaper.LocalWallpaperBaseScheme.current ?: MaterialTheme.colorScheme
+    val tones = LocalAccentTones.current
     val theme = LocalThemeConfig.current
     val wallpaper by WallpaperStore.state.collectAsStateWithLifecycle()
     val dark = theme.isDark()
-    val colors = if (dark) config.darkColors else config.lightColors
     val glass = if (dark) config.darkGlass ?: config.glass else config.glass
-    val wallpaperLight = wallpaper.isActive && wallpaper.useLightText
-    val base = when (config.colorMode) {
-        NavColorMode.THEME -> scheme.surface
-        NavColorMode.WALLPAPER -> if (wallpaper.isActive) { if (wallpaperLight) Color(0xFFF0F1F4) else Color(0xFF1B1D23) } else scheme.surface
-        NavColorMode.CUSTOM -> colors.background?.let(::Color) ?: scheme.surface
-    }
-    val light = base.luminance() > 0.45f
-    return remember(config, scheme, base, colors, glass, light) {
-    val readable = if (light) Color(0xFF1B1D23) else Color(0xFFF6F7FA)
-    fun pick(value: Int?, fallback: Color) = if (config.colorMode == NavColorMode.CUSTOM) value?.let(::Color) ?: fallback else fallback
-    val gradientEnd = pick(colors.gradientEnd, scheme.primaryContainer)
-    val requestedSelected = pick(colors.selected, scheme.primary)
-    val requestedInactive = pick(colors.inactive, readable.copy(alpha = 0.68f))
-    val indicator = pick(colors.indicator, requestedSelected)
-    // The captured wallpaper is dynamic. Bound its possible brightness instead of claiming to sample its pixels.
-    val backgrounds = when (config.material) {
-        NavMaterial.SOLID -> listOf(base.compositeOver(scheme.background))
-        NavMaterial.GRADIENT -> (0..4).map { lerp(base, gradientEnd, it / 4f).compositeOver(scheme.background) }
-        else -> {
-            val tintAlpha = (1f - glass.transmission * (1f - glass.tintStrength)).coerceIn(0f, 1f)
-            val tint = base.copy(alpha = tintAlpha)
-            ((0..8).map { step -> Color(step / 8f, step / 8f, step / 8f) } + scheme.background).flatMap { backdrop ->
-                val composite = tint.compositeOver(backdrop)
-                if (config.material == NavMaterial.TRANSLUCENT) listOf(composite) else listOf(composite,
-                    Color.White.copy(alpha = glass.highlight * 0.22f).compositeOver(composite),
-                    Color.Black.copy(alpha = glass.innerShadow * 0.22f).compositeOver(composite))
-            }
+    val wallpaperActive = wallpaper.isActive && (!preview || config.colorMode == NavColorMode.WALLPAPER)
+    return remember(config, scheme, tones, dark, glass, wallpaperActive, wallpaper.useLightText) {
+        val raw = resolveNavRawColors(
+            config = config,
+            dark = dark,
+            surface = scheme.surface,
+            pageBackground = scheme.background,
+            primary = scheme.primary,
+            primaryContainer = scheme.primaryContainer,
+            outlineVariant = scheme.outlineVariant,
+            accentLight = tones.light,
+            accentDark = tones.dark,
+            wallpaperActive = wallpaperActive,
+            wallpaperLightText = wallpaper.useLightText,
+        )
+        val backgrounds = when (config.material) {
+            NavMaterial.SOLID -> listOf(raw.effectiveBackground)
+            NavMaterial.GRADIENT -> (0..4).map { lerp(raw.background, raw.gradientEnd, it / 4f).compositeOver(scheme.background) }
+            NavMaterial.TRANSLUCENT -> listOf(raw.effectiveBackground)
+            NavMaterial.FROSTED, NavMaterial.LIQUID -> listOf(
+                raw.effectiveBackground,
+                Color.White.copy(alpha = glass.highlight * 0.22f).compositeOver(raw.effectiveBackground),
+                Color.Black.copy(alpha = glass.innerShadow * 0.22f).compositeOver(raw.effectiveBackground),
+            )
         }
-    }
-    val selectedBackgrounds = if (config.indicator != NavIndicator.NONE)
-        backgrounds + backgrounds.map { indicator.copy(alpha = config.indicatorOpacity).compositeOver(it) } else backgrounds
-    val active = resolveForeground(requestedSelected, pick(colors.selectedLabel, requestedSelected), selectedBackgrounds, config.autoContrast, light)
-    val idle = resolveForeground(requestedInactive, pick(colors.label, requestedInactive), backgrounds, config.autoContrast, light)
-    NavPalette(base, gradientEnd, active.icon, idle.icon, active.label, idle.label,
-        indicator, pick(colors.border, if (light) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f)),
-        glass, light, active.protection, idle.protection)
+        val areaIndicator = config.indicator == NavIndicator.LENS ||
+            config.indicator == NavIndicator.PILL || config.indicator == NavIndicator.CIRCLE
+        val selectedBackgrounds = if (areaIndicator) {
+            backgrounds + backgrounds.map { raw.indicator.copy(alpha = config.indicatorOpacity).compositeOver(it) }
+        } else backgrounds
+        val active = resolveForeground(raw.selected, raw.selectedLabel, selectedBackgrounds, config.autoContrast, raw.effectiveLight)
+        val idle = resolveForeground(raw.inactive, raw.label, backgrounds, config.autoContrast, raw.effectiveLight)
+        NavPalette(
+            background = raw.background,
+            gradientEnd = raw.gradientEnd,
+            selected = active.icon,
+            inactive = idle.icon,
+            selectedLabel = active.label,
+            label = idle.label,
+            indicator = raw.indicator,
+            border = raw.border,
+            glass = glass,
+            light = raw.effectiveLight,
+        )
     }
 }
 
-private data class ReadableForeground(val icon: Color, val label: Color, val protection: Color)
+internal data class ReadableForeground(val icon: Color, val label: Color)
 
-private fun contrastRatio(foreground: Color, background: Color): Float {
+internal fun contrastRatio(foreground: Color, background: Color): Float {
     val visible = foreground.compositeOver(background).luminance()
     val backdrop = background.luminance()
     return (maxOf(visible, backdrop) + 0.05f) / (minOf(visible, backdrop) + 0.05f)
 }
 
-/** Retain authored hues where possible; a small local surface handles incompatible background ranges. */
-private fun resolveForeground(icon: Color, label: Color, backgrounds: List<Color>, enabled: Boolean, light: Boolean): ReadableForeground {
-    if (!enabled) return ReadableForeground(icon, label, Color.Transparent)
-    fun adjust(color: Color, threshold: Float, surfaces: List<Color>): Color? {
-        if (surfaces.all { contrastRatio(color, it) >= threshold }) return color
+/** 仅调整前景色本身以保证对比度，保留原始色相，绝不在图标/文字下贴白底或黑底色块。 */
+internal fun resolveForeground(
+    icon: Color,
+    label: Color,
+    backgrounds: List<Color>,
+    enabled: Boolean,
+    light: Boolean,
+): ReadableForeground {
+    if (!enabled || backgrounds.isEmpty()) return ReadableForeground(icon, label)
+    return ReadableForeground(
+        icon = adjustNavColorForContrast(icon, 3f, backgrounds, preferDarkInk = light),
+        label = adjustNavColorForContrast(label, 4.5f, backgrounds, preferDarkInk = light),
+    )
+}
+
+private fun adjustNavColorForContrast(
+    color: Color,
+    threshold: Float,
+    surfaces: List<Color>,
+    preferDarkInk: Boolean,
+): Color {
+    if (surfaces.all { contrastRatio(color, it) >= threshold }) return color
+    val targets = if (preferDarkInk) listOf(Color.Black, Color.White) else listOf(Color.White, Color.Black)
+    for (step in 1..20) {
+        val fraction = step / 20f
+        for (target in targets) {
+            val candidate = lerp(color, target, fraction)
+            if (surfaces.all { contrastRatio(candidate, it) >= threshold }) return candidate
+        }
+    }
+    var best = color
+    var bestMin = surfaces.minOf { contrastRatio(color, it) }
+    for (target in targets) {
         for (step in 1..20) {
-            for (target in listOf(if (light) Color.Black else Color.White, if (light) Color.White else Color.Black)) {
-                val candidate = lerp(color, target, step / 20f)
-                if (surfaces.all { contrastRatio(candidate, it) >= threshold }) return candidate
+            val candidate = lerp(color, target, step / 20f)
+            val minContrast = surfaces.minOf { contrastRatio(candidate, it) }
+            if (minContrast > bestMin + 0.001f) {
+                bestMin = minContrast
+                best = candidate
             }
         }
-        return null
     }
-    val protectiveSurface = if (light) Color.White else Color.Black
-    for (opacity in listOf(0f, 0.12f, 0.24f, 0.36f, 0.48f, 0.60f)) {
-        val protection = protectiveSurface.copy(alpha = opacity)
-        val surfaces = backgrounds.map { protection.compositeOver(it) }
-        val adjustedIcon = adjust(icon, 3f, surfaces)
-        val adjustedLabel = adjust(label, 4.5f, surfaces)
-        if (adjustedIcon != null && adjustedLabel != null) return ReadableForeground(adjustedIcon, adjustedLabel, protection)
-    }
-    // Opaque local fallback is bounded to the glyph area, never the entire navigation background.
-    val fallback = if (light) Color.Black else Color.White
-    return ReadableForeground(fallback, fallback, protectiveSurface.copy(alpha = 0.85f))
+    return best
 }
 
 private fun navShape(config: NavigationConfig): RoundedCornerShape = when (config.layout) {
@@ -475,9 +586,28 @@ private fun navShape(config: NavigationConfig): RoundedCornerShape = when (confi
     else -> RoundedCornerShape(config.cornerDp.dp)
 }
 
+private fun indicatorShape(config: NavigationConfig, vertical: Boolean): RoundedCornerShape = when {
+    config.indicator == NavIndicator.PILL -> RoundedCornerShape(50)
+    config.layout == NavLayout.CAPSULE || config.layout == NavLayout.SPLIT -> RoundedCornerShape(50)
+    config.layout == NavLayout.ISLANDS -> RoundedCornerShape((config.cornerDp - config.indicatorInsetDp).coerceAtLeast(0).dp)
+    config.layout == NavLayout.DOCKED && vertical -> RoundedCornerShape(14.dp)
+    else -> RoundedCornerShape((config.cornerDp - config.indicatorInsetDp).coerceAtLeast(if (config.cornerDp == 0) 0 else 6).dp)
+}
+
+private fun buttonClipShape(config: NavigationConfig, vertical: Boolean): RoundedCornerShape = when {
+    config.layout == NavLayout.CAPSULE || config.layout == NavLayout.SPLIT -> RoundedCornerShape(50)
+    config.layout == NavLayout.ISLANDS -> RoundedCornerShape(config.cornerDp.dp)
+    config.layout == NavLayout.DOCKED && vertical -> RoundedCornerShape(14.dp)
+    else -> RoundedCornerShape(config.cornerDp.dp.coerceAtLeast(8.dp))
+}
+
+private fun Modifier.optionalBorder(widthDp: Float, color: Color, shape: Shape): Modifier =
+    if (widthDp > 0f) border(widthDp.dp, color, shape) else this
+
 @Composable
 private fun NavButton(item: NavigationItem, selected: Boolean, config: NavigationConfig, palette: NavPalette,
-    animate: Boolean, duration: Int, modifier: Modifier, sharedLens: Boolean = false, onClick: () -> Unit, onLongClick: () -> Unit) {
+    animate: Boolean, duration: Int, modifier: Modifier, vertical: Boolean = false, sharedLens: Boolean = false,
+    onClick: () -> Unit, onLongClick: () -> Unit) {
     val iconColor by animateColorAsState(if (selected) palette.selected else palette.inactive,
         animationSpec = if (animate) tween(duration) else snap(), label = "navIconColor")
     val labelColor by animateColorAsState(if (selected) palette.selectedLabel else palette.label,
@@ -486,38 +616,33 @@ private fun NavButton(item: NavigationItem, selected: Boolean, config: Navigatio
         animationSpec = if (animate) tween(duration) else snap(), label = "navIconScale")
     val showLabel = config.labels == NavLabels.ALWAYS || config.labels == NavLabels.SELECTED && selected
     val icon = when (config.iconStyle) { NavIconStyle.ADAPTIVE -> if (selected) item.activeIcon else item.icon; NavIconStyle.FILLED -> item.activeIcon; NavIconStyle.OUTLINED -> item.icon }
-    val innerShape = RoundedCornerShape(config.cornerDp.dp.coerceAtLeast(8.dp))
-    val islandBorder = if (config.layout == NavLayout.ISLANDS && config.borderWidthDp > 0f)
-        Modifier.border(config.borderWidthDp.dp, palette.border, innerShape) else Modifier
-    Box(modifier.clip(innerShape).then(islandBorder).semantics { this.selected = selected; contentDescription = item.label }
+    val clipShape = buttonClipShape(config, vertical)
+    val indShape = indicatorShape(config, vertical)
+    Box(modifier.clip(clipShape).semantics { this.selected = selected; contentDescription = item.label }
         .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab,
             onClick = onClick, onLongClickLabel = "自定义导航栏", onLongClick = onLongClick), contentAlignment = Alignment.Center) {
         if (selected && !sharedLens && config.indicator != NavIndicator.NONE) {
             val indicatorFill = palette.indicator.copy(alpha = config.indicatorOpacity)
             val indicatorStroke = palette.indicator.copy(alpha = (config.indicatorOpacity + 0.12f).coerceAtMost(1f))
+            val markerBottom = (2 + config.indicatorInsetDp.coerceAtMost(10)).dp
             when (config.indicator) {
-                NavIndicator.LINE -> Box(Modifier.align(Alignment.BottomCenter).padding(bottom = (2 + config.indicatorInsetDp).dp)
-                    .width((config.iconSizeDp + 12 - config.indicatorInsetDp * 2).coerceAtLeast(4).dp)
-                    .height((3f + config.indicatorBorder * 2).dp).clip(CircleShape)
-                    .background(indicatorFill).border(config.indicatorBorder.dp, indicatorStroke, CircleShape))
-                NavIndicator.DOT -> Box(Modifier.align(Alignment.BottomCenter).padding(bottom = (2 + config.indicatorInsetDp).dp)
-                    .size((4f + config.indicatorBorder * 2).dp).clip(CircleShape)
-                    .background(indicatorFill).border(config.indicatorBorder.dp, indicatorStroke, CircleShape))
+                NavIndicator.LINE -> Box(Modifier.align(Alignment.BottomCenter).padding(bottom = markerBottom)
+                    .width((config.iconSizeDp + 8).coerceAtLeast(16).dp).height(3.dp)
+                    .clip(CircleShape).background(palette.indicator))
+                NavIndicator.DOT -> Box(Modifier.align(Alignment.BottomCenter).padding(bottom = markerBottom)
+                    .size(4.dp).clip(CircleShape).background(palette.indicator))
                 NavIndicator.CIRCLE -> BoxWithConstraints(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
                     val diameter = (minOf(maxWidth, maxHeight) - config.indicatorInsetDp.dp * 2).coerceAtLeast(4.dp)
                     Box(Modifier.size(diameter).clip(CircleShape).background(indicatorFill)
-                        .border(config.indicatorBorder.dp, indicatorStroke, CircleShape))
+                        .optionalBorder(config.indicatorBorder, indicatorStroke, CircleShape))
                 }
                 else -> {
-                    Box(Modifier.matchParentSize().padding(config.indicatorInsetDp.dp).clip(innerShape)
-                        .background(indicatorFill).border(config.indicatorBorder.dp, indicatorStroke, innerShape))
+                    Box(Modifier.matchParentSize().padding(config.indicatorInsetDp.dp).clip(indShape)
+                        .background(indicatorFill).optionalBorder(config.indicatorBorder, indicatorStroke, indShape))
                 }
             }
         }
-        val protection = if (selected) palette.selectedProtection else palette.inactiveProtection
-        val contentModifier = Modifier.padding(horizontal = 3.dp).padding(bottom = navMarkerSpace(config))
-            .clip(RoundedCornerShape(8.dp)).background(protection)
-            .padding(horizontal = if (protection.alpha > 0f) 3.dp else 0.dp, vertical = if (protection.alpha > 0f) 2.dp else 0.dp)
+        val contentModifier = Modifier.padding(horizontal = 4.dp).padding(bottom = navMarkerSpace(config))
             .graphicsLayer { scaleX = scale; scaleY = scale }
         val iconContent: @Composable () -> Unit = {
             val model = item.imageModel
@@ -543,17 +668,17 @@ private fun NavButton(item: NavigationItem, selected: Boolean, config: Navigatio
 @Composable
 private fun SlidingLens(selectedIndex: Int, weights: List<Float>, config: NavigationConfig, palette: NavPalette,
     animate: Boolean, duration: Int, modifier: Modifier) {
-    BoxWithConstraints(modifier.padding(4.dp)) {
+    BoxWithConstraints(modifier) {
         val gaps = config.itemGapDp.dp * (weights.size - 1)
         val unit = (maxWidth - gaps) / weights.sum()
         val targetX = unit * weights.take(selectedIndex).sum() + config.itemGapDp.dp * selectedIndex
         val targetWidth = unit * weights[selectedIndex]
         val x by androidx.compose.animation.core.animateDpAsState(targetX, if (animate) tween(duration) else snap(), label = "navLensX")
         val width by androidx.compose.animation.core.animateDpAsState(targetWidth, if (animate) tween(duration) else snap(), label = "navLensWidth")
-        val shape = RoundedCornerShape(config.cornerDp.dp.coerceAtLeast(8.dp))
+        val shape = indicatorShape(config, vertical = false)
         Box(Modifier.offset(x = x).width(width).fillMaxHeight().padding(config.indicatorInsetDp.dp)
             .clip(shape).background(palette.indicator.copy(alpha = config.indicatorOpacity))
-            .border(config.indicatorBorder.dp, palette.indicator.copy(alpha = (config.indicatorOpacity + 0.12f).coerceAtMost(1f)), shape))
+            .optionalBorder(config.indicatorBorder, palette.indicator.copy(alpha = (config.indicatorOpacity + 0.12f).coerceAtMost(1f)), shape))
     }
 }
 

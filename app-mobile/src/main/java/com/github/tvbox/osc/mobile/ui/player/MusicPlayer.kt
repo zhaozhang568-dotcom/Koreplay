@@ -63,6 +63,10 @@ internal fun MusicPlayer(
     val error = session.playState == VideoView.STATE_ERROR
     val lyrics = session.lyricLines
     val hasLyrics = lyrics.isNotEmpty() && !session.subtitleOn
+    // 部分脚本把歌词放在外挂 SSA 字幕里，没有 lrc；在音乐页布局内显示当前行，避免被封面盖住
+    val subtitleLyric = if (session.subtitleOn) session.externalSubtitleText.replace('\n', ' ').trim() else ""
+    val showSubtitleLyric = session.subtitleOn &&
+        (session.externalSubtitleUrl.isNotBlank() || subtitleLyric.isNotEmpty())
     var showLyrics by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -108,7 +112,8 @@ internal fun MusicPlayer(
                             Text(name, color = Color.White, fontSize = 17.sp, maxLines = 1,
                                 fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
                             val caption = if (error) "播放失败，点播放键重试"
-                                else if (hasLyrics) session.currentLyric.ifBlank { subtitle } else subtitle
+                                else if (hasLyrics) session.currentLyric.ifBlank { subtitle }
+                                else subtitleLyric.ifEmpty { subtitle }
                             if (caption.isNotBlank() && !tiny) Text(caption, color = Color.White.copy(.72f),
                                 fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -150,6 +155,19 @@ internal fun MusicPlayer(
                     Modifier.background(if (showLyrics) Color.White.copy(.16f) else Color.Transparent, CircleShape)) {
                     Icon(if (showLyrics) Icons.Rounded.Album else Icons.Rounded.Lyrics, if (showLyrics) "封面" else "歌词")
                 }
+            }
+            if (showSubtitleLyric) {
+                Text(
+                    text = subtitleLyric,
+                    modifier = Modifier.fillMaxWidth().padding(top = if (compact) 4.dp else 8.dp),
+                    color = Color.White.copy(.86f),
+                    fontSize = if (compact) 14.sp else 16.sp,
+                    lineHeight = if (compact) 20.sp else 22.sp,
+                    fontWeight = FontWeight.Medium,
+                    minLines = 1,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (!compact) Spacer(Modifier.height(12.dp))
             key(session.title) { ListeningTimeline(session.position, session.duration, session::seekTo) }

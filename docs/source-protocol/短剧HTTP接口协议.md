@@ -26,7 +26,7 @@
 | --- | --- |
 | `type` | 固定 `4`，走 HTTP 直连通道 |
 | `api` | 接口根地址，本文所有示例都基于 `https://api.example.com/drama` |
-| `category` / `genre` | 写 `短剧`、`shortdrama` 或 `short_drama` 即自动进入短剧页签；也可以用名称带 `[短]` 或在设置里手动指派 |
+| `category` / `genre` | 写 `短剧`、`shortdrama` 或 `short_drama` 即自动进入短剧页签；`category` 也兼容中文键 `类型`；名称含“短剧”“短劇”“漫短”或独立的“短”标记（如 [短]）或在设置里手动指派同样可以进入 |
 | `ext` | 原样作为 `extend` 参数附加到**每一个**请求（下文的 `extend=token=abc123` 就是它） |
 | `header` | JSON 对象，作为请求头附加到该源的**全部**请求（播放地址的头另由 `play` 返回） |
 | `categories` | 可选，限定剧场里显示哪些分类（按 `type_name` 或 `type_id` 匹配），为空表示全显示 |
@@ -793,7 +793,7 @@ GET https://api.example.com/drama?ac=action&action=login&extend=token=abc123
 
 | 现象 | 排查方向 |
 | --- | --- |
-| 短剧页签里看不到这个源 | 站源 `category` / `genre` 是否写了 `短剧`，或名称带 `[短]`，或在设置里手动指派 |
+| 短剧页签里看不到这个源 | 站源 `category`（或 `类型`） / `genre` 是否写了 `短剧`，或名称含“短剧”“短劇”“漫短”或独立的“短”标记（如 [短]），或在设置里手动指派 |
 | 分类页签是空的 | `home` 是否返回 `class` 数组；`categories` 配了的话会不会把返回的分类全过滤掉 |
 | 推荐分类里没内容 | `home.list` 是否为空；为空时 `ac=detail` 兜底是否也返回了 `list` |
 | 一直往下翻不停 | 返回里补 `pagecount`；`list` 为空表示到底 |

@@ -86,6 +86,7 @@ import com.github.tvbox.osc.mobile.ext.comic.data.ComicReaderMode
 import com.github.tvbox.osc.mobile.ext.comic.data.ComicRepository
 import com.github.tvbox.osc.mobile.ext.comic.data.ComicSource
 import com.github.tvbox.osc.mobile.ext.comic.data.ComicStore
+import com.github.tvbox.osc.mobile.ext.comic.data.site.TvBoxApiSite
 import com.github.tvbox.osc.mobile.extension.ReadingPushes
 import com.github.tvbox.osc.mobile.reading.data.DownloadCenter
 import com.github.tvbox.osc.mobile.reading.data.DownloadKind
@@ -104,7 +105,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val LocalChapterHeaders = compositionLocalOf<NetworkHeaders?> { null }
+private val LocalChapterHeaders = compositionLocalOf<Map<String, String>> { emptyMap() }
 
 /**
  * 哔哩哔哩漫画 × Mihon 级沉浸阅读器：
@@ -217,19 +218,32 @@ internal fun ComicReaderScreen(
     }
 
     // 预取视口后续几页
-    val imageHeaders = remember(source, chapter, pages) {
-        source?.episodeBook?.headers(chapter?.id.orEmpty())?.takeIf { it.isNotEmpty() }?.let { values ->
-            NetworkHeaders.Builder().apply { values.forEach { (name, value) -> set(name, value) } }.build()
+    val chapterHeaders = remember(source, chapter, pages) {
+        LinkedHashMap<String, String>().apply {
+            fun putAll(values: Map<String, String>?) {
+                values?.forEach { (name, value) ->
+                    if (name.isBlank() || value.isBlank()) return@forEach
+                    keys.firstOrNull { it.equals(name, ignoreCase = true) }?.let(::remove)
+                    put(name, value)
+                }
+            }
+            putAll(source?.header)
+            if (source != null && chapter != null) putAll(ComicRepository.cachedHeaders(source, chapter.id))
+            putAll(source?.episodeBook?.headers(chapter?.id.orEmpty()))
         }
     }
-    LaunchedEffect(pages, preload, shownPage) {
+    LaunchedEffect(pages, preload, shownPage, chapterHeaders) {
         if (preload <= 0 || pages.isEmpty()) return@LaunchedEffect
         val widthPx = context.resources.displayMetrics.widthPixels
         val loader = context.imageLoader
         val first = (shownPage + 1).coerceAtMost(pages.size)
         pages.subList(first, (first + preload).coerceAtMost(pages.size)).forEach { url ->
             launch {
-                loader.execute(ImageRequest.Builder(context).data(url).size(widthPx).apply { imageHeaders?.let { httpHeaders(it) } }.build())
+                val (cleanUrl, merged) = TvBoxApiSite.splitPageUrlAndHeaders(url, chapterHeaders)
+                val headers = merged.takeIf { it.isNotEmpty() }?.let { values ->
+                    NetworkHeaders.Builder().apply { values.forEach { (name, value) -> set(name, value) } }.build()
+                }
+                loader.execute(ImageRequest.Builder(context).data(cleanUrl).size(widthPx).apply { headers?.let { httpHeaders(it) } }.build())
             }
         }
     }
@@ -316,7 +330,7 @@ internal fun ComicReaderScreen(
             val next = chapterIndex < chapterCount - 1
             val nextChapterTitle = if (next) detail.chapters[chapterIndex + 1].name else ""
 
-            CompositionLocalProvider(LocalChapterHeaders provides imageHeaders) {
+            CompositionLocalProvider(LocalChapterHeaders provides chapterHeaders) {
                 key(chapterIndex, mode, useDualSpread, jump) {
                     when {
                         loading -> Column(
@@ -818,9 +832,17 @@ private fun ZoomableImage(
             }
         }
         key(url, attempt) {
-            val headers = LocalChapterHeaders.current
+            val chapterHeaders = LocalChapterHeaders.current
+            val (cleanUrl, mergedHeaders) = remember(url, chapterHeaders) {
+                TvBoxApiSite.splitPageUrlAndHeaders(url, chapterHeaders)
+            }
+            val headers = remember(mergedHeaders) {
+                mergedHeaders.takeIf { it.isNotEmpty() }?.let { values ->
+                    NetworkHeaders.Builder().apply { values.forEach { (name, value) -> set(name, value) } }.build()
+                }
+            }
             AsyncImage(
-                model = ImageRequest.Builder(context).data(url).size(widthPx).apply { headers?.let { httpHeaders(it) } }.build(),
+                model = ImageRequest.Builder(context).data(cleanUrl).size(widthPx).apply { headers?.let { httpHeaders(it) } }.build(),
                 contentDescription = null,
                 modifier = imageModifier.graphicsLayer {
                     scaleX = scale

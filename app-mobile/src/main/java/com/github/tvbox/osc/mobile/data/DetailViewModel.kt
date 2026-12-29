@@ -21,6 +21,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import com.github.tvbox.osc.mobile.tmdb.TmdbStore
+import com.github.tvbox.osc.mobile.data.health.HealthEvent
+import com.github.tvbox.osc.mobile.data.health.SourceHealthStore
 import com.github.tvbox.osc.mobile.data.history.SharedHistoryStore
 import com.github.tvbox.osc.mobile.data.history.WorkIdentity
 import com.github.tvbox.osc.mobile.data.history.locateEpisode
@@ -46,6 +48,8 @@ class DetailViewModel : ViewModel() {
     private val failedLines = mutableSetOf<Pair<String, Int>>()
     private val failedSources = mutableSetOf<String>()
     private var fallbackQuality: String? = null
+    /** 健康记账去重：同一线路同一集的成功/失败只记一次，防回调重复触发刷 EMA */
+    private var lastPlayHealthMark: String? = null
 
     fun cancelFallbackSearch() {
         fallbackJob?.cancel()
@@ -69,6 +73,13 @@ class DetailViewModel : ViewModel() {
         if (failed.isLive || !failed.autoplay || current.inlinePlay !== failed ||
             current.resolving || current.sourceIndex != current.playingSourceIndex ||
             current.episodeIndex != current.playingEpisodeIndex) return false
+        current.info?.sourceKey?.let { key ->
+            val mark = "fail:$key:${current.sourceIndex}:${current.episodeIndex}"
+            if (lastPlayHealthMark != mark) {
+                lastPlayHealthMark = mark
+                SourceHealthStore.record(key, HealthEvent.PLAY, success = false)
+            }
+        }
         return recover(current, positionMs.coerceAtLeast(0L))
     }
 
@@ -98,7 +109,9 @@ class DetailViewModel : ViewModel() {
             kotlinx.coroutines.yield()
             val replacement = withTimeoutOrNull(20_000L) {
                 channelFlow {
-                    for (bean in ApiConfig.get().sourceBeanList.visibleSources()) {
+                    val candidates = ApiConfig.get().sourceBeanList.visibleSources()
+                        .sortedByDescending { SourceHealthStore.scoreOf(it.key) }
+                    for (bean in candidates) {
                         if (!bean.isSearchable() || !bean.isChangeable || bean.key in failedSources) continue
                         launch {
                             val result = try {
@@ -526,9 +539,17 @@ class DetailViewModel : ViewModel() {
             try {
                 android.util.Log.i("MobileVodClick", "detail-request=start source=$sourceKey id=$vodId")
                 val source = SourceViewModel().apply { setResolvePushDetails(false) }
+                val detailStartedAt = System.currentTimeMillis()
                 val xml = replacement?.xml ?: source.detailResult.request { withContext(Dispatchers.IO) { source.getDetail(sourceKey, vodId) } }
                 if (requestId != detailRequestId) return@launch
                 val video = xml?.movie?.videoList?.firstOrNull()
+                if (replacement == null) {
+                    SourceHealthStore.record(
+                        sourceKey, HealthEvent.DETAIL,
+                        success = video != null,
+                        latencyMs = System.currentTimeMillis() - detailStartedAt,
+                    )
+                }
                 android.util.Log.i("MobileVodClick", "detail-request=result source=$sourceKey id=$vodId hasVideo=${video != null}")
                 // 壳层提示：node/HTTP 源在详情里用 msg 带回错误或通知（TV DetailActivity 同判据）
                 val detailNotice = xml?.msg?.trim().orEmpty()
@@ -1105,6 +1126,11 @@ class DetailViewModel : ViewModel() {
         val info = current.info ?: return
         val source = current.sources.getOrNull(current.playingSourceIndex) ?: return
         preloader.markRouteHealthy(info.sourceKey, source.flag)
+        val mark = "ok:${info.sourceKey}:${current.playingSourceIndex}:${current.playingEpisodeIndex}"
+        if (lastPlayHealthMark != mark) {
+            lastPlayHealthMark = mark
+            SourceHealthStore.record(info.sourceKey, HealthEvent.PLAY, success = true)
+        }
     }
 
     /**

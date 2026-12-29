@@ -250,11 +250,18 @@ object AudioPlayback {
                 return@launch
             }
             val media = MediaItem.fromUri(track.url)
-            if (track.headers.isEmpty()) {
-                p.setMediaItem(media)
-            } else {
-                val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(track.headers)
+            if (track.url.startsWith("http://", true) || track.url.startsWith("https://", true)) {
+                val ua = track.headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
+                val otherHeaders = track.headers.filterKeys { !it.equals("User-Agent", true) }
+                val http = DefaultHttpDataSource.Factory()
+                    .setAllowCrossProtocolRedirects(true)
+                    .apply {
+                        if (!ua.isNullOrBlank()) setUserAgent(ua)
+                        if (otherHeaders.isNotEmpty()) setDefaultRequestProperties(otherHeaders)
+                    }
                 p.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(media))
+            } else {
+                p.setMediaItem(media)
             }
             p.setPlaybackSpeed(speed)
             p.prepare()

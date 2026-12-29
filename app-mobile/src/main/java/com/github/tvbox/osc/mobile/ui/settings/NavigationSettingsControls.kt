@@ -177,9 +177,16 @@ internal fun NavNotice(text: String) {
 }
 
 @Composable
-internal fun NavColorRow(title: String, color: Int?, fallback: Color, divider: Boolean = true, onChange: (Int?) -> Unit) {
+internal fun NavColorRow(
+    title: String,
+    color: Int?,
+    fallback: Color,
+    autoLabel: String = "自动 · 跟随当前配色",
+    divider: Boolean = true,
+    onChange: (Int?) -> Unit,
+) {
     var picker by remember { mutableStateOf(false) }
-    SettingsRow(title = title, subtitle = if (color == null) "自动 · 跟随当前配色" else color.toHexColor(),
+    SettingsRow(title = title, subtitle = if (color == null) autoLabel else color.toHexColor(),
         divider = divider, onClick = { picker = true }, trailing = {
             if (color != null) IconButton(onClick = { onChange(null) },
                 colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f)),

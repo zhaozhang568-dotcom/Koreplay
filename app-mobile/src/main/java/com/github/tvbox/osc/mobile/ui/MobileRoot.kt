@@ -1661,7 +1661,7 @@ fun MobileRoot() {
                 val shellLandscape = if (!customNav) shellWindow.landscape else when (navigationConfig.position) {
                     NavPosition.AUTO -> shellWindow.landscape || shellWindow.wide
                     NavPosition.BOTTOM -> false
-                    NavPosition.SIDE -> shellWindow.wide || shellWindow.landscape
+                    NavPosition.SIDE -> true
                 }
                 var hideAppNavigation by remember(tab.key) { mutableStateOf(false) }
                 val setAppNavigationHidden: (Boolean) -> Unit = remember(tab.key) {
@@ -1674,7 +1674,8 @@ fun MobileRoot() {
                     !(homeSubPage && tab == Tab.Home) && !hideAppNavigation &&
                     !vpmHideNavForSkin && tab.extension?.hideNavigation?.invoke() != true
                 val endRail = customNav && navigationConfig.railOnRight
-                val railSize = if (customNav) navigationConfig.railWidthDp.dp else NavRailWidth
+                val railEdgeGap = if (customNav && navigationConfig.layout != NavLayout.DOCKED) 8.dp else 0.dp
+                val railSize = if (customNav) navigationConfig.railWidthDp.dp + railEdgeGap else NavRailWidth
                 val railInset = if (shellLandscape && showNav && !endRail) railSize + safeStartInset(ignoreVisibility = true) else 0.dp
                 val railEndInset = if (shellLandscape && showNav && endRail) railSize + safeEndInset(ignoreVisibility = true) else 0.dp
                 // 首页一直保留在详情下方，安全区不随覆盖层隐藏/显示系统栏而跳变。
@@ -2117,8 +2118,11 @@ fun MobileRoot() {
                         ) else androidx.compose.foundation.layout.PaddingValues(0.dp),
                         modifier = if (shellLandscape && navigationConfig.layout == NavLayout.DOCKED) Modifier.fillMaxHeight()
                         else if (shellLandscape) Modifier
-                            .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility)
-                            .padding(start = if (!endRail) safeStartInset(ignoreVisibility = true) else 0.dp, end = if (endRail) safeEndInset(ignoreVisibility = true) else 0.dp)
+                            .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Vertical))
+                            .padding(
+                                start = if (!endRail) safeStartInset(ignoreVisibility = true) + railEdgeGap else 0.dp,
+                                end = if (endRail) safeEndInset(ignoreVisibility = true) + railEdgeGap else 0.dp,
+                            )
                             .padding(vertical = 8.dp)
                         else if (navigationConfig.layout == NavLayout.DOCKED) Modifier
                         else Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(bottom = navigationBottomGap),
@@ -2726,12 +2730,13 @@ fun MobileRoot() {
                 val shellLandscape = if (!customNav) shellWindow.landscape else when (navigationConfig.position) {
                     NavPosition.AUTO -> shellWindow.landscape || shellWindow.wide
                     NavPosition.BOTTOM -> false
-                    NavPosition.SIDE -> shellWindow.wide || shellWindow.landscape
+                    NavPosition.SIDE -> true
                 }
                 val tabsNavVisible = page == Page.Tabs && tmdbStack.isEmpty() && !homeSubPage && tab != Tab.ShortDrama
                 val hasBottomNav = tabsNavVisible && !shellLandscape
                 val endRail = customNav && navigationConfig.railOnRight
-                val railSizeDp = if (customNav) navigationConfig.railWidthDp.dp else NavRailWidth
+                val railEdgeGap = if (customNav && navigationConfig.layout != NavLayout.DOCKED) 8.dp else 0.dp
+                val railSizeDp = if (customNav) navigationConfig.railWidthDp.dp + railEdgeGap else NavRailWidth
                 val startRailDp = if (tabsNavVisible && shellLandscape && !endRail) railSizeDp else 0.dp
                 val endRailDp = if (tabsNavVisible && shellLandscape && endRail) railSizeDp else 0.dp
                 val imeBottomPx = WindowInsets.ime.getBottom(density).toFloat()

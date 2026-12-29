@@ -191,7 +191,8 @@ private fun NavItemRow(
                     .clickable(onClick = onClick)
                     .padding(horizontal = 2.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-            ) {                NavIconView(icon, image, 30.dp, if (available) SettingsTint.Blue else SettingsTint.Gray)
+            ) {
+                NavIconView(icon, image, 30.dp, if (available) SettingsTint.Blue else SettingsTint.Gray)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
@@ -271,8 +272,13 @@ private fun EditNavigationItem(
     var recent by remember(item.key) { mutableStateOf(NavIconHistory.load()) }
     var menuRef by remember(item.key) { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
-    val protected = item.key == "home" || item.key == "settings"
-    val options = if (protected) placements.filterNot { it == "隐藏" } else placements
+    val isHome = item.key == "home"
+    val isSettings = item.key == "settings"
+    val options = when {
+        isHome -> listOf("主栏")
+        isSettings -> placements.filterNot { it == "隐藏" }
+        else -> placements
+    }
 
     fun copyIcon(ref: String) {
         val code = NavigationIconImages.exportText(context, ref) ?: return
@@ -334,9 +340,9 @@ private fun EditNavigationItem(
                         options.map { it to it }, where, { where = it },
                         columns = options.size,
                     )
-                    if (protected) {
+                    if (isHome || isSettings) {
                         Text(
-                            "首页和设置始终保留入口",
+                            if (isHome) "首页始终保留在主栏" else "设置不可隐藏，可放入「更多」",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 6.dp),

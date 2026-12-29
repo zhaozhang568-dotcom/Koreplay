@@ -121,6 +121,7 @@ import com.github.tvbox.osc.mobile.ui.theme.legacyNavigationConfig
 import com.github.tvbox.osc.mobile.ui.theme.isDark
 import com.github.tvbox.osc.mobile.ui.theme.withPreset
 import com.github.tvbox.osc.mobile.ui.wallpaper.BaseThemeOverlay
+import com.github.tvbox.osc.mobile.ui.wallpaper.LocalWallpaperBaseScheme
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -448,9 +449,9 @@ private fun NavigationPreviewDrawer(
     val shape = RoundedCornerShape(20.dp)
     var drag by remember { mutableFloatStateOf(0f) }
     val summary = buildString {
-        append(current.material.label)
+        append(config.material.label)
         append(" · ").append(if (dark) "深色" else "浅色")
-        append(" · ").append(items.count { it.available }).append(" 项")
+        append(" · ").append(items.count { it.available && it.isVisibleIn(config) }).append(" 项")
     }
     Column(
         modifier
@@ -582,6 +583,7 @@ private fun NavigationPreviewCanvas(
     val bottomGap = if (config.layout == NavLayout.DOCKED) 0.dp else config.bottomGapDp.dp
     CompositionLocalProvider(
         LocalThemeConfig provides theme.copy(mode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT, navigation = config),
+        LocalWallpaperBaseScheme provides null,
     ) {
         MaterialTheme(colorScheme = previewScheme) {
             Box(modifier.fillMaxWidth().then(if (height != null) Modifier.height(height) else Modifier).clip(corner).background(previewScheme.background)) {
@@ -598,7 +600,9 @@ private fun NavigationPreviewCanvas(
                 SharedNavigationBar(
                     items = items, selectedKey = selectedKey, config = config, hazeState = haze,
                     onSelect = onSelect, vertical = vertical, preview = true,
-                    modifier = if (vertical) {
+                    modifier = if (vertical && config.layout == NavLayout.DOCKED) {
+                        Modifier.align(if (config.railOnRight) Alignment.CenterEnd else Alignment.CenterStart).fillMaxHeight()
+                    } else if (vertical) {
                         Modifier
                             .align(if (config.railOnRight) Alignment.CenterEnd else Alignment.CenterStart)
                             .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -807,7 +811,8 @@ private fun NavigationSaveDialog(onDismiss: () -> Unit, onSave: (String) -> Bool
 private fun NavigationImportDialog(initial: String, items: List<NavigationItem>, theme: ThemeConfig, onDismiss: () -> Unit, onImport: (String) -> Boolean) {
     var text by remember { mutableStateOf(initial.takeIf { it.trim().startsWith("{") }.orEmpty().take(100_000)) }
     var error by remember { mutableStateOf(false) }
-    var dark by rememberSaveable { mutableStateOf(false) }
+    val defaultDark = MaterialTheme.colorScheme.background.luminance() < .5f
+    var dark by rememberSaveable { mutableStateOf(defaultDark) }
     var selected by rememberSaveable { mutableStateOf(items.firstOrNull { it.available }?.key ?: "home") }
     val parsed = remember(text) { NavigationCodec.decode(text) }
     BaseThemeOverlay {
@@ -820,7 +825,10 @@ private fun NavigationImportDialog(initial: String, items: List<NavigationItem>,
                     supportingText = { if (error) Text("方案格式无效，请检查复制的内容") }, modifier = Modifier.fillMaxWidth())
                 if (parsed != null) {
                     Spacer(Modifier.height(12.dp))
-                    Text("导入预览", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("导入预览", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        PreviewSwitch(if (dark) "深色预览" else "浅色预览", dark) { dark = !dark }
+                    }
                     Spacer(Modifier.height(6.dp))
                     NavigationPreviewCanvas(
                         items = items,

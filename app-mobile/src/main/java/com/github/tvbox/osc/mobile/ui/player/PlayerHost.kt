@@ -382,6 +382,14 @@ fun PlayerHost(
     ) {
         // Keep the cover behind the Android subtitle views, including bitmap cues.
         val music = started && session.audioOnly && !pip && !locked
+        // 音乐页把外挂字幕当歌词自绘；原生字幕视图在封面下层，留着会被封面挡住
+        val musicUi = music && surfaceActive
+        if (musicUi) {
+            DisposableEffect(session) {
+                session.musicUiActive = true
+                onDispose { session.musicUiActive = false }
+            }
+        }
         if (music) {
             ListeningBackdrop(session.mediaPoster.ifBlank { poster })
         } else if (started && session.audioOnly) {

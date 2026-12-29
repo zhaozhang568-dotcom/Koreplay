@@ -1,5 +1,6 @@
 package com.github.tvbox.osc.mobile.reading.data.site
 
+import com.github.tvbox.osc.api.ApiConfig
 import com.github.tvbox.osc.mobile.extension.ReadingPushes
 import com.github.tvbox.osc.bean.SourceBean
 import com.github.tvbox.osc.mobile.data.shortdrama.ShortDramaRepository
@@ -26,12 +27,17 @@ enum class SpecialKind(
     fun eligible(source: SourceBean): Boolean {
         if (source.hide == 1 || source.key.isBlank()) return false
         if (this == Drama) return true
-        val api = source.api.trim().lowercase()
-        // 本地 .py 阅读源（clan/127 文件地址）合格，请求层直调 Spider，不走 HTTP 接口。
+        if (source.isPush) return false
+        // 本地 .py 阅读源合格，请求层直调脚本，不走 HTTP 接口。
         if (LocalPyReadingSite.handles(source.api)) return true
-        return (api.startsWith("https://") || api.startsWith("http://")) &&
-            api.substringAfter("://").substringBefore('/').isNotBlank() &&
-            !api.substringBefore('?').endsWith(".js") && "do=php" !in api
+        val api = source.api.trim()
+        if (api.isEmpty()) return false
+        if (source.type == 3 || ApiConfig.isNodeJsSource(source)) return true
+        val lower = api.lowercase()
+        return ((lower.startsWith("https://") || lower.startsWith("http://")) &&
+            lower.substringAfter("://").substringBefore('/').isNotBlank()) ||
+            (lower.startsWith("//") && lower.removePrefix("//").substringBefore('/').isNotBlank()) ||
+            lower.startsWith("/")
     }
 
     fun automatic(source: SourceBean): Boolean {
@@ -39,9 +45,7 @@ enum class SpecialKind(
         val name = source.name.ifBlank { source.key }
         if (source.category.trim().lowercase() in tags || source.genre.trim().lowercase() in tags) return true
         if (listOf("动漫", "動漫", "番剧", "番劇").any { name.contains(it) }) return false
-        // 本地 .py 源站名带标记即收录，不要求 /api/（它根本不是 HTTP 接口）。
-        if (LocalPyReadingSite.handles(source.api)) return markers.any { name.contains(it) }
-        return markers.any { name.contains(it) } && source.api.contains("/api/")
+        return markers.any { name.contains(it) }
     }
 
     fun selected(sources: List<SourceBean>, manual: Set<String>): List<SourceBean> =

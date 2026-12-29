@@ -1,5 +1,9 @@
 package com.github.tvbox.osc.mobile.ui.theme
 
+import androidx.compose.ui.graphics.Color
+import com.github.tvbox.osc.mobile.ui.navigation.contrastRatio
+import com.github.tvbox.osc.mobile.ui.navigation.resolveForeground
+import com.github.tvbox.osc.mobile.ui.navigation.resolveNavRawColors
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -246,5 +250,108 @@ class NavigationConfigTest {
         val encoded = NavigationCodec.encodeObject(NavigationConfig(maxVisibleItems = 6))
         assertFalse(encoded.has("maxVisibleItems"))
         assertEquals(6, NavigationCodec.decodeObject(encoded).maxVisibleItems)
+    }
+
+    @Test fun highTransmissionLiquidGlassPreservesAccentWithoutCrushingToBlack() {
+        val reportedJson = """{"format":"koreplay.navigation","version":1,"navigation":{"enabled":true,"layout":"CAPSULE","material":"LIQUID","labels":"ALWAYS","iconStyle":"OUTLINED","indicator":"PILL","position":"AUTO","alignment":"CENTER","railOnRight":false,"heightDp":56,"sideMarginDp":20,"bottomGapDp":8,"widthPercent":100,"maxWidthDp":560,"cornerDp":24,"railWidthDp":76,"iconSizeDp":22,"labelSizeSp":10,"labelGapDp":3,"itemGapDp":2,"horizontalLabels":false,"expandSelected":false,"boldSelected":false,"maxItems":0,"colorMode":"CUSTOM","lightColors":{},"darkColors":{},"glass":{"transmission":1.0,"frost":1.0,"tintStrength":0.2,"refraction":0.8,"thickness":0.85,"edgeWidth":0.72,"highlight":0.35,"lightAngle":315,"edgeLight":0.7,"dispersion":0.12,"innerShadow":0.15,"shadow":0.35,"grain":0.0},"gradientAngle":0,"borderWidthDp":0.6,"indicatorOpacity":0.18,"indicatorInsetDp":4,"indicatorBorder":0.4,"autoContrast":true,"motion":"FOLLOW","haptics":true,"animateIcons":true,"swipeToSwitch":false,"hideOnScroll":false,"reselectScrollTop":false,"quickAction":"SEARCH","optionalItems":[],"order":[],"hidden":[],"overflow":[],"itemOverrides":{},"startupKey":""}}"""
+        val config = requireNotNull(NavigationCodec.decode(reportedJson))
+        val cobalt = Color(AccentPresets.Default.argb)
+        val raw = resolveNavRawColors(
+            config = config,
+            dark = false,
+            surface = Color.White,
+            pageBackground = Color(0xFFF0F3FA),
+            primary = cobalt,
+            primaryContainer = Color(0xFFDCE3FF),
+            outlineVariant = Color(0xFFD6DAE3),
+            accentLight = cobalt,
+            accentDark = Color(0xFF93A8FF),
+            wallpaperActive = false,
+            wallpaperLightText = false,
+        )
+        assertTrue(raw.effectiveLight)
+        assertEquals(0.2f, raw.tintAlpha, 0.001f)
+        val resolved = resolveForeground(raw.selected, raw.selectedLabel, listOf(raw.effectiveBackground), enabled = true, light = raw.effectiveLight)
+        assertEquals(cobalt, resolved.icon)
+        assertEquals(cobalt, resolved.label)
+    }
+
+    @Test fun autoContrastImprovesUnreadableColorsAndFlipsPolarityForDarkCustomBar() {
+        // 浅色底配亮黄色文字：开启自动对比后会压暗保证可读，关闭则保持原色
+        val yellow = Color(0xFFFFFF00)
+        val adjusted = resolveForeground(yellow, yellow, listOf(Color.White), enabled = true, light = true)
+        assertTrue(contrastRatio(adjusted.icon, Color.White) >= 3f)
+        assertTrue(contrastRatio(adjusted.label, Color.White) >= 4.5f)
+        val rawOff = resolveForeground(yellow, yellow, listOf(Color.White), enabled = false, light = true)
+        assertEquals(yellow, rawOff.icon)
+        assertEquals(yellow, rawOff.label)
+
+        // 浅色主题下把导航底色改成纯黑：默认主色应切到深色强调色，默认描边在纯色模式下用 outlineVariant 而非白边
+        val darkBar = NavigationConfig(
+            enabled = true,
+            material = NavMaterial.SOLID,
+            colorMode = NavColorMode.CUSTOM,
+            lightColors = NavColors(background = 0xFF181A20.toInt()),
+        )
+        val accentDark = Color(0xFF93A8FF)
+        val outline = Color(0xFFD6DAE3)
+        val resolved = resolveNavRawColors(
+            config = darkBar,
+            dark = false,
+            surface = Color.White,
+            pageBackground = Color(0xFFF0F3FA),
+            primary = Color(AccentPresets.Default.argb),
+            primaryContainer = Color(0xFFDCE3FF),
+            outlineVariant = outline,
+            accentLight = Color(AccentPresets.Default.argb),
+            accentDark = accentDark,
+            wallpaperActive = false,
+            wallpaperLightText = false,
+        )
+        assertFalse(resolved.effectiveLight)
+        assertEquals(accentDark, resolved.selected)
+        assertEquals(outline, resolved.border)
+    }
+
+    @Test fun applyingAppearancePresetPreservesColorsPositionAndInteractionPreferences() {
+        val custom = NavigationConfig(
+            enabled = true,
+            position = NavPosition.SIDE,
+            railOnRight = true,
+            railWidthDp = 92,
+            maxVisibleItems = 5,
+            colorMode = NavColorMode.CUSTOM,
+            lightColors = NavColors(background = 0xFF223344.toInt(), selected = 0xFFFF8800.toInt()),
+            darkColors = NavColors(background = 0xFF0A0B0C.toInt()),
+            autoContrast = false,
+            motion = NavMotion.LIVELY,
+            haptics = false,
+            animateIcons = false,
+            swipeToSwitch = true,
+            hideOnScroll = true,
+            reselectScrollTop = true,
+            order = listOf("home", "settings"),
+            startupKey = "last",
+        )
+        val flat = custom.withPreset(NavigationPreset.FLAT)
+        assertEquals(NavLayout.DOCKED, flat.layout)
+        assertEquals(NavMaterial.SOLID, flat.material)
+        assertEquals(0, flat.cornerDp)
+        assertEquals(custom.colorMode, flat.colorMode)
+        assertEquals(custom.lightColors, flat.lightColors)
+        assertEquals(custom.darkColors, flat.darkColors)
+        assertEquals(custom.autoContrast, flat.autoContrast)
+        assertEquals(custom.position, flat.position)
+        assertEquals(custom.railOnRight, flat.railOnRight)
+        assertEquals(custom.railWidthDp, flat.railWidthDp)
+        assertEquals(custom.maxVisibleItems, flat.maxVisibleItems)
+        assertEquals(custom.motion, flat.motion)
+        assertEquals(custom.haptics, flat.haptics)
+        assertEquals(custom.swipeToSwitch, flat.swipeToSwitch)
+        assertEquals(custom.hideOnScroll, flat.hideOnScroll)
+        assertEquals(custom.reselectScrollTop, flat.reselectScrollTop)
+        assertEquals(custom.order, flat.order)
+        assertEquals(custom.startupKey, flat.startupKey)
+        assertEquals(flat, flat.withPreset(NavigationPreset.FLAT))
     }
 }

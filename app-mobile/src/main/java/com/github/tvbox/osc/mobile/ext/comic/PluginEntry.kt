@@ -27,8 +27,10 @@ import com.github.tvbox.osc.mobile.extension.MobileExtension
 import com.github.tvbox.osc.mobile.extension.NavTab
 import com.github.tvbox.osc.mobile.extension.PushedSource
 import com.github.tvbox.osc.mobile.reading.data.ReadingDownload
+import com.github.tvbox.osc.mobile.reading.data.ReadingHttp
 import com.github.tvbox.osc.mobile.reading.data.ReadingSource
 import com.github.tvbox.osc.mobile.reading.data.site.DrpyReadingSite
+import java.io.File
 
 /**
  * 漫画扩展入口。类名固定为 `com.github.tvbox.osc.mobile.ext.<插件 id>.PluginEntry`，无参构造。
@@ -88,14 +90,51 @@ class PluginEntry : MobileExtension {
                 ComicReaderScreen(source, detail, index, page, onBack)
             }
         }
-        // 下载中心下漫画：本模块自己取图片并落盘
+        // 下载中心下漫画：本模块自己取图片并落盘（带章节及单页请求头，兼容防盗链与代理源）
         registry.downloadWorker(
             DownloadWorker("comic") { context, sourceKey, bookName, chapterName, chapterId ->
                 val source = ComicStore.sources().firstOrNull { it.key == sourceKey }
                     ?: throw IllegalStateException("找不到漫画源")
                 val pages = ComicRepository.chapterPages(source, chapterId)
                 if (pages.isEmpty()) throw IllegalStateException("这一话没有图片")
-                ReadingDownload.saveComicChapter(context, bookName, chapterName, pages)
+                val chapterHeaders = LinkedHashMap<String, String>().apply {
+                    source.header.forEach { (k, v) -> if (k.isNotBlank() && v.isNotBlank()) put(k, v) }
+                    ComicRepository.cachedHeaders(source, chapterId).forEach { (k, v) ->
+                        if (k.isNotBlank() && v.isNotBlank()) {
+                            keys.firstOrNull { it.equals(k, ignoreCase = true) }?.let(::remove)
+                            put(k, v)
+                        }
+                    }
+                }
+                if (chapterHeaders.isEmpty() && pages.none { it.contains('@') }) {
+                    ReadingDownload.saveComicChapter(context, bookName, chapterName, pages)
+                } else {
+                    val dir = ReadingDownload.comicDir(context, bookName, chapterName)
+                    val marker = File(dir, ".complete")
+                    marker.delete()
+                    pages.forEachIndexed { index, rawUrl ->
+                        val target = File(dir, "${index + 1}.jpg")
+                        if (target.length() == 0L) {
+                            val (cleanUrl, merged) = TvBoxApiSite.splitPageUrlAndHeaders(rawUrl, chapterHeaders)
+                            val bytes = ReadingHttp.bytes(cleanUrl, merged)
+                            check(bytes.isNotEmpty()) { "第 ${index + 1} 页为空" }
+                            val tmp = File(target.absolutePath + ".part")
+                            try {
+                                tmp.writeBytes(bytes)
+                                check(tmp.renameTo(target)) { "无法保存 ${target.name}" }
+                            } finally {
+                                tmp.delete()
+                            }
+                        }
+                    }
+                    val markerTmp = File(marker.absolutePath + ".part")
+                    try {
+                        markerTmp.writeBytes(pages.size.toString().toByteArray())
+                        check(markerTmp.renameTo(marker)) { "无法保存完成标记" }
+                    } finally {
+                        markerTmp.delete()
+                    }
+                }
             },
         )
     }

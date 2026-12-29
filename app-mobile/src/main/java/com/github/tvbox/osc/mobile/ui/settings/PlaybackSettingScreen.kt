@@ -54,6 +54,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.github.tvbox.osc.mobile.ui.player.PipController
+import com.github.tvbox.osc.mobile.data.health.SourceHealthPrefs
+import com.github.tvbox.osc.mobile.data.health.SourceHealthStore
 import com.github.tvbox.osc.mobile.data.history.SharedHistoryPrefs
 import com.github.tvbox.osc.mobile.data.history.SharedHistoryStore
 import com.github.tvbox.osc.mobile.ui.player.FullscreenOrientation
@@ -401,6 +403,24 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                 checked = SharedHistoryPrefs.enabled,
                 onCheckedChange = { SharedHistoryPrefs.enabled = it },
             )
+            SettingsSwitchRow(
+                title = "站源健康排序",
+                icon = Icons.Rounded.CheckCircle,
+                iconColor = SettingsTint.Green,
+                subtitle = "按搜索、详情、播放的成功率与延迟给站源打分，搜索与自动换源优先用更健康的源",
+                checked = SourceHealthPrefs.enabled,
+                onCheckedChange = { SourceHealthPrefs.enabled = it },
+            )
+            SettingsBlock {
+                Text(
+                    "清除站源健康数据",
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.clickable {
+                        SourceHealthStore.clear()
+                        Toast.makeText(context, "站源健康数据已清除", Toast.LENGTH_SHORT).show()
+                    },
+                )
+            }
             SettingsBlock(divider = false) {
                 Text(
                     "清除共享记录",

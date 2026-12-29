@@ -1,32 +1,63 @@
 package com.github.tvbox.osc.mobile.reading.data.site
 
-import com.github.tvbox.osc.mobile.extension.ReadingPushes
 import com.github.tvbox.osc.api.ApiConfig
+import com.github.tvbox.osc.bean.SourceBean
+import com.github.tvbox.osc.mobile.extension.ReadingPushes
 import com.github.tvbox.osc.mobile.reading.data.ReadingSource
 import com.github.tvbox.osc.util.HawkConfig
 import com.orhanobut.hawk.Hawk
+import org.json.JSONObject
 
 object ReadingSites {
     fun all(kind: SpecialKind): List<ReadingSource> {
         val configUrl = Hawk.get(HawkConfig.API_URL, "")
         val sites = kind.selected(ApiConfig.get().sourceBeanList, SpecialSources.manual(kind))
-        val configured = sites.asSequence()
-            .mapNotNull { bean ->
-                val name = bean.name.ifBlank { bean.key }
-                val api = normalize(bean.api, configUrl)
-                if (api.isBlank()) {
-                    null
-                } else {
-                    ReadingSource(key = bean.key.ifBlank { name }, name = name, api = api)
-                }
-            }
-            .distinctBy { it.api }
-            .toList()
+        val configured = fromBeans(sites, configUrl)
         val pushed = ReadingPushes.bridge?.sources(kind.name.lowercase()).orEmpty()
         return (configured + pushed.map { ReadingSource(it.key, it.name, it.api) }).distinctBy { it.key }
     }
 
-    private fun normalize(raw: String, configUrl: String): String {
+    internal fun fromBeans(sites: List<SourceBean>, configUrl: String): List<ReadingSource> =
+        sites.asSequence()
+            .mapNotNull { bean ->
+                val name = bean.name.ifBlank { bean.key }
+                val api = normalizeForBean(bean, configUrl)
+                if (api.isBlank()) {
+                    null
+                } else {
+                    ReadingSource(
+                        key = bean.key.ifBlank { name },
+                        name = name,
+                        api = api,
+                        header = parseHeaderMap(bean.header),
+                    )
+                }
+            }
+            .distinctBy { it.key }
+            .toList()
+
+    internal fun normalizeForBean(bean: SourceBean, configUrl: String): String {
+        val raw = bean.api.trim()
+        if (raw.isEmpty()) return ""
+        if (bean.type == 3 || ApiConfig.isNodeJsSource(bean)) return raw
+        return normalize(raw, configUrl)
+    }
+
+    internal fun parseHeaderMap(raw: String?): Map<String, String> {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty() || !text.startsWith("{")) return emptyMap()
+        val obj = runCatching { JSONObject(text) }.getOrNull() ?: return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = obj.optString(k, "").trim()
+            if (k.isNotBlank() && v.isNotBlank()) out[k] = v
+        }
+        return out
+    }
+
+    internal fun normalize(raw: String, configUrl: String): String {
         val api = raw.trim().ifBlank { return "" }
         // 本地 .py 源原样保留（clan/127 文件地址/裸路径），请求层直调 Spider，
         // 不能改写 loopback 主机，否则 pyLoader 找不到脚本。
@@ -34,7 +65,10 @@ object ReadingSites {
         val absolute = when {
             api.startsWith("http://") || api.startsWith("https://") -> api
             api.startsWith("//") -> "https:$api"
-            api.startsWith("/") -> originOf(configUrl) + api
+            api.startsWith("/") -> {
+                val origin = httpOriginOf(configUrl)
+                if (origin.isBlank()) return "" else origin + api
+            }
             else -> return ""
         }
         return rewriteLoopback(absolute, configUrl)
@@ -45,9 +79,14 @@ object ReadingSites {
         if (host.isBlank()) return api
         val loopback = host.contains("127.0.0.1") || host.contains("localhost") || host.contains("[::1]")
         if (!loopback) return api
-        val target = originOf(configUrl)
+        val target = httpOriginOf(configUrl)
         if (target.isBlank() || target == host) return api
         return target + api.removePrefix(host)
+    }
+
+    private fun httpOriginOf(url: String): String {
+        val origin = originOf(url)
+        return if (origin.startsWith("http://", true) || origin.startsWith("https://", true)) origin else ""
     }
 
     private fun originOf(url: String): String {

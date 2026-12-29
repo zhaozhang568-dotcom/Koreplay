@@ -266,6 +266,16 @@ internal fun Modifier.rfwDecoration(dec: RDecoration?, foreground: Boolean = fal
     else drawBehind { paintDecoration(dec) }
 }
 
+/** 绘制阶段读取动画装饰，颜色/渐变过渡期间零重组 */
+internal fun Modifier.rfwDecoration(provider: () -> RDecoration?, foreground: Boolean = false): Modifier {
+    return if (foreground) drawWithContent {
+        drawContent()
+        provider()?.let { paintDecoration(it) }
+    } else drawBehind {
+        provider()?.let { paintDecoration(it) }
+    }
+}
+
 /** ClipRRect 用的形状，支持椭圆角 */
 internal class RfwRRectShape(private val corners: RCorners) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {

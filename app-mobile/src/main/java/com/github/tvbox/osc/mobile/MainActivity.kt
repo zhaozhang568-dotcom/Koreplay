@@ -242,20 +242,27 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
         super.onCreate(savedInstanceState)
         // TV 版：电视/盒子锁横屏（手动设置优先）；手机不改变原有方向逻辑。
         com.github.tvbox.osc.mobile.ui.tv.TvMode.applyOrientation(this)
-        window.setBackgroundDrawable(ColorDrawable(ThemeState.launchBackgroundArgb(initialDark, themeConfig?.darkStyle)))
+        // TV 保留主题启动图（标志居中），重初始化期间不先闪一整片黑/纯色。
+        if (!com.github.tvbox.osc.mobile.ui.tv.TvMode.isTv(this)) {
+            window.setBackgroundDrawable(ColorDrawable(ThemeState.launchBackgroundArgb(initialDark, themeConfig?.darkStyle)))
+        }
         themeConfig?.let { ThemeState.syncAppNightMode(this, it.mode) }
         ReleaseIntegrity.startupFailure?.let {
             showStartupFailure(it)
             return
         }
         // Every cold launch checks the user-configured source; foreground resumes are throttled.
-        com.github.tvbox.osc.mobile.plugins.OpenSourceStarRepository.init(this)
-        if (com.github.tvbox.osc.mobile.BuildConfig.DEBUG && intent?.getBooleanExtra("debug_skip_star_startup", false) == true) {
-            com.github.tvbox.osc.mobile.plugins.OpenSourceStarRepository.dismissStartupForSession()
+        // 非首帧必需的刷新/检查挪到首帧之后，冷启动先把界面挂出来。
+        window.decorView.postOnAnimation {
+            if (isFinishing || isDestroyed) return@postOnAnimation
+            runCatching { com.github.tvbox.osc.mobile.plugins.OpenSourceStarRepository.init(this) }
+            if (com.github.tvbox.osc.mobile.BuildConfig.DEBUG && intent?.getBooleanExtra("debug_skip_star_startup", false) == true) {
+                com.github.tvbox.osc.mobile.plugins.OpenSourceStarRepository.dismissStartupForSession()
+            }
+            runCatching { pluginMarket.refresh() }
+            runCatching { observeLegacyHomeUpdates() }
+            checkAppUpdateOnLaunch()
         }
-        pluginMarket.refresh()
-        observeLegacyHomeUpdates()
-        checkAppUpdateOnLaunch()
         if (!com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability("ui")) {
             if (savedInstanceState?.getBoolean("host-manager") == true) showPluginManager(savedInstanceState.getBoolean("host-market")) else showFileBrowser()
             return

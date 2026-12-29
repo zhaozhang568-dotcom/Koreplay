@@ -39,6 +39,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -339,7 +341,10 @@ private fun RfwHomeViewport(
     val hasCategoryPage = remember(compiled) { compiled.runtime.has(CATEGORY_PAGE) }
     var categoryOpen by androidx.compose.runtime.saveable.rememberSaveable(compiled.theme.id) { mutableStateOf(false) }
     val showCategory = hasCategoryPage && (categoryOpen || state.canGoBack)
-    val categoryGrid = rememberLazyListState()
+    val categoryGrid = rememberSaveable(
+        key = "rfw-category-${compiled.theme.id}",
+        saver = LazyListState.Saver,
+    ) { LazyListState() }
     var categoryTypeId by androidx.compose.runtime.saveable.rememberSaveable(compiled.theme.id) { mutableStateOf("") }
     LaunchedEffect(state.selectedTypeId, showCategory) {
         // 换了分类才回到顶部；从详情页回来不动
@@ -531,7 +536,10 @@ private fun RfwHomeViewport(
     }
     val viewPadding = options.viewPadding ?: realPadding
 
-    val gridState = rememberLazyListState()
+    val gridState = rememberSaveable(
+        key = "rfw-home-${compiled.theme.id}-${state.sourceKey}-${state.selectedTypeId}",
+        saver = LazyListState.Saver,
+    ) { LazyListState() }
     val hazeState = rememberHazeState()
     val categoryHazeState = rememberHazeState()
     val canvasTarget = topBackdrop ?: scheme.surface

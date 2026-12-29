@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Alignment
 import android.os.Build
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
@@ -431,17 +430,29 @@ private fun RfwHomeViewport(
         if (recommend.isEmpty()) return
         val safe = index.coerceIn(0, recommend.size - 1)
         val url = heroImage(recommend[safe])
-        if (safe != immersive.index || url != immersive.imageUrl || force) {
-            immersive = immersive.copy(index = safe, imageUrl = url)
+        val cachedColors = if (url.isBlank() || RfwSkeleton.isPlaceholderPic(url)) null else RfwPalette.cached(url)
+        val nextColors = cachedColors ?: immersive.colors
+        if (safe != immersive.index || url != immersive.imageUrl || nextColors != immersive.colors || force) {
+            immersive = immersive.copy(index = safe, imageUrl = url, colors = nextColors)
         }
         // 骨架的占位图没有可取的颜色，沉浸色保持主题默认
         if (url.isBlank() || RfwSkeleton.isPlaceholderPic(url)) return
         val request = ++paletteRequest
         scope.launch {
-            val colors = RfwPalette.extract(context, url)
-            if (request == paletteRequest) immersive = immersive.copy(colors = colors)
-            listOf(safe - 1, safe + 1).forEach { n ->
-                recommend.getOrNull(n)?.let(::heroImage)?.takeIf { it.isNotBlank() }?.let { launch { RfwPalette.extract(context, it) } }
+            if (cachedColors == null) {
+                val colors = RfwPalette.extract(context, url)
+                if (request == paletteRequest && colors != immersive.colors) {
+                    immersive = immersive.copy(colors = colors)
+                }
+            }
+            val size = recommend.size
+            listOf(-1, 1, 2, -2).forEach { delta ->
+                if (size > 1) {
+                    val n = ((safe + delta) % size + size) % size
+                    recommend.getOrNull(n)?.let(::heroImage)?.takeIf { it.isNotBlank() && RfwPalette.cached(it) == null }?.let {
+                        launch { RfwPalette.extract(context, it) }
+                    }
+                }
             }
         }
     }
@@ -543,7 +554,6 @@ private fun RfwHomeViewport(
     val hazeState = rememberHazeState()
     val categoryHazeState = rememberHazeState()
     val canvasTarget = topBackdrop ?: scheme.surface
-    val animatedCanvas by animateColorAsState(canvasTarget, tween(550, easing = FastOutSlowInEasing), label = "rfwCanvas")
     val textDefaults = remember(scheme.onSurface) { materialBodyMedium(scheme.onSurface) }
     val iconDefaults = remember(scheme.surface) {
         RfwIconTheme(if (scheme.surface.luminance() < 0.5f) Color.White else Color(0xDD000000))
@@ -585,16 +595,24 @@ private fun RfwHomeViewport(
         var loadMoreRequestedForPage by remember { mutableStateOf<Int?>(null) }
         LaunchedEffect(state.page, state.listPhase) { loadMoreRequestedForPage = null }
 
-            val peekHost = RfwPeekHost(
+        val allowTrailer = tmdbActive && TmdbStore.trailerAutoplayEnabled && options.inspector == null
+        val effectiveHomeVisible = LocalRfwHomeVisible.current && !categoryActive
+        val currentImmersiveSetter by rememberUpdatedState<(Int) -> Unit>({ index -> setImmersiveIndex(index) })
+        // 使用稳定的目标画布色而非逐帧 animateColorAsState，避免每次换页触发 550ms 全树重组与 Haze 着色器反复重建。
+        val peekHost = remember(
+            hazeState, canvasTarget, scheme.surfaceContainerHigh, scheme.onSurfaceVariant, effectiveHomeVisible, allowTrailer,
+        ) {
+            RfwPeekHost(
                 onOpenRecommend = { index -> currentState.recommend.getOrNull(index)?.let(currentCallbacks.onOpenItem) },
-                onImmersivePage = { index -> setImmersiveIndex(index) },
+                onImmersivePage = { index -> currentImmersiveSetter(index) },
                 placeholderColor = scheme.surfaceContainerHigh,
                 onSurfaceVariant = scheme.onSurfaceVariant,
                 hazeState = hazeState,
-                canvasColor = animatedCanvas,
-                homeVisible = LocalRfwHomeVisible.current && !categoryActive,
-                allowTrailerPreview = tmdbActive && TmdbStore.trailerAutoplayEnabled && options.inspector == null,
+                canvasColor = canvasTarget,
+                homeVisible = effectiveHomeVisible,
+                allowTrailerPreview = allowTrailer,
             )
+        }
             CompositionLocalProvider(
             LocalRfwEvents provides { event ->
                 stateStore.handle(event) { e ->

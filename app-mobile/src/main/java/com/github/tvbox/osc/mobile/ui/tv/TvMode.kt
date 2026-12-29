@@ -137,13 +137,8 @@ private class TvFocusIndicationNode(
 
     override fun ContentDrawScope.draw() {
         if (focused) {
-            // 聚焦放大一点点，描边画在控件内侧，避免被父级 clip 切掉。
-            drawContext.canvas.save()
-            drawContext.canvas.translate(center.x, center.y)
-            drawContext.canvas.scale(1.03f, 1.03f)
-            drawContext.canvas.translate(-center.x, -center.y)
+            // 只描边不放大：放大绘制在选集网格里会让整块看起来抖动。
             drawContent()
-            drawContext.canvas.restore()
             val inset = 1.5.dp.toPx()
             drawRoundRect(
                 color = color,

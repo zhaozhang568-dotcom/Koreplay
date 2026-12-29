@@ -131,9 +131,12 @@ fun ShortDramaScreen(active: Boolean, onExit: () -> Unit, onOpenApi: () -> Unit)
     // 焦点一丢遥控器就选不中任何东西。整页无焦点时把焦点交回舞台/侧栏。
     LaunchedEffect(isTv, active, state.tab, overlay, sourcesOpen, tvHasFocus) {
         if (isTv && active && !overlay && !sourcesOpen && !tvHasFocus) {
-            delay(600)
-            runCatching {
-                if (state.tab == 0) tvStageFocus.requestFocus() else tvRailFocus.requestFocus()
+            // 焦点节点可能正重组没挂上，一次请求失败不能就此罢工：循环重试到光标回来
+            while (true) {
+                delay(600)
+                runCatching {
+                    if (state.tab == 0) tvStageFocus.requestFocus() else tvRailFocus.requestFocus()
+                }
             }
         }
     }

@@ -1,3 +1,5 @@
+// 手机包只 arm64，TV 单独包（-PtvPackage=true）才带 32 位库。
+def tvPackage = providers.gradleProperty('tvPackage').map { it == 'true' }.orElse(false).get()
 plugins {
     id 'com.android.library'
 }
@@ -32,8 +34,8 @@ android {
             dimension "mode"
             minSdk 24
             ndk {
-                // 32+64 一个包：与 app 模块保持一致，32 位电视也能装。
-                abiFilters 'arm64-v8a', 'armeabi-v7a'
+                // 与 app 模块保持一致：手机只 arm64，TV 包 32+64。
+                if (tvPackage) { abiFilters 'arm64-v8a', 'armeabi-v7a' } else { abiFilters 'arm64-v8a' }
             }
         }
     }

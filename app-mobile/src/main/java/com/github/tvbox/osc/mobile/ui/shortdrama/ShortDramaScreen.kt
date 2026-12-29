@@ -204,6 +204,10 @@ fun ShortDramaScreen(active: Boolean, onExit: () -> Unit, onOpenApi: () -> Unit)
     ) {
     Box(Modifier.fillMaxSize().background(if (state.tab == 0) Color.Black else palette.background)
         .then(if (isTv) Modifier.onFocusChanged { tvHasFocus = it.hasFocus } else Modifier)) {
+        // 覆盖层（播放器/详情/搜索）打开时底层页签和侧栏退出焦点树：
+        // 否则全屏控件隐藏后焦点会逃到播放器底下的侧栏，退出全屏光标落在左栏回不来。
+        Box(Modifier.fillMaxSize()
+            .then(if (overlay || sourcesOpen) Modifier.focusProperties { canFocus = false } else Modifier)) {
         KeepAliveDramaTab(visible = state.tab == 0) {
             DramaFeed(
                 state = state, active = feedActive, bottomInset = bottomInset,
@@ -232,6 +236,7 @@ fun ShortDramaScreen(active: Boolean, onExit: () -> Unit, onOpenApi: () -> Unit)
             tvStageFocus = tvStageFocus, tvRailFocus = tvRailFocus)
         else DramaBottomBar(state.tab, bottomPadding, sourceName = state.sourceName, onSelect = vm::selectTab,
             onSources = { sourcesOpen = true }, onExit = onExit, modifier = Modifier.align(Alignment.BottomCenter))
+        }
 
         // 以下是整页覆盖层（搜索/文件夹/播放器/详情），盖住侧栏，不需要让位
         CompositionLocalProvider(com.github.tvbox.osc.mobile.ui.adaptive.LocalNavRailInset provides 0.dp) {
@@ -324,7 +329,15 @@ private fun DramaFeed(
             var feedFocused by remember { mutableStateOf(false) }
             val feedScope = rememberCoroutineScope()
             LaunchedEffect(isTv, active) {
-                if (isTv && active) { delay(150); runCatching { feedFocus.requestFocus() } }
+                // 进推荐流/全屏播放退出回推荐流：焦点直接交回舞台，
+                // 不能落到左侧栏。舞台靶可能正重组，循环重试到聚焦为止。
+                if (isTv && active) {
+                    repeat(8) {
+                        delay(200)
+                        if (feedFocused) return@LaunchedEffect
+                        runCatching { feedFocus.requestFocus() }
+                    }
+                }
             }
             LaunchedEffect(pager, active) {
                 if (active) snapshotFlow { pager.settledPage }.distinctUntilChanged().collect {
@@ -413,6 +426,10 @@ private fun DramaFeed(
                                 if (prev != pager.settledPage) feedScope.launch { pager.animateScrollToPage(prev) }
                                 true
                             }
+                            Key.DirectionLeft -> { runCatching { tvRailFocus.requestFocus() }; true }
+                            Key.DirectionRight -> {
+                                if (feedLandscape) { runCatching { tvPanelFocus.requestFocus() }; true } else false
+                            }
                             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                                 val item = state.feed.getOrNull(pager.settledPage)
                                 val detail = item?.let { state.feedDetails[it.key] }
@@ -483,6 +500,13 @@ private fun DramaSideRail(
                 var focused by remember { mutableStateOf(false) }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)
                     .then(if (selected && tvRailFocus != null) Modifier.focusRequester(tvRailFocus) else Modifier)
+                    .then(if (isTv && tab == 0 && tvStageFocus != null) Modifier
+                        .focusProperties { right = tvStageFocus }
+                        .onPreviewKeyEvent { event ->
+                            if (focused && event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
+                                runCatching { tvStageFocus.requestFocus() }; true
+                            } else false
+                        } else Modifier)
                     .onFocusChanged { focused = it.isFocused }
                     .clip(RoundedCornerShape(12.dp))
                     .background(if (focused) DramaAccent.copy(alpha = .28f) else Color.Transparent)
@@ -500,6 +524,13 @@ private fun DramaSideRail(
             railButton("剧场", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary, tab == 1) { onSelect(1) }
             var sourceFocused by remember { mutableStateOf(false) }
             Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)
+                .then(if (isTv && tab == 0 && tvStageFocus != null) Modifier
+                    .focusProperties { right = tvStageFocus }
+                    .onPreviewKeyEvent { event ->
+                        if (sourceFocused && event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
+                            runCatching { tvStageFocus.requestFocus() }; true
+                        } else false
+                    } else Modifier)
                 .onFocusChanged { sourceFocused = it.isFocused }
                 .clip(RoundedCornerShape(12.dp))
                 .background(if (sourceFocused) DramaAccent.copy(alpha = .28f) else Color.Transparent)

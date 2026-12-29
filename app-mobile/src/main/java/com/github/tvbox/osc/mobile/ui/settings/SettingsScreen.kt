@@ -280,7 +280,7 @@ fun SettingsScreen(
                 SettingsRow(icon = Icons.Rounded.Link, iconColor = SettingsTint.Blue, title = "接口配置", onClick = guard(onEditApi))
                 SettingsRow(icon = Icons.Rounded.LiveTv, iconColor = SettingsTint.Red, title = "直播配置", onClick = guard(onLiveConfig))
                 SettingsRow(icon = Icons.Rounded.VideoLibrary, iconColor = SettingsTint.Orange, title = "特殊源归类",
-                    subtitle = "短剧、小说、漫画、听书", onClick = guard(onSpecialSources))
+                    subtitle = if (tvMode) "短剧、听书" else "短剧、小说、漫画、听书", onClick = guard(onSpecialSources))
                 SettingsRow(icon = Icons.Rounded.Movie, iconColor = SettingsTint.Teal, title = "TMDB 配置",
                     value = if (tmdbConfigured) "已配置" else "未配置",
                     onClick = guard(onTmdbConfig),
@@ -307,11 +307,11 @@ fun SettingsScreen(
         val otherGroups: @Composable () -> Unit = {
             SettingsGroup("个性化") {
                 ExtensionRows("个性化", before = true)
-                SettingsRow(icon = Icons.Rounded.Palette, iconColor = SettingsTint.Purple, title = "主题与外观", value = themeSubtitle(themeConfig), onClick = guard(onThemeSetting))
+                if (!tvMode) SettingsRow(icon = Icons.Rounded.Palette, iconColor = SettingsTint.Purple, title = "主题与外观", value = themeSubtitle(themeConfig), onClick = guard(onThemeSetting))
                 SettingsRow(icon = Icons.Rounded.DashboardCustomize, iconColor = SettingsTint.Pink, title = "首页DIY",
                     onClick = guard(onRfwTheme),
                 )
-                SettingsRow(icon = Icons.Rounded.ViewWeek, iconColor = SettingsTint.Teal, title = "底部导航栏",
+                if (!tvMode) SettingsRow(icon = Icons.Rounded.ViewWeek, iconColor = SettingsTint.Teal, title = "底部导航栏",
                     value = if (themeConfig.navigation.enabled) {
                         "${themeConfig.navigation.layout.label} · ${themeConfig.navigation.material.label}"
                     } else {
@@ -319,7 +319,7 @@ fun SettingsScreen(
                     },
                     onClick = guard(onNavigationSetting),
                 )
-                SettingsRow(icon = Icons.Rounded.Wallpaper, iconColor = SettingsTint.Indigo, title = "壁纸背景", value = wallpaperSubtitle(wallpaperState), onClick = guard(onWallpaperSetting),
+                if (!tvMode) SettingsRow(icon = Icons.Rounded.Wallpaper, iconColor = SettingsTint.Indigo, title = "壁纸背景", value = wallpaperSubtitle(wallpaperState), onClick = guard(onWallpaperSetting),
                     divider = hasTrailing("个性化"),
                 )
                 ExtensionRows("个性化", before = false)
@@ -347,9 +347,9 @@ fun SettingsScreen(
                         ]
                     },
                     onClick = guard { showDoh = true })
-                SettingsRow(icon = Icons.Rounded.Backup, iconColor = SettingsTint.Blue, title = "备份与同步",
+                if (!tvMode) SettingsRow(icon = Icons.Rounded.Backup, iconColor = SettingsTint.Blue, title = "备份与同步",
                     value = "本地备份 · WebDAV", onClick = guard(onBackupSync))
-                SettingsRow(icon = Icons.Rounded.Download, iconColor = SettingsTint.Blue, title = "下载与缓存",
+                if (!tvMode) SettingsRow(icon = Icons.Rounded.Download, iconColor = SettingsTint.Blue, title = "下载与缓存",
                     value = "手动下载 · 离线播放", onClick = guard(onDownloads))
                 // TV 版去掉防杀进程和后台运行设置（电视上没用）；手机保留
                 if (!tvMode) {
@@ -371,7 +371,7 @@ fun SettingsScreen(
                     value = cacheSize ?: "计算中…",
                     onClick = guard(onCacheManage),
                 )
-                SettingsRow(icon = Icons.Rounded.BugReport, iconColor = SettingsTint.Red, title = "日志与诊断",
+                if (!tvMode) SettingsRow(icon = Icons.Rounded.BugReport, iconColor = SettingsTint.Red, title = "日志与诊断",
                     value = "崩溃日志 · 问题排查",
                     onClick = guard(onLogSettings),
                     divider = hasTrailing("服务与存储"),
@@ -402,15 +402,15 @@ fun SettingsScreen(
                     value = installedPluginCount?.let { "$it 个已安装 · 独立更新" } ?: "读取中…",
                     onClick = guard(onPluginManager),
                 )
-                SettingsRow(icon = Icons.Rounded.History, iconColor = SettingsTint.Cyan, title = "更新日志",
+                if (!tvMode) SettingsRow(icon = Icons.Rounded.History, iconColor = SettingsTint.Cyan, title = "更新日志",
                     value = "v${versionName(context)}",
                     onClick = guard(onChangelog),
                 )
-                SettingsRow(icon = Icons.Rounded.Favorite, iconColor = SettingsTint.Red, title = "赞助荣誉墙",
+                if (!tvMode) SettingsRow(icon = Icons.Rounded.Favorite, iconColor = SettingsTint.Red, title = "赞助荣誉墙",
                     value = "感谢支持影视车的朋友",
                     onClick = guard(onSponsors),
                 )
-                SettingsRow(icon = Icons.Rounded.Gavel, iconColor = SettingsTint.Brown, title = "免责声明", onClick = guard { showDisclaimer = true })
+                if (!tvMode) SettingsRow(icon = Icons.Rounded.Gavel, iconColor = SettingsTint.Brown, title = "免责声明", onClick = guard { showDisclaimer = true })
                 SettingsRow(icon = Icons.Rounded.Logout, iconColor = SettingsTint.Red, title = "退出登录",
                     value = InternalAuth.savedUser().ifBlank { null },
                     onClick = {

@@ -385,7 +385,8 @@ private fun RefreshWrap(
     onRefresh: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    if (!enabled) {
+    // TV 没有触摸下拉：下拉刷新会在遥控滚动时误触发白圈压海报还带抖，电视上直接不用
+    if (!enabled || com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) {
         content()
         return
     }

@@ -28,8 +28,9 @@ import androidx.compose.ui.unit.dp
 
 /** 同一份管理界面用于设置页和搜索面板，保存后立即生效。 */
 @Composable
-internal fun LogvarSourceManager(onChanged: () -> Unit = {}) {
-    var sources by remember { mutableStateOf(LogvarSources.load()) }
+internal fun LogvarSourceManager(onChanged: () -> Unit = {}, refreshKey: Int = 0) {
+    // refreshKey 变化（扫码推送 LogVar 后）重新读列表回填
+    var sources by remember(refreshKey) { mutableStateOf(LogvarSources.load()) }
     var editing by remember { mutableStateOf<LogvarSource?>(null) }
     var editorOpen by remember { mutableStateOf(false) }
 

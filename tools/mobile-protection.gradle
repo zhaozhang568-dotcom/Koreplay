@@ -282,6 +282,9 @@ abstract class SealMobileApk extends DefaultTask {
     static String capability(String path) {
         if (path ==~ /lib\/[^\/]+\/libandroidx\.graphics\.path\.so/) return 'ui'
         if (path.startsWith('assets/dexopt/') || path.startsWith('assets/licenses/')) return 'host'
+        // 内置DIY主题留宿主assets：TV上插件资源包挂载(addAssetPath)可能失败/时序晚，
+        // 主题在UI插件里时TV列表读到空(全部0)，留宿主两端直接列出。
+        if (path.startsWith('assets/home_themes/')) return 'host'
         if (path.startsWith('assets/chaquopy/') || path ==~ /lib\/[^\/]+\/.*(python|chaquopy).*\.so/) return 'python'
         if (path.startsWith('assets/nodejs/') || path ==~ /lib\/[^\/]+\/libnode(\.so|_bridge\.so|_runner\.so|_project_bridge\.so)/) return 'node'
         if (path.startsWith('assets/js/')) return 'quickjs'

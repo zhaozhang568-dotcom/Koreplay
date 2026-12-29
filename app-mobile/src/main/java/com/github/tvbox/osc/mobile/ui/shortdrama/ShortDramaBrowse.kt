@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
 import com.github.tvbox.osc.mobile.ui.adaptive.tabContentPadding
+import com.github.tvbox.osc.mobile.ui.tv.LocalTvMode
 
 @Composable
 internal fun DramaTheater(
@@ -239,6 +240,14 @@ private fun DramaItemCollection(
     val palette = dramaPalette()
     val horizontal = if (large) 20.dp else 16.dp
     val grid = rememberLazyGridState()
+    val isTv = LocalTvMode.current
+    val firstFocus = remember { FocusRequester() }
+    var firstFocusRequested by remember { mutableStateOf(false) }
+    LaunchedEffect(isTv, items.isNotEmpty()) {
+        if (isTv && items.isNotEmpty() && !firstFocusRequested) {
+            delay(180); runCatching { firstFocus.requestFocus() }; firstFocusRequested = true
+        }
+    }
     val currentMore by rememberUpdatedState(onMore)
     val listMode = folderMode || style?.isList == true
     LaunchedEffect(items.size, loadingMore, hasMore, listMode) {
@@ -255,8 +264,9 @@ private fun DramaItemCollection(
             listMode -> LazyVerticalGrid(state = grid, columns = GridCells.Fixed(if (width >= 760) 2 else 1), modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = horizontal, end = horizontal, top = 6.dp, bottom = bottomInset + 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                gridItemsIndexed(items, key = { index, item -> "${item.key}#$index" }) { _, item ->
-                    DramaListTile(item, onClick = { onItem(item) }, ratio = dramaRatio(item.style ?: style))
+                gridItemsIndexed(items, key = { index, item -> "${item.key}#$index" }) { index, item ->
+                    DramaListTile(item, onClick = { onItem(item) }, ratio = dramaRatio(item.style ?: style),
+                        modifier = if (isTv && index == 0) Modifier.focusRequester(firstFocus) else Modifier)
                 }
                 if (loadingMore) item(span = { GridItemSpan(maxLineSpan) }) { DramaMoreLoading(palette) }
                 else if (!hasMore && items.size > 8) item(span = { GridItemSpan(maxLineSpan) }) { DramaEndFooter(palette) }
@@ -275,10 +285,11 @@ private fun DramaItemCollection(
                 LazyVerticalGrid(state = grid, columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = horizontal, end = horizontal, top = 6.dp, bottom = bottomInset + 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(if (large) 14.dp else 10.dp), verticalArrangement = Arrangement.spacedBy(if (large) 18.dp else 14.dp)) {
-                    gridItemsIndexed(items, key = { index, item -> "${item.key}#$index" }) { _, item ->
+                    gridItemsIndexed(items, key = { index, item -> "${item.key}#$index" }) { index, item ->
                         // An item's own style refines the shape, but the column count stays per category.
                         val itemStyle = item.style?.takeUnless { it.isList } ?: style
-                        DramaPosterCard(item, palette, ratio = dramaRatio(itemStyle), oval = itemStyle?.isOval == true, onClick = { onItem(item) })
+                        DramaPosterCard(item, palette, ratio = dramaRatio(itemStyle), oval = itemStyle?.isOval == true, onClick = { onItem(item) },
+                            modifier = if (isTv && index == 0) Modifier.focusRequester(firstFocus) else Modifier)
                     }
                     if (loadingMore) item(span = { GridItemSpan(maxLineSpan) }) { DramaMoreLoading(palette) }
                     else if (!hasMore && items.size > 9) item(span = { GridItemSpan(maxLineSpan) }) { DramaEndFooter(palette) }
@@ -308,12 +319,12 @@ private fun DramaEndFooter(palette: DramaPalette) {
 }
 
 @Composable
-private fun DramaPosterCard(item: DramaItem, palette: DramaPalette, ratio: Float, oval: Boolean, onClick: () -> Unit) {
+private fun DramaPosterCard(item: DramaItem, palette: DramaPalette, ratio: Float, oval: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val width = LocalConfiguration.current.screenWidthDp
     val large = width >= 600
     val remarks = stripDramaHtml(item.remarks)
     val shape = if (oval) CircleShape else RoundedCornerShape(8.dp)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick),
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick),
         horizontalAlignment = if (oval) Alignment.CenterHorizontally else Alignment.Start) {
         Box(Modifier.fillMaxWidth().aspectRatio(ratio)) {
             Box(Modifier.fillMaxSize().clip(shape).background(palette.fill)) {
@@ -366,11 +377,11 @@ internal fun DramaPoster(item: DramaItem, modifier: Modifier = Modifier, folderI
 }
 
 @Composable
-internal fun DramaListTile(item: DramaItem, onClick: () -> Unit, search: Boolean = false, ratio: Float = DRAMA_POSTER_RATIO) {
+internal fun DramaListTile(item: DramaItem, onClick: () -> Unit, search: Boolean = false, ratio: Float = DRAMA_POSTER_RATIO, modifier: Modifier = Modifier) {
     val palette = dramaPalette()
     val shape = RoundedCornerShape(12.dp)
     val oval = item.style?.isOval == true
-    Row(Modifier.fillMaxWidth().clip(shape)
+    Row(modifier.fillMaxWidth().clip(shape)
         .then(if (search && palette.wallpaper) Modifier.background(palette.card) else Modifier)
         .clickable(onClick = onClick)
         .padding(horizontal = if (search && palette.wallpaper) 10.dp else 2.dp, vertical = if (search) 10.dp else 8.dp),

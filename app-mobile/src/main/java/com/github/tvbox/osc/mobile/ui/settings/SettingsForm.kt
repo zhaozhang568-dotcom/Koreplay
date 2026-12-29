@@ -99,6 +99,8 @@ fun SettingsFormDialog(
     dismissText: String? = "取消",
     /** 换掉默认的「图标 + 标题 + 说明」头部（关于页的应用图标头图）；右上角关闭按钮照常保留 */
     header: (@Composable () -> Unit)? = null,
+    /** TV 信息弹窗：宽矮一屏版，内容不滚动（调用方需把内容排进一屏） */
+    compact: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(
@@ -110,14 +112,14 @@ fun SettingsFormDialog(
             val accent = scheme.primary
             val screenHeight = LocalConfiguration.current.screenHeightDp
             Box(
-                Modifier.fillMaxSize().imePadding().padding(horizontal = 20.dp, vertical = 24.dp),
+                Modifier.fillMaxSize().imePadding().padding(horizontal = 20.dp, vertical = if (compact) 16.dp else 24.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
                     Modifier
-                        .widthIn(max = 520.dp)
+                        .widthIn(max = if (compact) 760.dp else 520.dp)
                         .fillMaxWidth()
-                        .heightIn(max = (screenHeight - 48).coerceAtLeast(320).dp)
+                        .heightIn(max = (screenHeight - if (compact) 32 else 48).coerceAtLeast(320).dp)
                         .shadow(24.dp, CardShape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.28f))
                         .clip(CardShape)
                         .background(scheme.surface)
@@ -126,19 +128,19 @@ fun SettingsFormDialog(
                 ) {
                     // 头部
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 22.dp, end = 10.dp, top = if (header != null) 10.dp else 22.dp, bottom = 6.dp),
+                        Modifier.fillMaxWidth().padding(start = if (compact) 18.dp else 22.dp, end = 10.dp, top = when { compact -> 14.dp; header != null -> 10.dp; else -> 22.dp }, bottom = if (compact) 2.dp else 6.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
                         if (header != null) {
-                            Box(Modifier.weight(1f).padding(top = 12.dp)) { header() }
+                            Box(Modifier.weight(1f).padding(top = if (compact) 0.dp else 12.dp)) { header() }
                         } else {
-                            SettingsIconTile(icon, iconColor, 44.dp)
+                            SettingsIconTile(icon, iconColor, if (compact) 36.dp else 44.dp)
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f).padding(top = 1.dp)) {
-                                Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, maxLines = 1)
+                                Text(title, fontSize = if (compact) 16.sp else 19.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, maxLines = 1)
                                 if (subtitle != null) {
                                     Spacer(Modifier.height(3.dp))
-                                    Text(subtitle, fontSize = 12.5.sp, lineHeight = 17.sp, color = scheme.onSurfaceVariant)
+                                    Text(subtitle, fontSize = if (compact) 11.5.sp else 12.5.sp, lineHeight = if (compact) 15.sp else 17.sp, color = scheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -156,14 +158,20 @@ fun SettingsFormDialog(
                     val scroll = rememberScrollState()
                     val surface = scheme.surface
                     Box(Modifier.weight(1f, fill = false)) {
-                        Column(
+                        if (compact) {
+                            Column(
+                                Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                content = content,
+                            )
+                        } else Column(
                             Modifier
                                 .verticalScroll(scroll)
                                 .padding(horizontal = 22.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                             content = content,
                         )
-                        if (scroll.canScrollForward) {
+                        if (!compact && scroll.canScrollForward) {
                             Box(
                                 Modifier
                                     .align(Alignment.BottomCenter)
@@ -173,12 +181,12 @@ fun SettingsFormDialog(
                             )
                         }
                     }
-                    if (scroll.canScrollForward || scroll.canScrollBackward) {
+                    if (!compact && (scroll.canScrollForward || scroll.canScrollBackward)) {
                         Box(Modifier.fillMaxWidth().height(0.5.dp).background(scheme.outlineVariant.copy(alpha = 0.6f)))
                     }
                     // 底部按钮
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 22.dp),
+                        Modifier.fillMaxWidth().padding(start = if (compact) 18.dp else 22.dp, end = if (compact) 18.dp else 22.dp, top = if (compact) 10.dp else 14.dp, bottom = if (compact) 14.dp else 22.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         if (dismissText != null) OutlinedButton(
@@ -187,14 +195,14 @@ fun SettingsFormDialog(
                             shape = RoundedCornerShape(16.dp),
                             border = BorderStroke(1.dp, scheme.outlineVariant),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.onSurface),
-                            modifier = Modifier.weight(1f).height(50.dp),
+                            modifier = Modifier.weight(1f).height(if (compact) 42.dp else 50.dp),
                         ) { Text(dismissText, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
                         Button(
                             onClick = onConfirm,
                             enabled = confirmEnabled && !loading,
                             shape = RoundedCornerShape(16.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp),
-                            modifier = Modifier.weight(1.4f).height(50.dp),
+                            modifier = Modifier.weight(1.4f).height(if (compact) 42.dp else 50.dp),
                         ) {
                             if (loading) {
                                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = scheme.onPrimary)
@@ -339,21 +347,21 @@ fun SettingsFormChips(content: @Composable RowScope.() -> Unit) {
 
 /** 说明卡片：浅底 + 信息图标，放支持的格式、注意事项 */
 @Composable
-fun SettingsFormHint(text: String, icon: ImageVector = Icons.Rounded.Info, tags: List<String> = emptyList()) {
+fun SettingsFormHint(text: String, icon: ImageVector = Icons.Rounded.Info, tags: List<String> = emptyList(), compact: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(scheme.onSurface.copy(alpha = 0.04f))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = if (compact) 10.dp else 14.dp, vertical = if (compact) 8.dp else 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Icon(icon, null, tint = scheme.onSurfaceVariant.copy(alpha = 0.8f), modifier = Modifier.size(16.dp).padding(top = 1.dp))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             if (tags.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = if (compact) 5.dp else 8.dp)) {
                     tags.forEach { tag ->
                         Text(
                             tag,
@@ -368,7 +376,7 @@ fun SettingsFormHint(text: String, icon: ImageVector = Icons.Rounded.Info, tags:
                     }
                 }
             }
-            Text(text, fontSize = 12.sp, lineHeight = 17.sp, color = scheme.onSurfaceVariant)
+            Text(text, fontSize = if (compact) 11.sp else 12.sp, lineHeight = if (compact) 15.sp else 17.sp, color = scheme.onSurfaceVariant)
         }
     }
 }

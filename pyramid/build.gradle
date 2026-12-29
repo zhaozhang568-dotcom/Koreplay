@@ -1,9 +1,10 @@
-// 手机包只 arm64，TV 单独包（-PtvPackage=true）才带 32 位库。
-def tvPackage = providers.gradleProperty('tvPackage').map { it == 'true' }.orElse(false).get()
 plugins {
     id 'com.android.library'
     id 'com.chaquo.python'
 }
+
+// 手机包只 arm64，TV 单独包（-PtvPackage=true）才带 32 位库。
+def tvPackage = providers.gradleProperty('tvPackage').map { it == 'true' }.orElse(false).get()
 
 // Chaquopy 17 使用 Python 3.10，兼容 ARM32 / ARM64；宿主解释器须匹配。
 def buildPythonExe = project.findProperty('pythonExe') ?: 'python3'

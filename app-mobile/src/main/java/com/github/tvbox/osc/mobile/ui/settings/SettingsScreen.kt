@@ -264,19 +264,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 4.dp).weight(1f),
             )
             if (!tvMode) {
-                // 顶部扫一扫：机器人旁边，扫电视二维码同步密钥/登录账号
-                Box(
-                    Modifier.size(40.dp).clickable { if (settingsUnlocked) showQrSync = true else showSettingsLock = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.QrCodeScanner,
-                        contentDescription = "扫一扫",
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
-                Spacer(Modifier.size(4.dp))
+                // 扫码同步只保留下方「扫码同步到电视」设置行，顶部不再重复放扫码图标
                 com.github.tvbox.osc.mobile.ui.ai.AiMascot(
                     Modifier.size(40.dp).clickable { if (settingsUnlocked) showMascotSign = true else showSettingsLock = true },
                 )

@@ -115,9 +115,12 @@ object RfwThemeStore {
     private fun userDir(context: Context) = File(context.filesDir, USER_DIR).apply { mkdirs() }
 
     fun list(context: Context): List<RfwTheme> {
-        themesCache?.let { return it }
-        val all = builtin(context) + user(context) + external()
-        themesCache = all
+        themesCache?.takeIf { it.isNotEmpty() }?.let { return it }
+        val builtins = builtin(context)
+        val all = builtins + user(context) + external()
+        // 内置主题在 UI 插件 assets 里，插件还没挂载时读到空列表不能缓存，
+        // 否则之后主题永远是空的（TV 启动慢更容易撞上）
+        if (builtins.isNotEmpty()) themesCache = all
         return all
     }
 

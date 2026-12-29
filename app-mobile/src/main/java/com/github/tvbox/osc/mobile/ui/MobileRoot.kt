@@ -1688,9 +1688,10 @@ fun MobileRoot() {
                 val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
                 // TV 版去掉 Emby 和音乐（电视上没用）：上次停在这两页或启动指定时自动回首页
                 LaunchedEffect(tvMode, tab.key) {
-                    if (tvMode && (tab == Tab.Emby || tab == Tab.Music)) tab = Tab.Home
-                    // TV 版 AI 只保留 AI 字幕：AI 助手聊天页不进，落到设置里的 AI 字幕行
-                    if (tvMode && tab == Tab.Ai) tab = Tab.Settings
+                    // TV 极简：顶栏只留首页/频道/短剧/听书/设置，小说漫画周历推荐扩展等电视用不到的页签不进
+                    if (tvMode && tab.key !in setOf("home", "channel", "shortDrama", "settings", "ext:audio.main")) {
+                        tab = if (tab == Tab.Ai) Tab.Settings else Tab.Home
+                    }
                 }
                 val shellLandscape = tvMode || if (!customNav) shellWindow.landscape else when (navigationConfig.position) {
                     NavPosition.AUTO -> shellWindow.landscape || shellWindow.wide
@@ -1776,7 +1777,7 @@ fun MobileRoot() {
                     // 只留首页/频道/短剧/设置等必要入口，Emby 和音乐电视上没用不显示。
                     if (tvMode && showNav) {
                         com.github.tvbox.osc.mobile.ui.tv.TvTopNav(
-                            entries = availableTabs.filter { it != Tab.Emby && it != Tab.Music }.map { entry ->
+                            entries = availableTabs.filter { it.key in setOf("home", "channel", "shortDrama", "settings", "ext:audio.main") }.map { entry ->
                                 com.github.tvbox.osc.mobile.ui.tv.TvNavEntry(
                                     key = entry.key,
                                     label = entry.label,

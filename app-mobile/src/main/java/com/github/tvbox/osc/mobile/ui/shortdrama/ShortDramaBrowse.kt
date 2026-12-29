@@ -574,7 +574,7 @@ private fun DramaResultScreen(title: String, load: suspend (Int) -> DramaPage, o
                 loading -> DramaListSkeleton(palette)
                 error.isNotEmpty() && items.isEmpty() -> DramaEmpty(error, button = "重试", onClick = { loadMore() }, icon = Icons.Rounded.CloudOff)
                 items.isEmpty() -> DramaEmpty("没有找到相关内容", icon = Icons.Rounded.MovieFilter)
-                else -> DramaItemCollection(items, folderMode = true, bottomInset = 8.dp, loadingMore = more, hasMore = hasMore,
+                else -> DramaItemCollection(scrollKey = "result-$title", items = items, folderMode = true, bottomInset = 8.dp, loadingMore = more, hasMore = hasMore,
                     onRefresh = { loadMore() }, onMore = { loadMore(true) }, onItem = onItem)
             }
         }

@@ -748,6 +748,10 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
     }
 
     override fun onDestroy() {
+        // 用户退出后进程常驻电视内存，再打开算新一次打开：3 秒强制刷新要重新生效
+        if (isFinishing) {
+            com.github.tvbox.osc.mobile.data.HomeViewModel.coldStartForceRefreshDone = false
+        }
         legacyHomeUpdateDialog?.dismiss()
         legacyHomeUpdateDialog = null
         appUpdateDialog?.dismiss()

@@ -379,6 +379,11 @@ fun PlayerHost(
     LaunchedEffect(fullscreen) {
         controls = true
         if (!fullscreen) locked = false
+        // TV 进全屏焦点先落播放框：确认键暂停/播放，不会误落下一集按钮
+        if (isTv && fullscreen) {
+            delay(150)
+            runCatching { tvPlayerFocus.requestFocus() }
+        }
     }
     // TV 控件自动隐藏时，若焦点正落在控件按钮上，先把焦点交回播放框，
     // 否则按钮消失后焦点丢失，遥控器再也选不中播放框。
@@ -708,9 +713,32 @@ fun PlayerHost(
                         }
                         when (event.key) {
                             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                                if (fullscreen) controls = !controls else onToggleFullscreen()
+                                if (fullscreen) {
+                                    // 全屏确认键暂停/播放并亮控件，不触发下一集等按钮
+                                    session.togglePlay()
+                                    controls = true
+                                } else onToggleFullscreen()
                                 true
                             }
+                            Key.DirectionLeft -> if (fullscreen) {
+                                session.skipBack()
+                                controls = true
+                                true
+                            } else false
+                            Key.DirectionRight -> if (fullscreen) {
+                                session.skipForward()
+                                controls = true
+                                true
+                            } else false
+                            Key.DirectionUp, Key.DirectionDown -> if (fullscreen && !controls) {
+                                // 控件隐藏时上下键先亮控件，焦点仍在播放框；再按才进按钮区
+                                controls = true
+                                true
+                            } else false
+                            Key.Menu -> if (fullscreen) {
+                                controls = !controls
+                                true
+                            } else false
                             else -> false
                         }
                     },

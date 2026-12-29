@@ -95,6 +95,8 @@ fun ShortDramaScreen(active: Boolean, onExit: () -> Unit, onOpenApi: () -> Unit)
     val tvStageFocus = remember { FocusRequester() }
     val tvRailFocus = remember { FocusRequester() }
     val tvPanelFocus = remember { FocusRequester() }
+    val isTv = LocalTvMode.current
+    var tvHasFocus by remember { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     val playbackPool = remember { DramaPlaybackPool() }
@@ -125,6 +127,16 @@ fun ShortDramaScreen(active: Boolean, onExit: () -> Unit, onOpenApi: () -> Unit)
     if (active) SystemBarIconClaim(immersive || palette.lightContent)
     LaunchedEffect(active, sourceRevision) { if (active) vm.syncSources() }
     LaunchedEffect(feedActive) { vm.setFeedActive(feedActive) }
+    // TV 焦点看门狗：控件自动隐藏、翻页或列表刷新会把焦点节点移除，
+    // 焦点一丢遥控器就选不中任何东西。整页无焦点时把焦点交回舞台/侧栏。
+    LaunchedEffect(isTv, active, state.tab, overlay, sourcesOpen, tvHasFocus) {
+        if (isTv && active && !overlay && !sourcesOpen && !tvHasFocus) {
+            delay(600)
+            runCatching {
+                if (state.tab == 0) tvStageFocus.requestFocus() else tvRailFocus.requestFocus()
+            }
+        }
+    }
     LaunchedEffect(Unit) { NodeUiEvents.sitesMerged.collect { vm.syncSources(force = true) } }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, _ -> resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
@@ -187,7 +199,8 @@ fun ShortDramaScreen(active: Boolean, onExit: () -> Unit, onOpenApi: () -> Unit)
         LocalDramaPlaybackPool provides playbackPool,
         com.github.tvbox.osc.mobile.ui.adaptive.LocalNavRailInset provides railInset,
     ) {
-    Box(Modifier.fillMaxSize().background(if (state.tab == 0) Color.Black else palette.background)) {
+    Box(Modifier.fillMaxSize().background(if (state.tab == 0) Color.Black else palette.background)
+        .then(if (isTv) Modifier.onFocusChanged { tvHasFocus = it.hasFocus } else Modifier)) {
         KeepAliveDramaTab(visible = state.tab == 0) {
             DramaFeed(
                 state = state, active = feedActive, bottomInset = bottomInset,

@@ -398,7 +398,7 @@ object AiAssistant {
             }
     } catch (e: CancellationException) {
         throw e
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         emptyList()
     }
 

@@ -43,11 +43,46 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-/** Cold-start splash overlay: plays the bundled startup video full-screen,
- * any key / tap skips, completion (or a safety timeout / playback error)
- * lifts it. Content composes underneath so login/home is already warm. */
+/**
+ * 冷启动启动页：TV 端全屏播放启动视频（任意键/点按跳过，播完/超时/出错
+ * 自动让开）；手机端恢复原启动页（深色底图，约 1.2 秒让开），不播视频。
+ * 内容在底下先组合，登录/主页提前热好。
+ */
 @Composable
 fun SplashGate(content: @Composable () -> Unit) {
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    if (!tvMode) {
+        // 手机原启动页：深色底 + 启动图铺满，1200ms 后让开
+        var showMobileSplash by remember { mutableStateOf(true) }
+        LaunchedEffect(Unit) {
+            delay(1200)
+            showMobileSplash = false
+        }
+        Box(Modifier.fillMaxSize()) {
+            content()
+            if (showMobileSplash) {
+                val bitmap by produceState<android.graphics.Bitmap?>(null) {
+                    value = withContext(Dispatchers.Default) {
+                        runCatching {
+                            val bytes = Base64.decode(SPLASH_B64, Base64.DEFAULT)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }.getOrNull()
+                    }
+                }
+                Box(Modifier.fillMaxSize().background(Color(0xFF0B0E14))) {
+                    bitmap?.let {
+                        Image(
+                            bitmap = it.asImageBitmap(),
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
     // TV 首次部署时启动视频已在部署前播过，重启进主页不再重播。
     var showSplash by remember {
         mutableStateOf(!com.github.tvbox.osc.mobile.MainActivity.skipSplashOnce.also {

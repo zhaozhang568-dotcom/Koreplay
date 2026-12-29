@@ -10,41 +10,49 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
-/** Cold-start splash: brand image ~1.2s, then login gate / main UI. */
+/** Cold-start splash overlay. Content composes underneath immediately so the
+ * login/home UI is already warm when the overlay lifts; TV lifts quickly. */
 @Composable
 fun SplashGate(content: @Composable () -> Unit) {
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     var showSplash by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
-        delay(1200)
+    LaunchedEffect(tvMode) {
+        delay(if (tvMode) 350 else 1200)
         showSplash = false
     }
-    if (showSplash) {
-        val bitmap = remember {
-            runCatching {
-                val bytes = Base64.decode(SPLASH_B64, Base64.DEFAULT)
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            }.getOrNull()
-        }
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            bitmap?.let {
-                Image(
-                    bitmap = it.asImageBitmap(),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
+    Box(Modifier.fillMaxSize()) {
+        content()
+        if (showSplash) {
+            val bitmap by produceState<android.graphics.Bitmap?>(null) {
+                value = withContext(Dispatchers.Default) {
+                    runCatching {
+                        val bytes = Base64.decode(SPLASH_B64, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }.getOrNull()
+                }
+            }
+            Box(Modifier.fillMaxSize().background(Color(0xFF0B0E14))) {
+                bitmap?.let {
+                    Image(
+                        bitmap = it.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
             }
         }
-    } else {
-        content()
     }
 }
 

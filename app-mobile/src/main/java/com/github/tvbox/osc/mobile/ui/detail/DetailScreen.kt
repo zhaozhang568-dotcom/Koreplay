@@ -122,6 +122,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -407,6 +408,18 @@ fun DetailScreen(
     var pip by remember { mutableStateOf(false) }
     // 播放器弹层：提升到这里，详情页 bar 的弹幕搜索按钮也能打开
     var playerSheet by remember { mutableStateOf(PlayerSheet.None) }
+    // TV 焦点看门狗：整页焦点丢失（滑到顶部控件消失等）时交回播放框
+    val tvDetailPlayerFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var tvDetailHasFocus by remember { mutableStateOf(false) }
+    val tvDetailMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    LaunchedEffect(tvDetailMode, tvDetailHasFocus, playerSheet, posterOpen, state.summaryExpanded, pip) {
+        if (tvDetailMode && !tvDetailHasFocus && playerSheet == PlayerSheet.None &&
+            !posterOpen && !state.summaryExpanded && !pip
+        ) {
+            kotlinx.coroutines.delay(700)
+            runCatching { tvDetailPlayerFocus.requestFocus() }
+        }
+    }
 
     val currentState by rememberUpdatedState(state)
     val currentOnPlay by rememberUpdatedState(onPlay)
@@ -811,6 +824,7 @@ fun DetailScreen(
     Box(
         Modifier
             .fillMaxSize()
+            .then(if (tvDetailMode) Modifier.onFocusChanged { tvDetailHasFocus = it.hasFocus } else Modifier)
             .background(if (immersive) Color(0xFF0D1014) else scheme.background)
             .onGloballyPositioned { coordinates ->
                 vpmController?.notifyViewport(
@@ -1166,6 +1180,7 @@ fun DetailScreen(
             manageBackgroundPlayback = isLocalSession,
             manageLifecycle = isLocalSession,
             surfaceActive = surfaceActive,
+            tvFocusRequester = tvDetailPlayerFocus,
             // VPM playerSurface 布局优先于分栏/默认内嵌；全屏与画中画宿主优先。
             modifier = when {
                 fullscreen || pip -> Modifier.fillMaxSize().zIndex(2f)

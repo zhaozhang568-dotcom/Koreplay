@@ -53,6 +53,11 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -563,7 +568,24 @@ fun ShortDramaPlayer(
             onOpenLink = onOpenLink,
         )
     } else
-    Box(Modifier.fillMaxSize().background(Color.Black).then(gestures)) {
+    Box(Modifier.fillMaxSize().background(Color.Black)
+        .then(if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) Modifier else Modifier.onPreviewKeyEvent { event ->
+            if (feedMode || fullscreen || locked || panel.isNotEmpty() || event.type != KeyEventType.KeyDown) {
+                return@onPreviewKeyEvent false
+            }
+            when (event.key) {
+                Key.DirectionDown -> {
+                    if (currentIndex + 1 < episodes.size) scope.launch { pager.animateScrollToPage(currentIndex + 1) }
+                    true
+                }
+                Key.DirectionUp -> {
+                    if (currentIndex > 0) scope.launch { pager.animateScrollToPage(currentIndex - 1) }
+                    true
+                }
+                else -> false
+            }
+        })
+        .then(gestures)) {
         if (feedMode) DramaVideoSurface(detail.item.pic, decoder, Modifier.fillMaxSize())
         else if (episodes.isNotEmpty()) VerticalPager(
             state = pager,

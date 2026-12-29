@@ -27,7 +27,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -386,6 +387,12 @@ private fun qrBitmap(text: String, sizePx: Int = 720): Bitmap {
 }
 
 @Composable
+private fun PushChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    if (selected) Button(onClick = onClick) { Text(label) }
+    else OutlinedButton(onClick = onClick) { Text(label) }
+}
+
+@Composable
 fun TvQrSyncDialog(isTv: Boolean, onDismiss: () -> Unit) {
     var tvMode by remember { mutableStateOf("keys") }
     AlertDialog(
@@ -395,16 +402,8 @@ fun TvQrSyncDialog(isTv: Boolean, onDismiss: () -> Unit) {
             if (isTv) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = tvMode == "keys",
-                            onClick = { tvMode = "keys" },
-                            label = { Text("同步密钥") },
-                        )
-                        FilterChip(
-                            selected = tvMode == "push",
-                            onClick = { tvMode = "push" },
-                            label = { Text("扫码推送") },
-                        )
+                        PushChip("同步密钥", tvMode == "keys") { tvMode = "keys" }
+                        PushChip("扫码推送", tvMode == "push") { tvMode = "push" }
                     }
                     Spacer(Modifier.height(12.dp))
                     key(tvMode) { TvQrContent(tvMode) }
@@ -653,9 +652,9 @@ private fun PhonePushForm(
     var hint by remember { mutableStateOf("") }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = type == "api", onClick = { type = "api" }, label = { Text("推送接口") })
-            FilterChip(selected = type == "live", onClick = { type = "live" }, label = { Text("推送直播") })
-            FilterChip(selected = type == "video", onClick = { type = "video" }, label = { Text("推送视频") })
+            PushChip("推送接口", type == "api") { type = "api" }
+            PushChip("推送直播", type == "live") { type = "live" }
+            PushChip("推送视频", type == "video") { type = "video" }
         }
         Spacer(Modifier.height(10.dp))
         if (type != "video") {

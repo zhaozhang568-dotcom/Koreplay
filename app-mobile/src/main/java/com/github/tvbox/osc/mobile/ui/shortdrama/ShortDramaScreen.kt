@@ -355,6 +355,9 @@ private fun DramaFeed(
             Box(Modifier.fillMaxSize()) {
             VerticalPager(
                 state = pager,
+                // TV 遥控切剧走舞台按键；翻页容器禁手势/带入滚动，避免右侧选集焦点
+                // bringIntoView 把整页翻页和面板滚动互相触发、疯狂滑动
+                userScrollEnabled = !isTv,
                 modifier = Modifier.fillMaxSize(),
                 beyondViewportPageCount = 1,
                 key = { index -> state.feed[index].key },

@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.mobile.ui.danmaku.DanmakuStyleEditor
 import com.github.tvbox.osc.mobile.ui.danmaku.DanmakuEffectsSettings
 import com.github.tvbox.osc.mobile.ui.danmaku.rememberDanmakuStyleState
+import com.github.tvbox.osc.mobile.ui.tv.LocalTvMode
+import com.github.tvbox.osc.mobile.ui.tv.TvQrSyncDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,6 +73,8 @@ private fun DanmakuShellGroup() {
     val scheme = MaterialTheme.colorScheme
     var value by rememberSaveable { mutableStateOf(DanmakuServiceConfig.danmakuShellBaseFilled) }
     var testing by remember { mutableStateOf(false) }
+    var scanOpen by remember { mutableStateOf(false) }
+    val isTv = LocalTvMode.current
     val latest by rememberUpdatedState(value)
 
     fun save(): Boolean {
@@ -84,10 +88,10 @@ private fun DanmakuShellGroup() {
     }
     DisposableEffect(Unit) { onDispose { save() } }
 
-    SettingsGroup("影视车弹幕", footer = "弹幕优先级（播放自动加载与手动搜索一致）：① 此处填写的影视车弹幕地址（支持 LogVar，可填本地 Node.js 自建 http://127.0.0.1:9321）→ ② 接口自带弹幕地址 → ③ 下方新建「LogVar 弹幕地址」列表的第一个。前一处有就用前一处；三处都没有则不启用弹幕服务。") {
+    SettingsGroup("影视车弹幕", footer = "弹幕降级链（播放自动加载与手动搜索一致）：① 此处填写的影视车弹幕地址（支持 LogVar，未填过预置本地 Node.js 自建 http://127.0.0.1:9321）→ ② 接口自带弹幕地址 → ③ 下方新建「LogVar 弹幕地址」列表的第一个。前一处连不上、超时或没结果就自动试下一处，没部署本地项目也不会没弹幕；三处都没有则不启用弹幕服务。") {
         SettingsRow(
             title = "影视车弹幕地址",
-            subtitle = "优先级①影视车填的 → ②接口自带 → ③下方新建第一个",
+            subtitle = "降级链①影视车填的 → ②接口自带 → ③下方新建第一个，连不上自动试下一处",
             icon = Icons.Rounded.Subtitles,
             iconColor = SettingsTint.Pink,
             trailing = {
@@ -106,6 +110,10 @@ private fun DanmakuShellGroup() {
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (isTv) {
+                    SettingsTopAction("扫码输入", onClick = { scanOpen = true })
+                    Spacer(Modifier.width(12.dp))
+                }
                 if (testing) {
                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = settingsAccent())
                     Spacer(Modifier.width(8.dp))
@@ -117,13 +125,19 @@ private fun DanmakuShellGroup() {
                             scope.launch {
                                 val ok = pingShell(DanmakuServiceConfig.danmakuShellBase)
                                 testing = false
-                                Toast.makeText(context, if (ok) "影视车弹幕服务连接正常" else "影视车弹幕服务连接失败", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, if (ok) "影视车弹幕服务连接正常" else "影视车弹幕服务连接失败，将自动使用接口或下方列表弹幕", Toast.LENGTH_SHORT).show()
                             }
                         }
                     })
                 }
             }
         }
+    }
+    if (scanOpen) {
+        TvQrSyncDialog(isTv = true, initialMode = "danmaku", onDismiss = {
+            scanOpen = false
+            value = DanmakuServiceConfig.danmakuShellBaseFilled
+        })
     }
 }
 

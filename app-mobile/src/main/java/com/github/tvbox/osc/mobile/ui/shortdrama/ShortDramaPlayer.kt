@@ -271,6 +271,14 @@ fun ShortDramaPlayer(
             if (fullscreen) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             else activity?.releaseOrientation()
             if (!fullscreen) locked = false
+            // TV 退出全屏焦点直接回舞台，不落到别的区域；靶正重组时循环重试
+            if (isTvPlayer && !fullscreen && active && panel.isEmpty()) {
+                repeat(8) {
+                    delay(200)
+                    if (tvStageFocused) return@LaunchedEffect
+                    runCatching { tvStageRequester.requestFocus() }
+                }
+            }
         }
         // A covered player (details page, another drama opening) always returns to portrait.
         LaunchedEffect(active) { if (!active) fullscreen = false }
@@ -1149,6 +1157,7 @@ private fun DramaFeedLandscape(
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.Top) {
                     Box(Modifier.width(84.dp).aspectRatio(.72f)
+                        .then(if (tvStageFocus != null) Modifier.focusProperties { left = tvStageFocus } else Modifier)
                         .onFocusChanged { coverFocused = it.isFocused }
                         .clip(RoundedCornerShape(10.dp)).background(Color.White.copy(.08f))
                         .border(if (coverFocused) 4.dp else 0.dp, if (coverFocused) DramaRed else Color.Transparent, RoundedCornerShape(10.dp))
@@ -1160,7 +1169,9 @@ private fun DramaFeedLandscape(
                     Column(Modifier.weight(1f)) {
                         Text(detail.item.name, color = Color.White, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
                             maxLines = 3, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.onFocusChanged { titleFocused = it.isFocused }
+                            modifier = Modifier
+                                .then(if (tvStageFocus != null) Modifier.focusProperties { left = tvStageFocus } else Modifier)
+                                .onFocusChanged { titleFocused = it.isFocused }
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (titleFocused) DramaRed.copy(alpha = .25f) else Color.Transparent)
                                 .border(if (titleFocused) 3.5.dp else 0.dp, if (titleFocused) DramaRed else Color.Transparent, RoundedCornerShape(8.dp))
@@ -1194,7 +1205,9 @@ private fun DramaFeedLandscape(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("选集", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Text("全部 ${list.size} 集", color = if (allFocused) Color.White else Color.White.copy(.55f), fontSize = 12.5.sp,
-                            modifier = Modifier.onFocusChanged { allFocused = it.isFocused }.clip(RoundedCornerShape(8.dp))
+                            modifier = Modifier
+                                .then(if (tvStageFocus != null) Modifier.focusProperties { left = tvStageFocus } else Modifier)
+                                .onFocusChanged { allFocused = it.isFocused }.clip(RoundedCornerShape(8.dp))
                                 .background(if (allFocused) DramaRed.copy(alpha = .3f) else Color.Transparent)
                                 .border(if (allFocused) 3.5.dp else 0.dp, if (allFocused) DramaRed else Color.Transparent, RoundedCornerShape(8.dp))
                                 .clickable(onClick = onEpisodes).padding(horizontal = 6.dp, vertical = 4.dp))
@@ -1206,7 +1219,7 @@ private fun DramaFeedLandscape(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             chunk.forEachIndexed { col, _ ->
                                 val index = row * 6 + col
-                                DramaEpisodeChip(index, Modifier.weight(1f)) { onPlayEpisode(index) }
+                                DramaEpisodeChip(index, Modifier.weight(1f), if (col == 0) tvStageFocus else null) { onPlayEpisode(index) }
                             }
                             repeat(6 - chunk.size) { Spacer(Modifier.weight(1f)) }
                         }
@@ -1216,12 +1229,19 @@ private fun DramaFeedLandscape(
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 DramaPanelAction(if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, if (favorite) "已收藏" else "收藏",
-                    if (favorite) DramaFavorite else Color.White, Modifier.weight(1f), onFavorite)
-                if (episodes > 1) DramaPanelAction(Icons.Rounded.VideoLibrary, "选集", Color.White, Modifier.weight(1f), onEpisodes)
+                    if (favorite) DramaFavorite else Color.White, Modifier.weight(1f), tvStageFocus, onFavorite)
+                if (episodes > 1) DramaPanelAction(Icons.Rounded.VideoLibrary, "选集", Color.White, Modifier.weight(1f), null, onEpisodes)
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth().height(48.dp)
                 .then(if (tvPanelFocus != null) Modifier.focusRequester(tvPanelFocus) else Modifier)
+                .then(if (tvStageFocus != null) Modifier
+                    .focusProperties { left = tvStageFocus }
+                    .onPreviewKeyEvent { event ->
+                        if (watchFocused && event.type == KeyEventType.KeyDown && event.key == Key.DirectionLeft) {
+                            runCatching { tvStageFocus.requestFocus() }; true
+                        } else false
+                    } else Modifier)
                 .onFocusChanged { watchFocused = it.isFocused }
                 .clip(RoundedCornerShape(12.dp)).background(Brush.horizontalGradient(DramaGradient))
                 .border(if (watchFocused) 4.dp else 0.dp, if (watchFocused) Color.White else Color.Transparent, RoundedCornerShape(12.dp))
@@ -1237,9 +1257,11 @@ private fun DramaFeedLandscape(
 }
 
 @Composable
-private fun DramaEpisodeChip(index: Int, modifier: Modifier, onClick: () -> Unit) {
+private fun DramaEpisodeChip(index: Int, modifier: Modifier, tvStageFocus: FocusRequester? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    Box(modifier.height(38.dp).onFocusChanged { focused = it.isFocused }
+    Box(modifier.height(38.dp)
+        .then(if (tvStageFocus != null) Modifier.focusProperties { left = tvStageFocus } else Modifier)
+        .onFocusChanged { focused = it.isFocused }
         .clip(RoundedCornerShape(9.dp)).background(if (focused) DramaRed.copy(alpha = .35f) else Color.White.copy(.08f))
         .border(if (focused) 3.5.dp else 0.dp, if (focused) DramaRed else Color.Transparent, RoundedCornerShape(9.dp))
         .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
@@ -1248,9 +1270,11 @@ private fun DramaEpisodeChip(index: Int, modifier: Modifier, onClick: () -> Unit
 }
 
 @Composable
-private fun DramaPanelAction(icon: ImageVector, label: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
+private fun DramaPanelAction(icon: ImageVector, label: String, tint: Color, modifier: Modifier, tvStageFocus: FocusRequester? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    Row(modifier.height(44.dp).onFocusChanged { focused = it.isFocused }
+    Row(modifier.height(44.dp)
+        .then(if (tvStageFocus != null) Modifier.focusProperties { left = tvStageFocus } else Modifier)
+        .onFocusChanged { focused = it.isFocused }
         .clip(RoundedCornerShape(12.dp)).background(if (focused) DramaRed.copy(alpha = .3f) else Color.White.copy(.08f))
         .border(if (focused) 3.5.dp else .5.dp, if (focused) DramaRed else Color.White.copy(.1f), RoundedCornerShape(12.dp))
         .clickable(onClick = onClick),

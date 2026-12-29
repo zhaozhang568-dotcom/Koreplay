@@ -198,7 +198,8 @@ object TvPushBus {
 private fun pushLabel(type: String): String = when (type) {
     "api" -> "接口配置"
     "live" -> "直播源"
-    "danmaku" -> "弹幕地址"
+    "danmaku", "danmaku_shell" -> "壳子弹幕地址"
+    "danmaku_logvar" -> "LogVar地址"
     else -> "视频链接"
 }
 
@@ -207,8 +208,8 @@ private fun acceptPush(json: JSONObject): List<String> {
     val type = json.optString("pushType").trim()
     val content = json.optString("pushContent").trim()
     val name = json.optString("pushName").trim().take(60)
-    if (type !in setOf("api", "live", "video", "danmaku") || content.isEmpty() || content.length > 8000) return emptyList()
-    if ((type == "api" || type == "live" || type == "danmaku") &&
+    if (type !in setOf("api", "live", "video", "danmaku", "danmaku_shell", "danmaku_logvar") || content.isEmpty() || content.length > 8000) return emptyList()
+    if ((type == "api" || type == "live" || type.startsWith("danmaku")) &&
         !content.startsWith("http://") && !content.startsWith("https://")
     ) return emptyList()
     TvPushBus.enqueue(type, name, content)
@@ -261,7 +262,7 @@ private fun parsePairing(text: String): Pairing? {
     val expiresAt = params["e"]?.toLongOrNull() ?: return null
     if (System.currentTimeMillis() > expiresAt) return null
     val mode = params["m"] ?: "keys"
-    if (mode != "keys" && mode != "login" && mode != "push" && mode != "danmaku") return null
+    if (mode !in setOf("keys", "login", "push", "danmaku", "danmaku_shell", "danmaku_logvar")) return null
     return Pairing(host, port, token, expiresAt, mode)
 }
 
@@ -415,7 +416,7 @@ fun TvQrSyncDialog(isTv: Boolean, onDismiss: () -> Unit, initialMode: String = "
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PushChip("同步密钥", tvMode == "keys") { tvMode = "keys" }
-                        PushChip("扫码推送", tvMode == "push" || tvMode == "danmaku") { tvMode = "push" }
+                        PushChip("扫码推送", tvMode == "push" || tvMode.startsWith("danmaku")) { tvMode = "push" }
                     }
                     Spacer(Modifier.height(12.dp))
                     key(tvMode) { TvQrContent(tvMode) }
@@ -502,12 +503,13 @@ fun TvLoginQrDialog(onFilled: (user: String, pass: String) -> Unit, onDismiss: (
 
 @Composable
 private fun TvQrContent(mode: String = "keys") {
-    val isPush = mode == "push" || mode == "danmaku"
+    val isPush = mode == "push" || mode.startsWith("danmaku")
     var status by remember {
         mutableStateOf(
             when (mode) {
-                "danmaku" -> "用手机影视车顶部机器人旁边的「扫一扫」扫这个码，填好弹幕地址推过来"
-                "push" -> "用手机影视车顶部机器人旁边的「扫一扫」扫这个码，选推送接口、直播、视频或弹幕"
+                "danmaku", "danmaku_shell" -> "用手机影视车顶部机器人旁边的「扫一扫」扫这个码，填好壳子弹幕地址推过来"
+                "danmaku_logvar" -> "用手机影视车顶部机器人旁边的「扫一扫」扫这个码，填好 LogVar 地址推过来"
+                "push" -> "用手机影视车顶部机器人旁边的「扫一扫」扫这个码，选推送接口、直播、视频、壳子弹幕或 LogVar"
                 else -> "用手机影视车顶部机器人旁边的「扫一扫」扫这个码"
             },
         )
@@ -518,7 +520,7 @@ private fun TvQrContent(mode: String = "keys") {
             mode = mode,
             onPayload = { json -> if (isPush) acceptPush(json) else KeySync.apply(json) },
             onDone = { applied ->
-                status = if (isPush) "已收到推送：${applied.joinToString("、")}" + if (mode == "danmaku") "，已保存" else "，正在打开…"
+                status = if (isPush) "已收到推送：${applied.joinToString("、")}" + if (mode.startsWith("danmaku")) "，已保存" else "，正在打开…"
                 else "同步成功：${applied.joinToString("、")}"
             },
             onError = { status = it },
@@ -603,7 +605,8 @@ private fun PhoneScanContent() {
                             status = when (parsed.mode) {
                                 "login" -> "已扫到电视登录码，确认后把账号密码同步过去"
                                 "push" -> "已扫到电视推送码，选好推送类型填好内容再确认"
-                                "danmaku" -> "已扫到电视弹幕码，填好弹幕地址再确认"
+                                "danmaku", "danmaku_shell" -> "已扫到电视壳子弹幕码，填好壳子弹幕地址再确认"
+                                "danmaku_logvar" -> "已扫到电视 LogVar 码，填好 LogVar 地址再确认"
                                 else -> "已扫到电视，确认后把密钥同步过去"
                             }
                         } else {
@@ -619,9 +622,13 @@ private fun PhoneScanContent() {
             }
             Spacer(Modifier.height(12.dp))
             Text(status)
-        } else if (current.mode == "push" || current.mode == "danmaku") {
+        } else if (current.mode == "push" || current.mode.startsWith("danmaku")) {
             PhonePushForm(
-                initialType = if (current.mode == "danmaku") "danmaku" else "video",
+                initialType = when (current.mode) {
+                    "danmaku", "danmaku_shell" -> "danmaku_shell"
+                    "danmaku_logvar" -> "danmaku_logvar"
+                    else -> "video"
+                },
                 sending = sending,
                 status = status,
                 onSend = { type, name, content ->
@@ -634,7 +641,7 @@ private fun PhoneScanContent() {
                             .put("pushContent", content)
                         val error = withContext(Dispatchers.IO) { sendToTv(current, payload) }
                         sending = false
-                        status = error ?: if (type == "danmaku") "推送成功，电视上弹幕地址已保存" else "推送成功，电视上应该已经打开"
+                        status = error ?: if (type.startsWith("danmaku")) "推送成功，电视上弹幕地址已保存" else "推送成功，电视上应该已经打开"
                         if (error == null) pairing = null
                     }
                 },
@@ -696,7 +703,11 @@ private fun PhonePushForm(
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PushChip("推送视频", type == "video") { type = "video" }
-            PushChip("推送弹幕", type == "danmaku") { type = "danmaku" }
+            PushChip("壳子弹幕", type == "danmaku_shell") { type = "danmaku_shell" }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PushChip("LogVar弹幕", type == "danmaku_logvar") { type = "danmaku_logvar" }
         }
         Spacer(Modifier.height(10.dp))
         if (type != "video") {
@@ -717,7 +728,8 @@ private fun PhonePushForm(
                     when (type) {
                         "api" -> "接口配置地址"
                         "live" -> "直播源地址"
-                        "danmaku" -> "弹幕服务地址"
+                        "danmaku_shell" -> "壳子弹幕地址"
+                        "danmaku_logvar" -> "LogVar地址"
                         else -> "视频 / 播放链接"
                     },
                 )
@@ -747,19 +759,27 @@ private fun PhonePushForm(
                     if (url.isNotBlank()) content = url else hint = "手机还没配置直播源"
                 }) { Text("用手机当前直播") }
             }
-            if (type == "danmaku") {
+            if (type == "danmaku_shell") {
                 TextButton(onClick = {
                     val url = com.github.tvbox.osc.mobile.ui.settings.DanmakuServiceConfig
                         .danmakuShellBaseFilled.trim()
-                    if (url.isNotBlank()) content = url else hint = "手机还没配置弹幕地址"
-                }) { Text("用手机当前弹幕") }
+                    if (url.isNotBlank()) content = url else hint = "手机还没配置壳子弹幕地址"
+                }) { Text("用手机当前壳子弹幕") }
+            }
+            if (type == "danmaku_logvar") {
+                TextButton(onClick = {
+                    val url = com.github.tvbox.osc.mobile.ui.settings.DanmakuServiceConfig
+                        .logvarFirstUrl.trim()
+                    if (url.isNotBlank()) content = url else hint = "手机还没配置 LogVar 地址"
+                }) { Text("用手机当前LogVar") }
             }
         }
         Text(
             when (type) {
                 "api" -> "确认后电视会切换到这个接口并刷新首页。只在同一局域网内加密直连发送。"
                 "live" -> "确认后电视会登记这个直播源并打开频道。只在同一局域网内加密直连发送。"
-                "danmaku" -> "确认后电视会保存这个弹幕地址。只在同一局域网内加密直连发送。"
+                "danmaku_shell" -> "确认后电视会把这个地址保存到壳子弹幕地址框。只在同一局域网内加密直连发送。"
+                "danmaku_logvar" -> "确认后电视会把这个地址保存到 LogVar 列表第一个。只在同一局域网内加密直连发送。"
                 else -> "确认后电视会直接打开播放这个链接。只在同一局域网内加密直连发送。"
             },
         )
@@ -775,7 +795,7 @@ private fun PhonePushForm(
             onClick = {
                 val value = content.trim()
                 hint = when {
-                    (type == "api" || type == "live" || type == "danmaku") &&
+                    (type == "api" || type == "live" || type.startsWith("danmaku")) &&
                         !value.startsWith("http://") && !value.startsWith("https://") ->
                         "地址要以 http:// 或 https:// 开头"
                     value.length > 8000 -> "内容太长了"

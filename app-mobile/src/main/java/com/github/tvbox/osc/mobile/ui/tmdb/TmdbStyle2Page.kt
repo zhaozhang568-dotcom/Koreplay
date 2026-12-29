@@ -178,6 +178,10 @@ private val Style2TrailerGlyph = ImageVector.Builder("Style2Trailer", 24.dp, 24.
         fill = null, stroke = SolidColor(Color.White), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
     .addPath(PathParser().parsePathString("M10 9l5 3-5 3z").toNodes(), fill = SolidColor(Color.White)).build()
 
+// TV：选集区上键直达播放键。页面下滑后播放键滚出可视区，默认二维焦点搜索找不到它，上键会失灵。
+private fun Modifier.tvUpFocus(requester: FocusRequester?): Modifier =
+    if (requester != null) focusProperties { up = requester } else this
+
 /** Native Compose implementation of style two. */
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -610,6 +614,7 @@ internal fun TmdbStyle2Page(
                         onOverlayChange = { galleryOpen = it }, logoPreviewRequest = logoPreviewRequest,
                         onLogoPreviewConsumed = { logoPreviewRequest = null },
                         pickerKind = picker?.kind, onPickerChange = { picker = it }, tv = isTv,
+                        playFocusRequester = if (isTv) playFocusRequester else null,
                     )
                 }
             }
@@ -717,10 +722,11 @@ private fun Style2DetailBody(
     onSetArtwork: (String, Boolean) -> Unit, onToggleLogoLock: (String, Boolean) -> Unit,
     onOverlayChange: (Boolean) -> Unit, logoPreviewRequest: Pair<Int, String>?, onLogoPreviewConsumed: () -> Unit,
     pickerKind: String?, onPickerChange: (Style2PickerRequest?) -> Unit, tv: Boolean = false,
+    playFocusRequester: FocusRequester? = null,
 ) {
     val contentLimit = metrics.contentLimit
     val side = metrics.bodySidePadding
-    if (!isMovie) Style2SeasonEpisodes(state, preview, landscape, metrics, onSelectSeason, pickerKind, onPickerChange)
+    if (!isMovie) Style2SeasonEpisodes(state, preview, landscape, metrics, onSelectSeason, pickerKind, onPickerChange, playFocusRequester)
     val people = remember(media, state.credits, isMovie) { style2People(media, state, isMovie) }
     val guide = remember(parentalGuide) {
         val known = linkedMapOf<String, JSONObject>()
@@ -745,7 +751,7 @@ private fun Style2DetailBody(
         if (people.isNotEmpty()) {
             Style2BodyHeading("团队", side, top = if (landscape) 28.dp else 20.dp)
             LazyRow(contentPadding = PaddingValues(start = side, end = side, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(people, key = { it.id }) { person -> Style2BodyPersonCard(person) { onOpenPerson(person.id) } }
+                items(people, key = { it.id }) { person -> Style2BodyPersonCard(person, if (isMovie) playFocusRequester else null) { onOpenPerson(person.id) } }
             }
         }
         if (guide.isNotEmpty()) {
@@ -867,6 +873,7 @@ private fun Style2SeasonEpisodes(
     state: TmdbDetailUiState, preview: TmdbPreviewPlayback?, landscape: Boolean,
     metrics: Style2LayoutMetrics, onSelectSeason: (Int) -> Unit,
     pickerKind: String?, onPickerChange: (Style2PickerRequest?) -> Unit,
+    upFocusRequester: FocusRequester? = null,
 ) {
     val contentLimit = metrics.contentLimit
     val seasons = state.tv?.seasons.orEmpty().filter { it.seasonNumber > 0 }.ifEmpty { state.tv?.seasons.orEmpty() }
@@ -913,7 +920,7 @@ private fun Style2SeasonEpisodes(
                     .onGloballyPositioned { coordinates ->
                         val bounds = coordinates.boundsInWindow()
                         seasonAnchor = IntRect(bounds.left.roundToInt(), bounds.top.roundToInt(), bounds.right.roundToInt(), bounds.bottom.roundToInt())
-                    }.clickable(enabled = seasons.size > 1) {
+                    }.tvUpFocus(upFocusRequester).clickable(enabled = seasons.size > 1) {
                         onPickerChange(if (pickerKind == "season") null else Style2PickerRequest("season", seasonAnchor, seasons.map { item ->
                             Style2PickerEntry(if (item.seasonNumber == 0) "特别篇" else "第 ${item.seasonNumber} 季",
                                 item.episodeCount?.let { "$it 集" }, item.seasonNumber == seasonNumber) {
@@ -959,7 +966,7 @@ private fun Style2SeasonEpisodes(
                     Text(if (first == last) first.toString() else "$first-$last", color = Color.White, fontSize = 14.sp,
                         modifier = Modifier.height(28.dp).clip(CircleShape)
                             .background(if (selectedIndex / 10 == range) Color.Black.copy(alpha = .32f) else Color.White.copy(alpha = .07f))
-                            .clickable { scope.launch { list.animateScrollToItem(start, centerOffset) } }.padding(horizontal = 12.dp, vertical = 4.dp))
+                            .tvUpFocus(upFocusRequester).clickable { scope.launch { list.animateScrollToItem(start, centerOffset) } }.padding(horizontal = 12.dp, vertical = 4.dp))
                 }
             }
             when {
@@ -978,7 +985,7 @@ private fun Style2SeasonEpisodes(
                         Style2BodyEpisodeCard(ep, seasonNumber, cardWidth, selectedIndex == index,
                             state.tv?.backdropPath ?: state.backdropPath,
                             when (index) { 0 -> 0f; episodes.lastIndex -> 1f; else -> .5f },
-                            panUrl = preview?.episodeUrl(ep)) {
+                            panUrl = preview?.episodeUrl(ep), upFocusRequester = upFocusRequester) {
                             selectedIndex = index
                             scope.launch { list.animateScrollToItem(index, centerOffset) }
                             if (preview?.canPlay(ep) == true) ep.episodeNumber?.let(preview.play)
@@ -999,9 +1006,10 @@ private fun Style2BodyEpisodeCard(
     fallback: String?,
     transformOriginX: Float,
     panUrl: String? = null,
+    upFocusRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
-    Column(Modifier.width(width).clickable(onClick = onClick)) {
+    Column(Modifier.width(width).tvUpFocus(upFocusRequester).clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).graphicsLayer {
             scaleX = if (selected) 1.07f else 1f; scaleY = if (selected) 1.09f else 1f
             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(transformOriginX, .5f)
@@ -1036,8 +1044,8 @@ private fun Style2BodyEpisodeCard(
 }
 
 @Composable
-private fun Style2BodyPersonCard(person: Style2BodyPerson, onClick: () -> Unit) {
-    Column(Modifier.width(86.dp).clickable(onClick = onClick)) {
+private fun Style2BodyPersonCard(person: Style2BodyPerson, upFocusRequester: FocusRequester? = null, onClick: () -> Unit) {
+    Column(Modifier.width(86.dp).tvUpFocus(upFocusRequester).clickable(onClick = onClick)) {
         Box(Modifier.size(86.dp, 116.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = .08f))
             .border(1.dp, Color.White.copy(alpha = .06f), RoundedCornerShape(12.dp)), Alignment.Center) {
             Text(person.name.take(2), color = Color(0xFF8A99A8), fontSize = 20.sp)

@@ -68,6 +68,7 @@ import kotlinx.coroutines.coroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.blur
@@ -214,7 +215,7 @@ internal fun TmdbLandscapeLayout(
                     .windowInsetsPadding(cutout)
                     .padding(bottom = 56.dp),
             ) {
-                if (!isMovie) EpisodesShelf(state, vm, previewPlayback)
+                if (!isMovie) EpisodesShelf(state, vm, previewPlayback, if (isTv) playFocusRequester else null)
                 CastShelf(state, onOpenPerson)
                 if (!isMovie && !hasVod) SeasonsShelf(state, onOpenSeason)
                 if (trailers.isNotEmpty()) TrailersShelf(trailers, onTrailer)
@@ -574,8 +575,12 @@ private fun ShelfTitle(title: String, trailing: (@Composable () -> Unit)? = null
 private val ShelfPadding = PaddingValues(start = Gutter, end = 32.dp)
 
 /** 分集：多季时标题下一排季胶囊，点选直接切换；卡片是 16:9 剧照 + 集序角标 + 标题 + 两行简介 */
+// TV：选集区上键直达播放键。页面下滑后播放键滚出可视区，默认二维焦点搜索找不到它，上键会失灵。
+private fun Modifier.tvUpFocus(requester: FocusRequester?): Modifier =
+    if (requester != null) focusProperties { up = requester } else this
+
 @Composable
-private fun EpisodesShelf(state: TmdbDetailUiState, vm: TmdbDetailViewModel, playback: TmdbPreviewPlayback?) {
+private fun EpisodesShelf(state: TmdbDetailUiState, vm: TmdbDetailViewModel, playback: TmdbPreviewPlayback?, upFocusRequester: FocusRequester? = null) {
     val season = state.featuredSeason
     if (season == null && state.featuredSeasonNumber == null && !state.featuredSeasonLoading) return
     val seasons = state.tv?.seasons.orEmpty().filter { it.seasonNumber > 0 }
@@ -594,7 +599,7 @@ private fun EpisodesShelf(state: TmdbDetailUiState, vm: TmdbDetailViewModel, pla
                     fontSize = 13.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     modifier = Modifier
-                        .pressable(RoundedCornerShape(18.dp)) { if (!selected) vm.selectSeason(s.seasonNumber) }
+                        .tvUpFocus(upFocusRequester).pressable(RoundedCornerShape(18.dp)) { if (!selected) vm.selectSeason(s.seasonNumber) }
                         .background(if (selected) Color.White else Color.White.copy(alpha = 0.1f))
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 )
@@ -613,13 +618,13 @@ private fun EpisodesShelf(state: TmdbDetailUiState, vm: TmdbDetailViewModel, pla
         return
     }
     LazyRow(Modifier.testTag("tmdbPreviewEpisodes"), state = rememberPreviewRowState(season, playback), contentPadding = ShelfPadding, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        items(season.episodes, key = { it.id }) { EpisodeCard(it, width, playback) }
+        items(season.episodes, key = { it.id }) { EpisodeCard(it, width, playback, upFocusRequester) }
     }
 }
 
 @Composable
-private fun EpisodeCard(ep: TmdbEpisodeDetail, width: Dp, playback: TmdbPreviewPlayback?) {
-    Column(Modifier.width(width).previewPlayAction(playback, ep)) {
+private fun EpisodeCard(ep: TmdbEpisodeDetail, width: Dp, playback: TmdbPreviewPlayback?, upFocusRequester: FocusRequester? = null) {
+    Column(Modifier.width(width).tvUpFocus(upFocusRequester).previewPlayAction(playback, ep)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.06f))) {
             val still = TmdbApi.getImageUrl(ep.stillPath, "w500")
             if (still.isNotEmpty()) {

@@ -139,6 +139,119 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
         }
     }
 
+
+    private var firstDeployVideoDone = false
+    private var firstDeployRestarted = false
+
+    /**
+     * TV 首次部署启动页（宿主层，不依赖界面插件）：先全屏播启动视频，
+     * 任意键/点按可跳过视频；视频播完后部署还没完，就切白色小启动页，
+     * 标志下边一行「系统首次启动，正在部署请稍候……」；部署一完成就重启
+     * 进程走正常启动进主页，重启后不再重播视频。部署比视频快时，
+     * 视频播完直接进，不出部署文案页。
+     */
+    private fun showFirstDeploySplash() {
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        val density = resources.displayMetrics.density
+        val root = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(0xF2, 0xF4, 0xF8))
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        val video = android.widget.VideoView(this).apply {
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            setVideoURI(Uri.parse("android.resource://" + packageName + "/" + R.raw.splash_video))
+            setOnPreparedListener { player -> player.isLooping = false; start() }
+            setOnCompletionListener { onFirstDeployVideoDone(root) }
+            setOnErrorListener { _, _, _ -> onFirstDeployVideoDone(root); true }
+        }
+        val skipHint = TextView(this).apply {
+            text = "按任意键跳过"
+            textSize = 13f
+            setTextColor(Color.argb(140, 255, 255, 255))
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.BOTTOM or android.view.Gravity.END,
+            ).apply { setMargins(0, 0, (28 * density).toInt(), (22 * density).toInt()) }
+        }
+        root.addView(video)
+        root.addView(skipHint)
+        root.setOnClickListener { onFirstDeployVideoDone(root) }
+        root.setOnKeyListener { _, _, event ->
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                onFirstDeployVideoDone(root)
+                true
+            } else false
+        }
+        setContentView(root)
+        root.requestFocus()
+        // 安全网：视频万一卡住，12 秒后也切部署页，不一直停在视频上。
+        root.postDelayed({ onFirstDeployVideoDone(root) }, 12_000)
+    }
+
+    private fun onFirstDeployVideoDone(root: android.widget.FrameLayout) {
+        if (firstDeployVideoDone) return
+        firstDeployVideoDone = true
+        if (com.github.tvbox.osc.mobile.bootstrap.FirstDeploy.state() !=
+            com.github.tvbox.osc.mobile.bootstrap.FirstDeploy.PENDING
+        ) {
+            restartAfterFirstDeploy()
+            return
+        }
+        // 白色小启动页：标志居中，下边一行部署文案，部署完自动重启进主页。
+        val density = resources.displayMetrics.density
+        root.removeAllViews()
+        root.setBackgroundColor(Color.rgb(0xF2, 0xF4, 0xF8))
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+        }
+        val logo = android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_splash_ysctv)
+            layoutParams = LinearLayout.LayoutParams((120 * density).toInt(), (120 * density).toInt())
+        }
+        val label = TextView(this).apply {
+            text = "系统首次启动，正在部署请稍候……"
+            textSize = 16f
+            setTextColor(Color.rgb(0x5A, 0x64, 0x72))
+            gravity = android.view.Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (24 * density).toInt() }
+        }
+        column.addView(logo)
+        column.addView(label)
+        root.addView(column)
+        val poll = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed) return
+                if (com.github.tvbox.osc.mobile.bootstrap.FirstDeploy.state() ==
+                    com.github.tvbox.osc.mobile.bootstrap.FirstDeploy.PENDING
+                ) {
+                    root.postDelayed(this, 300)
+                } else {
+                    restartAfterFirstDeploy()
+                }
+            }
+        }
+        root.postDelayed(poll, 300)
+    }
+
+    private fun restartAfterFirstDeploy() {
+        if (firstDeployRestarted) return
+        firstDeployRestarted = true
+        com.github.tvbox.osc.mobile.bootstrap.RestoreRestartActivity.restart(this, true)
+    }
+
     private fun showStartupFailure(failure: StartupFailure) {
         val pad = (20 * resources.displayMetrics.density).toInt()
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
@@ -185,6 +298,9 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
             _pendingPush.compareAndSet(request, null)
         }
 
+        /** 首次部署重启后不再重播启动视频（部署前已经播过一遍）。 */
+        @Volatile var skipSplashOnce = false
+
         /** 每个进程只自动查一次，切后台再回来、转屏重建都不重复弹。 */
         private val appUpdateCheckedThisProcess = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -208,6 +324,8 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
      */
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
+        // TV 首次部署中：界面插件还没挂载，先不加载，只出宿主启动页。
+        if (com.github.tvbox.osc.mobile.bootstrap.FirstDeploy.isPending()) return
         if (ReleaseIntegrity.failure != null) return
         val plugin = try { MobileUiPlugins.load() } catch (error: Exception) {
             ReleaseIntegrity.rejectUi(error)
@@ -228,6 +346,15 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // TV 首次部署：先播启动视频，播完切白色小启动页加部署文案，部署完重启进主页。
+        // 部署中插件与偏好存储都没就绪，主题等读取全部跳过，只出宿主启动页。
+        if (com.github.tvbox.osc.mobile.bootstrap.FirstDeploy.beginIfNeeded(this) &&
+            com.github.tvbox.osc.mobile.bootstrap.FirstDeploy.needsSplash()
+        ) {
+            super.onCreate(savedInstanceState)
+            showFirstDeploySplash()
+            return
+        }
         val themeConfig = runCatching { ThemeState.config.value }.getOrNull()
         val initialDark = ThemeState.isDarkInContext(this, themeConfig)
         val initialBarStyle = if (initialDark) {
@@ -240,6 +367,10 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
             navigationBarStyle = initialBarStyle,
         )
         super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra("skip_splash_once", false) == true) {
+            intent.removeExtra("skip_splash_once")
+            skipSplashOnce = true
+        }
         // TV 版：电视/盒子锁横屏（手动设置优先）；手机不改变原有方向逻辑。
         com.github.tvbox.osc.mobile.ui.tv.TvMode.applyOrientation(this)
         // TV 保留主题启动图（标志居中），重初始化期间不先闪一整片黑/纯色。

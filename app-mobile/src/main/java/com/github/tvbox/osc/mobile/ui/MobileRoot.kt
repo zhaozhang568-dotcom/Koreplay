@@ -1629,6 +1629,29 @@ fun MobileRoot() {
         showVpmEntries = true
     }
 
+    // 主页根页防误退：连续按两次返回才退出，中间提示「再按一次退出软件」。
+    // 只在首页 tab 根页生效（TV 遥控返回、手机系统返回都走这里）；
+    // 详情/文件夹/其他 tab 等返回仍走上面的分层处理，首页内部弹窗的返回由其自身先接。
+    var lastHomeBackAt by remember { mutableStateOf(0L) }
+    LaunchedEffect(tab.key, page) { lastHomeBackAt = 0L }
+    BackHandler(
+        enabled = page == Page.Tabs && tab == Tab.Home && !homeState.canGoBack &&
+            !homeLoadInProgress && tmdbStack.isEmpty() && vodLinkCategory == null &&
+            tmdbPlotPanel == null && openingItem == null && !vpmSkinActive &&
+            !showVpmEntries && !showAbout && !showFirstLetter && !showApiPicker &&
+            !showPush && !homeSubPage,
+    ) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastHomeBackAt in 1..2000L) {
+            lastHomeBackAt = 0L
+            val host = activity as? MainActivity
+            if (host != null) host.finishFromUserBack() else activity?.finish()
+        } else {
+            lastHomeBackAt = now
+            Toast.makeText(context, "再按一次退出软件", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     androidx.compose.runtime.CompositionLocalProvider(
         com.github.tvbox.osc.mobile.extension.LocalExtensionNavigator provides extensionNavigator,
     ) {

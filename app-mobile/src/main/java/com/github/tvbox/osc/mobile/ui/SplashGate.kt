@@ -1,39 +1,65 @@
 package com.github.tvbox.osc.mobile.ui
 
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.Base64
+import android.view.ViewGroup
+import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.github.tvbox.osc.mobile.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-/** Cold-start splash overlay. Content composes underneath immediately so the
- * login/home UI is already warm when the overlay lifts; TV lifts quickly. */
+/** Cold-start splash overlay: plays the bundled startup video full-screen,
+ * any key / tap skips, completion (or a safety timeout / playback error)
+ * lifts it. Content composes underneath so login/home is already warm. */
 @Composable
 fun SplashGate(content: @Composable () -> Unit) {
-    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     var showSplash by remember { mutableStateOf(true) }
-    LaunchedEffect(tvMode) {
-        delay(if (tvMode) 350 else 1200)
+    LaunchedEffect(Unit) {
+        // Safety net only; normally the video completion lifts the splash.
+        delay(12_000)
         showSplash = false
     }
     Box(Modifier.fillMaxSize()) {
         content()
         if (showSplash) {
+            val focusRequester = remember { FocusRequester() }
+            var videoView by remember { mutableStateOf<VideoView?>(null) }
+            DisposableEffect(Unit) {
+                onDispose { runCatching { videoView?.stopPlayback() } }
+            }
+            LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
             val bitmap by produceState<android.graphics.Bitmap?>(null) {
                 value = withContext(Dispatchers.Default) {
                     runCatching {
@@ -42,7 +68,25 @@ fun SplashGate(content: @Composable () -> Unit) {
                     }.getOrNull()
                 }
             }
-            Box(Modifier.fillMaxSize().background(Color(0xFF0B0E14))) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .focusRequester(focusRequester)
+                    .focusable()
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown) {
+                            showSplash = false
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { showSplash = false },
+            ) {
                 bitmap?.let {
                     Image(
                         bitmap = it.asImageBitmap(),
@@ -51,6 +95,40 @@ fun SplashGate(content: @Composable () -> Unit) {
                         contentScale = ContentScale.Crop,
                     )
                 }
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        VideoView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            setVideoURI(
+                                Uri.parse(
+                                    "android.resource://" + ctx.packageName + "/" + R.raw.splash_video,
+                                ),
+                            )
+                            setOnPreparedListener { player ->
+                                player.isLooping = false
+                                start()
+                            }
+                            setOnCompletionListener { showSplash = false }
+                            setOnErrorListener { _, _, _ ->
+                                showSplash = false
+                                true
+                            }
+                            videoView = this
+                        }
+                    },
+                )
+                Text(
+                    text = "按任意键跳过",
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 28.dp, bottom = 22.dp),
+                )
             }
         }
     }

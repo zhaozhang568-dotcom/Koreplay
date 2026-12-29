@@ -1468,7 +1468,8 @@ public class ApiConfig {
                     if(url.isEmpty())url=api;
                     LOG.i("echo-liveurl"+url);
                     if(!url.startsWith("http://127.0.0.1")){
-                        if(url.startsWith("http")){
+                        // clan://、file:// 本地直播文件也要编码进 ext，不然解码端按 base64 解成乱码
+                        if(url.startsWith("http") || url.startsWith("clan://") || url.startsWith("file://")){
                             url = Base64.encodeToString(url.getBytes("UTF-8"), Base64.DEFAULT | Base64.URL_SAFE | Base64.NO_WRAP);
                         }
                         url ="http://127.0.0.1:9978/proxy?do=live&type=txt&ext="+url;

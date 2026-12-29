@@ -88,9 +88,9 @@ public class DanmakuApi {
 
     public static void search(String name, String episode, SearchCallback callback) {
         if (callback == null) return;
-        List<String> candidates = candidateApiUrls();
-        if (candidates.isEmpty()) return;
         try {
+            List<String> candidates = candidateApiUrls();
+            if (candidates.isEmpty()) { notifyNotFound(callback, searchSeq.get()); return; }
             OkHttp.cancel(TAG);
             int seq = searchSeq.incrementAndGet();
             searchCandidate(candidates, 0, name, episode, callback, seq);

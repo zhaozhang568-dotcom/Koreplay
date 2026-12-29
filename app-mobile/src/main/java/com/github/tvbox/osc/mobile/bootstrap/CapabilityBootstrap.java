@@ -134,8 +134,10 @@ public final class CapabilityBootstrap {
             if (corePayload != null) {
                 File coreCache = new File(cacheRoot, "core");
                 activeCaches.add(coreCache.getName());
+                // No apkIdentity: the payload hashes already pin the content, so a host update that
+                // ships the same core reuses the cache instead of decrypting it all over again.
                 String coreFingerprint = "core|" + corePayload.getString("plainSha256") + "|" + corePayload.getString("sha256")
-                        + "|" + apkIdentity + "|" + keyId;
+                        + "|" + keyId;
                 Staged core = loadCache(context, coreCache, "core", "core", coreFingerprint, nativeDir);
                 if (core == null) {
                     byte[] coreKey = NativeIdentity.INSTANCE.pluginKey(context, "core", "core-payload",
@@ -174,7 +176,7 @@ public final class CapabilityBootstrap {
                 if (provided.contains(supported)) { abi = supported; break; }
             }
             if (abi == null) throw new SecurityException("Unsupported capability ABI");
-            extractBuiltinPlugins(context, apk, abi);
+            extractBuiltinPlugins(context, apk, abi, apkIdentity);
             Map<String, JSONObject> candidates = new LinkedHashMap<>();
             Map<String, byte[]> pluginKeys = new LinkedHashMap<>();
             Map<String, byte[]> pluginManifests = new LinkedHashMap<>();
@@ -255,7 +257,7 @@ public final class CapabilityBootstrap {
             final String stagedAbi = abi;
             Map<String, java.util.concurrent.Future<Staged>> stagingTasks = new LinkedHashMap<>();
             java.util.concurrent.ExecutorService stagingPool = java.util.concurrent.Executors.newFixedThreadPool(
-                    Math.max(1, Math.min(4, candidates.size())));
+                    Math.max(1, Math.min(Math.min(6, Runtime.getRuntime().availableProcessors()), candidates.size())));
             try {
                 for (Map.Entry<String, JSONObject> candidate : candidates.entrySet()) {
                     final String id = candidate.getKey();
@@ -270,8 +272,10 @@ public final class CapabilityBootstrap {
                         JSONObject plugin = pluginManifest.getJSONObject("payload");
                         String plainHash = plugin.getString("plainSha256");
                         if (!plainHash.matches("[0-9a-f]{64}")) throw new SecurityException("Invalid plugin digest");
+                        // No apkIdentity: plainHash + manifest hash pin the plugin content, so updating the
+                        // host no longer rebuilds every plugin cache on the first launch after install.
                         String fingerprint = id + "|" + stagedAbi + "|" + plainHash + "|" + hex(sha(manifestBytes)) + "|"
-                                + pluginFile.length() + ":" + pluginFile.lastModified() + "|" + apkIdentity + "|" + keyId;
+                                + pluginFile.length() + ":" + pluginFile.lastModified() + "|" + keyId;
                         Staged staged = loadCache(context, cacheDir, id, stagedAbi, fingerprint, nativeDir);
                         if (staged == null) {
                             staged = buildPluginCache(context, cacheRoot, cacheDir, nativeDir, id, stagedAbi, keyId, fingerprint,
@@ -1082,11 +1086,22 @@ public final class CapabilityBootstrap {
      *  A plugin the user explicitly uninstalled stays uninstalled: it is not extracted again
      *  on restart (and therefore never reappears in plugin management or update prompts)
      *  until the user reinstalls it from the market or a local file. */
-    private static void extractBuiltinPlugins(Context context, ZipFile apk, String abi) throws Exception {
+    private static void extractBuiltinPlugins(Context context, ZipFile apk, String abi, String apkIdentity) throws Exception {
         String prefix = "assets/koreplay/builtin/";
         String suffix = "-" + abi + ".koreplugin";
         File dir = new File(context.getNoBackupFilesDir(), "plugins");
         Set<String> removed = PluginPackageInstaller.removedPluginIds(context);
+        // Hash-comparing every embedded plugin against the installed copy on every launch reads
+        // and SHA-256s ~100 MB twice before the first frame. Once a given APK's embedded copies
+        // have been verified/extracted, remember that APK identity and only re-check file sizes;
+        // a host update changes the identity and gets one full comparison again. A swapped plugin
+        // file still faces signature validation and the payload digest on cache rebuild.
+        File stampFile = new File(dir, ".builtin-" + abi + ".stamp");
+        boolean stampTrusted = false;
+        try {
+            stampTrusted = stampFile.isFile()
+                    && apkIdentity.equals(new String(readFile(stampFile), StandardCharsets.UTF_8).trim());
+        } catch (Exception unreadable) { stampTrusted = false; }
         Enumeration<? extends ZipEntry> entries = apk.entries();
         while (entries.hasMoreElements()) {
             ZipEntry entry = entries.nextElement();
@@ -1102,6 +1117,7 @@ public final class CapabilityBootstrap {
                     fileName2.startsWith(id + "-") && fileName2.endsWith(".unsigned.zip"));
             if (unsigned != null && unsigned.length > 0) continue;
             File target = new File(dir, fileName);
+            if (stampTrusted && target.isFile() && entry.getSize() >= 0 && target.length() == entry.getSize()) continue;
             if (target.isFile()) {
                 // Stream both sides: holding a whole plugin (tens of MB for node/python) in
                 // memory just to compare or copy it churned the small TV heap on first launch.
@@ -1119,6 +1135,10 @@ public final class CapabilityBootstrap {
                         && compareVersions(installedVersion, embeddedVersion) > 0) continue;
             }
             try (InputStream stream = apk.getInputStream(entry)) { atomicWrite(target, stream); }
+        }
+        if (!stampTrusted && (dir.isDirectory() || dir.mkdirs())) {
+            try { atomicWrite(stampFile, new ByteArrayInputStream(apkIdentity.getBytes(StandardCharsets.UTF_8))); }
+            catch (Exception stampFailed) { android.util.Log.w("CapabilityBootstrap", "builtin stamp not written", stampFailed); }
         }
     }
 

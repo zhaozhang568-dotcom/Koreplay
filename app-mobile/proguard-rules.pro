@@ -333,3 +333,17 @@
 -keep class com.fongmi.legado.LegadoInteraction** { *; }
 -keep class com.fongmi.legado.LegadoImageRequest { *; }
 -keep class com.github.catvod.** { *; }
+
+# TV 扫码同步用反射调用 Trakt 扩展同步接口，类名和方法名不能混淆改名
+-keep class com.github.tvbox.osc.mobile.ext.zhuiju.trakt.TraktAuth {
+    public static ** INSTANCE;
+    public org.json.JSONObject exportForSync();
+    public boolean importFromSync(org.json.JSONObject);
+}
+-keep class com.github.tvbox.osc.mobile.ext.zhuiju.trakt.TraktConfig {
+    public static ** INSTANCE;
+    public java.lang.String getCustomClientId();
+    public void setCustomClientId(java.lang.String);
+    public java.lang.String getApiProxy();
+    public void setApiProxy(java.lang.String);
+}

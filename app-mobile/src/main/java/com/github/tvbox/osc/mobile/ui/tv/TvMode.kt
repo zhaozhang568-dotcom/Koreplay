@@ -85,6 +85,8 @@ object TvMode {
 
     /** 自动识别：电视模式 / leanback 特性优先，最后才看屏幕尺寸。 */
     fun detect(context: Context): Boolean {
+        // TV 单独包（包名 .tv 后缀）默认就是电视界面。
+        if (context.packageName.endsWith(".tv")) return true
         val uiMode = (context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)
             ?.currentModeType
         if (uiMode == Configuration.UI_MODE_TYPE_TELEVISION) return true

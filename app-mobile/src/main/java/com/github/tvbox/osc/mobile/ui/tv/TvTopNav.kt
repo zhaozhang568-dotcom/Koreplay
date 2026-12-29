@@ -45,7 +45,13 @@ import com.github.tvbox.osc.mobile.R
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Calendar
 
 /** 顶部导航一项（与手机底栏同一批 tab，只是换 TV 排版）。 */
 data class TvNavEntry(
@@ -182,25 +188,108 @@ fun TvTopNav(
     }
 }
 
-/** 顶栏右侧时钟（电视上常见，分钟级刷新即可）。 */
+/** 顶栏右侧时钟 + 日期星期 + 天气（不抢焦点，天气拉不到就只显示日期星期）。 */
 @Composable
 private fun TvClock() {
     var text by remember { mutableStateOf(currentTimeText()) }
+    var dateText by remember { mutableStateOf(currentDateText()) }
+    var weatherText by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(20_000)
             text = currentTimeText()
+            dateText = currentDateText()
         }
     }
-    Box {
+    LaunchedEffect(Unit) {
+        while (true) {
+            fetchWeatherText()?.let { weatherText = it }
+            delay(30 * 60_000L)
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = text,
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
         )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = dateText,
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+        )
+        weatherText?.let { weather ->
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = weather,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
 private fun currentTimeText(): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+
+private fun currentDateText(): String {
+    val calendar = Calendar.getInstance()
+    val weekdays = listOf("星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六")
+    val weekday = weekdays[(calendar.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
+    return "${calendar.get(Calendar.MONTH) + 1}月${calendar.get(Calendar.DAY_OF_MONTH)}日 $weekday"
+}
+
+/** IP 定位城市 + 免费天气接口，无需定位权限；任何一步失败都返回 null 静默不显示。 */
+private suspend fun fetchWeatherText(): String? = withContext(Dispatchers.IO) {
+    runCatching {
+        val locate = httpGetJson("https://ipapi.co/json/") ?: return@runCatching null
+        val city = locate.optString("city").trim()
+        val latitude = locate.optDouble("latitude", Double.NaN)
+        val longitude = locate.optDouble("longitude", Double.NaN)
+        if (latitude.isNaN() || longitude.isNaN()) return@runCatching null
+        val forecast = httpGetJson(
+            "https://api.open-meteo.com/v1/forecast?latitude=$latitude&longitude=$longitude" +
+                "&current=temperature_2m,weather_code",
+        ) ?: return@runCatching null
+        val current = forecast.optJSONObject("current") ?: return@runCatching null
+        val temperature = current.optDouble("temperature_2m", Double.NaN)
+        if (temperature.isNaN()) return@runCatching null
+        val condition = weatherConditionText(current.optInt("weather_code", -1))
+        val parts = listOf(city, condition, "${temperature.toInt()}°C").filter { it.isNotEmpty() }
+        parts.joinToString(" ").ifEmpty { null }
+    }.getOrNull()
+}
+
+private fun httpGetJson(url: String): JSONObject? {
+    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 5_000
+        readTimeout = 5_000
+        setRequestProperty("User-Agent", "Mozilla/5.0")
+    }
+    return try {
+        if (connection.responseCode !in 200..299) return null
+        JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun weatherConditionText(code: Int): String = when (code) {
+    0 -> "晴"
+    1, 2 -> "多云"
+    3 -> "阴"
+    45, 48 -> "雾"
+    51, 53, 55, 56, 57 -> "毛毛雨"
+    61, 63, 65, 66, 67, 80, 81, 82 -> "雨"
+    71, 73, 75, 77, 85, 86 -> "雪"
+    95, 96, 99 -> "雷阵雨"
+    else -> ""
+}

@@ -1080,6 +1080,8 @@ private fun DramaFeedLandscape(
 ) {
     var watchFocused by remember { mutableStateOf(false) }
     var allFocused by remember { mutableStateOf(false) }
+    var coverFocused by remember { mutableStateOf(false) }
+    var titleFocused by remember { mutableStateOf(false) }
     val railInset = com.github.tvbox.osc.mobile.ui.adaptive.LocalNavRailInset.current
     // 整块裁剪：推荐流是竖向翻页，相邻两部的内容不能画出自己的格子
     Row(Modifier.fillMaxSize().clipToBounds().background(Color.Black)) {
@@ -1126,7 +1128,10 @@ private fun DramaFeedLandscape(
         ) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.Top) {
-                    Box(Modifier.width(84.dp).aspectRatio(.72f).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(.08f))
+                    Box(Modifier.width(84.dp).aspectRatio(.72f)
+                        .onFocusChanged { coverFocused = it.isFocused }
+                        .clip(RoundedCornerShape(10.dp)).background(Color.White.copy(.08f))
+                        .border(if (coverFocused) 4.dp else 0.dp, if (coverFocused) DramaRed else Color.Transparent, RoundedCornerShape(10.dp))
                         .clickable(onClick = onOpenPlayer)) {
                         if (detail.item.pic.isNotBlank()) AsyncImage(model = rememberPicModel(detail.item.pic), contentDescription = null,
                             contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -1134,7 +1139,12 @@ private fun DramaFeedLandscape(
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(detail.item.name, color = Color.White, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
-                            maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable(onClick = onOpenPlayer))
+                            maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.onFocusChanged { titleFocused = it.isFocused }
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (titleFocused) DramaRed.copy(alpha = .25f) else Color.Transparent)
+                                .border(if (titleFocused) 3.5.dp else 0.dp, if (titleFocused) DramaRed else Color.Transparent, RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenPlayer).padding(horizontal = 6.dp, vertical = 4.dp))
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (detail.item.yearTag.isNotEmpty()) { DramaHotTag(detail.item.yearTag); Spacer(Modifier.width(6.dp)) }
@@ -1165,8 +1175,8 @@ private fun DramaFeedLandscape(
                         Text("选集", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Text("全部 ${list.size} 集", color = if (allFocused) Color.White else Color.White.copy(.55f), fontSize = 12.5.sp,
                             modifier = Modifier.onFocusChanged { allFocused = it.isFocused }.clip(RoundedCornerShape(8.dp))
-                                .background(if (allFocused) Color.White.copy(.16f) else Color.Transparent)
-                                .border(if (allFocused) 2.5.dp else 0.dp, if (allFocused) DramaRed else Color.Transparent, RoundedCornerShape(8.dp))
+                                .background(if (allFocused) DramaRed.copy(alpha = .3f) else Color.Transparent)
+                                .border(if (allFocused) 3.5.dp else 0.dp, if (allFocused) DramaRed else Color.Transparent, RoundedCornerShape(8.dp))
                                 .clickable(onClick = onEpisodes).padding(horizontal = 6.dp, vertical = 4.dp))
                         Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp), tint = Color.White.copy(.55f))
                     }
@@ -1194,7 +1204,7 @@ private fun DramaFeedLandscape(
                 .then(if (tvPanelFocus != null) Modifier.focusRequester(tvPanelFocus) else Modifier)
                 .onFocusChanged { watchFocused = it.isFocused }
                 .clip(RoundedCornerShape(12.dp)).background(Brush.horizontalGradient(DramaGradient))
-                .border(if (watchFocused) 3.dp else 0.dp, if (watchFocused) Color.White else Color.Transparent, RoundedCornerShape(12.dp))
+                .border(if (watchFocused) 4.dp else 0.dp, if (watchFocused) Color.White else Color.Transparent, RoundedCornerShape(12.dp))
                 .clickable(onClick = onOpenPlayer).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center) {
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp), tint = Color.White)
@@ -1210,8 +1220,8 @@ private fun DramaFeedLandscape(
 private fun DramaEpisodeChip(index: Int, modifier: Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Box(modifier.height(38.dp).onFocusChanged { focused = it.isFocused }
-        .clip(RoundedCornerShape(9.dp)).background(if (focused) Color.White.copy(.2f) else Color.White.copy(.08f))
-        .border(if (focused) 2.5.dp else 0.dp, if (focused) DramaRed else Color.Transparent, RoundedCornerShape(9.dp))
+        .clip(RoundedCornerShape(9.dp)).background(if (focused) DramaRed.copy(alpha = .35f) else Color.White.copy(.08f))
+        .border(if (focused) 3.5.dp else 0.dp, if (focused) DramaRed else Color.Transparent, RoundedCornerShape(9.dp))
         .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Text("${index + 1}", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
     }
@@ -1221,8 +1231,8 @@ private fun DramaEpisodeChip(index: Int, modifier: Modifier, onClick: () -> Unit
 private fun DramaPanelAction(icon: ImageVector, label: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Row(modifier.height(44.dp).onFocusChanged { focused = it.isFocused }
-        .clip(RoundedCornerShape(12.dp)).background(if (focused) Color.White.copy(.18f) else Color.White.copy(.08f))
-        .border(if (focused) 2.5.dp else .5.dp, if (focused) DramaRed else Color.White.copy(.1f), RoundedCornerShape(12.dp))
+        .clip(RoundedCornerShape(12.dp)).background(if (focused) DramaRed.copy(alpha = .3f) else Color.White.copy(.08f))
+        .border(if (focused) 3.5.dp else .5.dp, if (focused) DramaRed else Color.White.copy(.1f), RoundedCornerShape(12.dp))
         .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         Icon(icon, null, Modifier.size(19.dp), tint = tint)

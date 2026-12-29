@@ -3,6 +3,7 @@ package com.github.tvbox.osc.mobile.ui.modern
 import com.github.tvbox.osc.mobile.ui.adaptive.horizontalSafePadding
 import android.content.res.Configuration
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
@@ -66,6 +75,8 @@ fun ModernSearchScreen(vm: SearchViewModel, onBack: () -> Unit, onOpenItem: (Vod
     var confirmClear by remember { mutableStateOf(false) }
     var sideBySide by remember { mutableStateOf(Hawk.get(KeySideBySide, false)) }
     val focusRequester = remember { FocusRequester() }
+    val suggestionFirstFocus = remember { FocusRequester() }
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
@@ -99,7 +110,17 @@ fun ModernSearchScreen(vm: SearchViewModel, onBack: () -> Unit, onOpenItem: (Vod
                 value = state.input,
                 onValueChange = vm::onInput,
                 placeholder = "搜索影片、剧集、综艺",
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).onPreviewKeyEvent { event ->
+                    // TV：输入框向下键明确进联想第一项并收键盘
+                    if (isTv && event.type == KeyEventType.KeyDown &&
+                        event.key == Key.DirectionDown &&
+                        state.showSuggestions && state.suggestions.isNotEmpty()
+                    ) {
+                        keyboard?.hide()
+                        runCatching { suggestionFirstFocus.requestFocus() }
+                        true
+                    } else false
+                },
                 onSearch = submit,
                 onClear = vm::clearInput,
                 focusRequester = focusRequester,
@@ -145,7 +166,7 @@ fun ModernSearchScreen(vm: SearchViewModel, onBack: () -> Unit, onOpenItem: (Vod
                 landscape && !sideBySide -> ModernResultsStacked(state, vm, onOpenItem)
                 else -> ModernResultsSplit(state, vm, onOpenItem, landscape)
             }
-            if (state.showSuggestions) ModernSuggestions(state, vm)
+            if (state.showSuggestions) ModernSuggestions(state, vm, focusRequester, suggestionFirstFocus)
         }
     }
 
@@ -166,13 +187,17 @@ fun ModernSearchScreen(vm: SearchViewModel, onBack: () -> Unit, onOpenItem: (Vod
 
 /** 搜索建议：浮在顶栏下的圆角卡片，输入的字高亮 */
 @Composable
-private fun ModernSuggestions(state: SearchUiState, vm: SearchViewModel) {
+private fun ModernSuggestions(state: SearchUiState, vm: SearchViewModel, inputFocus: FocusRequester, firstFocus: FocusRequester) {
     if (!state.suggestionsLoading && state.suggestions.isEmpty()) return
     com.github.tvbox.osc.mobile.ui.wallpaper.BaseThemeOverlay {
         val palette = modernPalette()
+        val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        var focusedIndex by remember { mutableStateOf(-1) }
         Box(
             Modifier
                 .fillMaxSize()
+                .then(if (isTv) Modifier.focusProperties { canFocus = false } else Modifier)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { vm.hideSuggestions() },
         ) {
             Column(
@@ -192,7 +217,28 @@ private fun ModernSuggestions(state: SearchUiState, vm: SearchViewModel) {
                 val typed = state.input.trim()
                 state.suggestions.forEachIndexed { index, word ->
                     Row(
-                        Modifier.fillMaxWidth().rowClick { vm.onSuggestionSelected(word) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth()
+                            .then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier)
+                            .then(
+                                if (isTv && index == 0) Modifier.focusProperties { up = inputFocus }
+                                else Modifier,
+                            )
+                            .onFocusChanged {
+                                if (it.isFocused) {
+                                    focusedIndex = index
+                                    if (isTv) keyboard?.hide()
+                                }
+                            }
+                            .background(
+                                if (isTv && focusedIndex == index) palette.accent.copy(alpha = 0.12f)
+                                else Color.Transparent,
+                            )
+                            .border(
+                                width = 2.5.dp,
+                                color = if (isTv && focusedIndex == index) palette.accent else Color.Transparent,
+                            )
+                            .rowClick { vm.onSuggestionSelected(word) }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(ModernIcons.Search, contentDescription = null, tint = palette.tertiary, modifier = Modifier.size(16.dp))

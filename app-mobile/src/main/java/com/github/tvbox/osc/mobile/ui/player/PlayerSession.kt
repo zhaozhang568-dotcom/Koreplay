@@ -157,7 +157,11 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                 PlaybackPrefs.autoFallback
             ) {
                 if (fallbackTimer.expired(android.os.SystemClock.elapsedRealtime(), position, playbackStarted, PlaybackPrefs.fallbackWait)) {
-                    onPlaybackError?.invoke(req, position.takeIf { it > 0 } ?: req.startPositionMs)
+                    // 起播/缓冲超时先换内核重试同一地址（电视默认内核与手机不同，
+                    // 同一源手机能播电视卡住多是内核问题），内核都试过再换站源
+                    if (!autoSwitchEngine()) {
+                        onPlaybackError?.invoke(req, position.takeIf { it > 0 } ?: req.startPositionMs)
+                    }
                 }
             } else {
                 fallbackTimer.reset()
@@ -235,15 +239,16 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                 liveRecoveryAttempted = true
                 if (refreshLivePlayback()) return@Runnable
             }
-            // 点播失败：先交给详情页自动换线路/换站源续播，接手成功就不弹错误
+            // 点播失败：先换内核重试同一地址（电视与手机默认内核/解码不同，
+            // 同一源手机正常电视失败多是内核打不开），内核都试过再换线路/站源
             val failed = request
+            if (recoverMpvLoopback()) return@Runnable
+            if (autoSwitchEngine()) return@Runnable
             if (failed != null && !failed.isLive &&
                 onPlaybackError?.invoke(failed, errorPosition) == true
             ) {
                 return@Runnable
             }
-            if (recoverMpvLoopback()) return@Runnable
-            if (autoSwitchEngine()) return@Runnable
             if (failed != null && !failed.isLive &&
                 onPlaybackFailed?.invoke(failed, videoView.currentPosition.coerceAtLeast(0L)) == true
             ) {

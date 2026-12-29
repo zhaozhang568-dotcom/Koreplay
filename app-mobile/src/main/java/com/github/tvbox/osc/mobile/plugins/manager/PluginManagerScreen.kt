@@ -190,7 +190,7 @@ internal fun PluginManagerScreen(
                     onBack = if (canReturn) onBack else null,
                     compact = landscape,
                 ) {
-                    if (onOpenVpmModules != null) {
+                    if (onOpenVpmModules != null && !com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) {
                         TextButton(onClick = onOpenVpmModules) {
                             Text(
                                 "VPM 模块",
@@ -508,7 +508,7 @@ private fun QuickInstallRow(
                 enabled = !busy,
                 vertical = false,
             )
-            PluginActionTile(
+            if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) PluginActionTile(
                 title = "直链安装",
                 subtitle = "粘贴插件包下载链接",
                 icon = Icons.Rounded.AddLink,
@@ -531,7 +531,7 @@ private fun QuickInstallRow(
                 vertical = false,
                 showChevron = false,
             )
-            PluginActionTile(
+            if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) PluginActionTile(
                 title = "直链安装",
                 subtitle = "粘贴插件包链接",
                 icon = Icons.Rounded.AddLink,

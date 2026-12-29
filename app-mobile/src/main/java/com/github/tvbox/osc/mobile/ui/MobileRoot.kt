@@ -817,7 +817,7 @@ fun MobileRoot() {
         }
     }
 
-    // TV 扫码推送：手机扫电视推送码发来的接口/直播/视频/弹幕，在这里落到现有流程
+    // TV 扫码推送：手机扫电视推送码发来的接口/直播/视频/壳子弹幕/LogVar，在这里落到现有流程
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             com.github.tvbox.osc.mobile.ui.tv.TvPushBus.pending.filterNotNull().collectLatest { request ->
@@ -852,10 +852,19 @@ fun MobileRoot() {
                         tab = Tab.Channel
                         Toast.makeText(context, "已登记推送的直播源", Toast.LENGTH_SHORT).show()
                     }
-                    "danmaku" -> {
+                    "danmaku", "danmaku_shell" -> {
                         com.github.tvbox.osc.mobile.ui.settings.DanmakuServiceConfig
                             .danmakuShellBaseFilled = request.content
-                        Toast.makeText(context, "已保存推送的弹幕地址", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "已保存推送的壳子弹幕地址", Toast.LENGTH_SHORT).show()
+                    }
+                    "danmaku_logvar" -> {
+                        val ok = com.github.tvbox.osc.mobile.ui.settings.DanmakuServiceConfig
+                            .savePushedLogvar(request.name, request.content)
+                        Toast.makeText(
+                            context,
+                            if (ok) "已保存推送的 LogVar 地址" else "推送的 LogVar 地址无效，未保存",
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     }
                     else -> {
                         page = Page.Tabs

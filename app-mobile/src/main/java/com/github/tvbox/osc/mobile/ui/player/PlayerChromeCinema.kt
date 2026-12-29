@@ -16,6 +16,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -60,6 +61,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
@@ -105,6 +109,13 @@ private val White72 = Color(0xB8FFFFFF)
 private val White55 = Color(0x8CFFFFFF)
 private val White50 = Color(0x80FFFFFF)
 private val Lit = Color(0xFF64B5FF)
+
+/** TV 下控件聚焦描边，手机无涟漪不变 */
+@Composable
+private fun tvFocusIndication(): androidx.compose.foundation.Indication? =
+    if (com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) {
+        com.github.tvbox.osc.mobile.ui.tv.TvFocusIndication(Color(0xFF4FA7FF))
+    } else null
 private val GlassFill = Color(0x75161618)
 private val GlassEdge = Color(0x29FFFFFF)
 private val MenuFill = Color(0xF0242426)
@@ -261,6 +272,7 @@ internal fun CinemaInlineChrome(
 
 @Composable
 internal fun CinemaFullscreenChrome(
+    tvPlayFocus: FocusRequester? = null,
     segmentAction: (@Composable () -> Unit)?,
     session: PlayerSession,
     statusTop: Dp,
@@ -332,6 +344,7 @@ internal fun CinemaFullscreenChrome(
         }
 
         CenterTransport(
+            tvPlayFocus = tvPlayFocus,
             session = session,
             hasPrev = hasPrev,
             hasNext = hasNext,
@@ -535,7 +548,7 @@ internal fun CinemaLockPill(navBottom: Dp, onClick: () -> Unit, modifier: Modifi
             .clip(RoundedCornerShape(999.dp))
             .background(GlassFill)
             .border(0.5.dp, GlassEdge, RoundedCornerShape(999.dp))
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .clickable(interactionSource = source, indication = tvFocusIndication(), onClick = onClick)
             .padding(start = 12.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -630,6 +643,7 @@ private fun Shade() {
 /** 中央三键 */
 @Composable
 private fun CenterTransport(
+    tvPlayFocus: FocusRequester? = null,
     session: PlayerSession,
     hasPrev: Boolean,
     hasNext: Boolean,
@@ -652,7 +666,11 @@ private fun CenterTransport(
                 session.skipBack()
             }
         }
-        Box(Modifier.size(mainBox), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(mainBox)
+                .then(if (tvPlayFocus != null && isBuffering(session)) Modifier.focusRequester(tvPlayFocus).focusable() else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
             if (isBuffering(session)) {
                 CircularProgressIndicator(
                     color = Color.White,
@@ -666,6 +684,7 @@ private fun CenterTransport(
                     if (session.playing) "暂停" else "播放",
                     main,
                     mainBox,
+                    focusRequester = tvPlayFocus,
                 ) { session.togglePlay() }
             }
         }
@@ -691,6 +710,7 @@ private fun CenterGlyph(
     box: Dp,
     enabled: Boolean = true,
     seekLabel: Boolean = false,
+    focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -699,10 +719,11 @@ private fun CenterGlyph(
     Box(
         Modifier
             .peekTooltip(label)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .size(box)
             .pressFeedback(source)
             .clip(CircleShape)
-            .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick),
+            .clickable(interactionSource = source, indication = tvFocusIndication(), enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(icon)) {
@@ -752,7 +773,7 @@ private fun Glyph(
             .size(box)
             .pressFeedback(source)
             .clip(CircleShape)
-            .clickable(interactionSource = source, indication = null, onClick = onClick),
+            .clickable(interactionSource = source, indication = tvFocusIndication(), onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(vector, contentDescription = label, tint = tint, modifier = Modifier.size(icon))
@@ -778,7 +799,7 @@ private fun GlassCircle(
             .clip(CircleShape)
             .background(GlassFill)
             .border(0.5.dp, GlassEdge, CircleShape)
-            .clickable(interactionSource = source, indication = null, onClick = onClick),
+            .clickable(interactionSource = source, indication = tvFocusIndication(), onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(vector, contentDescription = label, tint = tint, modifier = Modifier.size(icon))
@@ -824,7 +845,7 @@ private fun SpeedText(speed: Float, onClick: () -> Unit) {
             .widthIn(min = 44.dp)
             .pressFeedback(source)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .clickable(interactionSource = source, indication = tvFocusIndication(), onClick = onClick)
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -930,6 +951,7 @@ private fun BoxScope.ChromeMenu(
         Box(
             Modifier
                 .matchParentSize()
+                .focusProperties { canFocus = false }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         )
     }

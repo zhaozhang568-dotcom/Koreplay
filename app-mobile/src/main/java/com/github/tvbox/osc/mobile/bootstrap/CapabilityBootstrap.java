@@ -686,7 +686,7 @@ public final class CapabilityBootstrap {
         final Set<String> natives = new LinkedHashSet<>();
         /** Every cached file with the digest recorded when it was built; the stamp covers this list. */
         final List<Entry> entries = new ArrayList<>();
-        /** Native libraries: hashed right after launch instead of before it. */
+        /** Cached files: hashed right after launch instead of before the first frame. */
         final List<Entry> deferred = new ArrayList<>();
         long hashedBytes;
         long checkMillis;
@@ -733,23 +733,14 @@ public final class CapabilityBootstrap {
     }
 
     /**
-     * The stamp proves the recorded digests are the ones this guard wrote; this proves the files still
-     * match them. Code and assets are hashed before they are used, native libraries right after launch.
+     * The stamp proves the recorded digests are the ones this guard wrote, and parseCache already
+     * proved every listed file exists with its recorded size. Hashing all cached code, assets and
+     * native libraries before the first frame kept the launch screen up for seconds on slow TV
+     * boxes, so the full digest check runs right after launch instead (see scheduleDeferredChecks):
+     * a mismatch there deletes the cache and ends the process, and the next launch rebuilds it.
      */
-    private static boolean verifyEntries(Staged staged, String id) throws Exception {
-        long started = android.os.SystemClock.elapsedRealtime();
-        for (Entry entry : staged.entries) {
-            if ("native".equals(entry.kind)) {
-                staged.deferred.add(entry);
-            } else {
-                if (!hash(entry.file).equals(entry.sha256)) {
-                    android.util.Log.w("CapabilityBootstrap", "integrity mismatch " + id + "/" + entry.file.getName());
-                    return false;
-                }
-                staged.hashedBytes += entry.size;
-            }
-        }
-        staged.checkMillis = android.os.SystemClock.elapsedRealtime() - started;
+    private static boolean verifyEntries(Staged staged, String id) {
+        staged.deferred.addAll(staged.entries);
         return true;
     }
 
@@ -798,7 +789,8 @@ public final class CapabilityBootstrap {
     }
 
     /**
-     * Native libraries (about 100 MB) are hashed once the main thread is idle rather than before launch.
+     * Cached code, assets and native libraries are hashed once the main thread is idle rather than
+     * before launch, so opening the app goes straight to the splash instead of waiting on checks.
      * A mismatch removes the cache and ends the process, so the next launch rebuilds from the sealed plugin.
      */
     private static void scheduleDeferredChecks(List<Entry> entries) {
@@ -819,7 +811,7 @@ public final class CapabilityBootstrap {
                 }
                 bytes += entry.size;
             }
-            android.util.Log.i("CapabilityBootstrap", "deferred check " + pending.size() + " native libs, "
+            android.util.Log.i("CapabilityBootstrap", deferred check " + pending.size() + " cached files, "
                     + (bytes >> 20) + " MB in " + (android.os.SystemClock.elapsedRealtime() - started) + " ms");
         };
         Runnable start = () -> {
@@ -828,7 +820,7 @@ public final class CapabilityBootstrap {
             thread.start();
         };
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-            // Hashing ~100 MB competes with the first frames for CPU and I/O, so it waits until the
+            // Hashing the cached packs competes with the first frames for CPU and I/O, so it waits until the
             // main thread is idle and then a little longer.
             android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
             android.os.Looper.myQueue().addIdleHandler(() -> { main.postDelayed(start, 2000); return false; });

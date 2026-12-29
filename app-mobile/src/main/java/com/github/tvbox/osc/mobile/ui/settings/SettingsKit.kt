@@ -54,6 +54,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,7 +71,9 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
@@ -82,6 +85,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -240,8 +244,14 @@ fun SettingsPage(
 ) {
     val wide = settingsWide()
     val maxWidth = if (wide) SettingsWideWidth else ReadableWidth
-    // 有底部按钮时键盘高度由底部栏让出来，内容区再垫一次会把滚动区挤成 0
-    val insets = if (bottomBar == null) Modifier.navigationBarsPadding().imePadding() else Modifier
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    // 有底部按钮时键盘高度由底部栏让出来，内容区再垫一次会把滚动区挤成 0。
+    // TV 键盘是覆盖层，跟着键盘高度垫 imePadding 会让滚动区反复重测、页面一直抖，电视上不垫。
+    val insets = when {
+        bottomBar != null -> Modifier
+        isTv -> Modifier.navigationBarsPadding()
+        else -> Modifier.navigationBarsPadding().imePadding()
+    }
     Column(modifier.fillMaxSize().horizontalSafePadding()) {
         SettingsTopBar(title = title, onBack = onBack, actions = actions)
         when {
@@ -302,7 +312,7 @@ fun SettingsPage(
             Box(
                 Modifier
                     .navigationBarsPadding()
-                    .imePadding()
+                    .then(if (isTv) Modifier else Modifier.imePadding())
                     .readableWidth(if (wide) 720.dp else ReadableWidth)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) { bottomBar() }
@@ -936,6 +946,49 @@ fun SettingsTextField(
     val scheme = MaterialTheme.colorScheme
     val accent = settingsAccent()
     val fill = scheme.onSurface.copy(alpha = 0.06f)
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    // TV：遥控焦点落到输入框不自动弹键盘（键盘覆盖层反复挤压滚动区会让整页抖动），
+    // 先显示成可聚焦的只读框，按确认键才进入编辑弹键盘；焦点离开自动退出编辑。
+    var tvEditing by remember { mutableStateOf(false) }
+    if (isTv && !tvEditing) {
+        var tvFocused by remember { mutableStateOf(false) }
+        val shown = visualTransformation.filter(AnnotatedString(value)).text.text
+        Row(
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(fill)
+                .then(if (tvFocused) Modifier.border(2.5.dp, accent, RoundedCornerShape(12.dp)) else Modifier)
+                .onFocusChanged { tvFocused = it.isFocused }
+                .clickable(enabled = enabled) { tvEditing = true }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leadingIcon != null) {
+                leadingIcon()
+                Spacer(Modifier.width(12.dp))
+            }
+            Text(
+                shown.ifEmpty { placeholder },
+                fontSize = 14.sp,
+                color = if (shown.isEmpty()) scheme.onSurfaceVariant.copy(alpha = 0.7f) else scheme.onSurface,
+                maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (trailingIcon != null) {
+                Spacer(Modifier.width(12.dp))
+                trailingIcon()
+            }
+        }
+        return
+    }
+    val tvFocusRequester = remember { FocusRequester() }
+    var tvEditFocusSeen by remember { mutableStateOf(false) }
+    if (isTv && tvEditing) {
+        LaunchedEffect(Unit) { runCatching { tvFocusRequester.requestFocus() } }
+    }
     TextField(
         value = value,
         onValueChange = onValueChange,
@@ -963,7 +1016,14 @@ fun SettingsTextField(
             unfocusedTrailingIconColor = scheme.onSurfaceVariant,
         ),
         shape = RoundedCornerShape(12.dp),
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().then(
+            if (!isTv) Modifier else Modifier
+                .focusRequester(tvFocusRequester)
+                .onFocusChanged {
+                    if (it.isFocused) tvEditFocusSeen = true
+                    else if (tvEditFocusSeen) tvEditing = false
+                },
+        ),
     )
 }
 

@@ -398,7 +398,7 @@ fun SettingsScreen(
         val tailGroups: @Composable () -> Unit = {
             SettingsGroup("其他") {
                 ExtensionRows("其他", before = true)
-                SettingsRow(icon = Icons.Rounded.Tune, iconColor = SettingsTint.Green, title = "插件管理",
+                if (!tvMode) SettingsRow(icon = Icons.Rounded.Tune, iconColor = SettingsTint.Green, title = "插件管理",
                     value = installedPluginCount?.let { "$it 个已安装 · 独立更新" } ?: "读取中…",
                     onClick = guard(onPluginManager),
                 )

@@ -564,7 +564,7 @@ internal fun DanmakuSearchSheet(
                         }
                     }.awaitAll().flatten()
                 }
-                // 降级链：选中的源搜不到（本地预置没部署连不上/空结果）时，
+                // 降级链：选中的源搜不到（连不上/空结果）时，
                 // 按优先级依次试还没试过的源，直到有结果，不让死地址压住后面
                 if (results.isEmpty()) {
                     for (api in apiSources.filter { it.id !in selectedApiIds }) {

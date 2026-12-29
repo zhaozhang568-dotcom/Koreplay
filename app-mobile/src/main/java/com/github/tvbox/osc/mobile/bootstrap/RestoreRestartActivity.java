@@ -19,6 +19,7 @@ import java.util.List;
 public final class RestoreRestartActivity extends Activity {
     private static final String PROCESS_SUFFIX = ":restore_restart";
     private static final String EXTRA_PREVIOUS_PID = "previous_process_id";
+    private static final String EXTRA_SKIP_SPLASH = "skip_splash_once";
 
     public static boolean isRestartProcess(Context context) {
         String expected = context.getPackageName() + PROCESS_SUFFIX;
@@ -45,9 +46,14 @@ public final class RestoreRestartActivity extends Activity {
     }
 
     public static void restart(Context context) {
+        restart(context, false);
+    }
+
+    public static void restart(Context context, boolean skipSplashOnce) {
         Intent intent = new Intent(context, RestoreRestartActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra(EXTRA_PREVIOUS_PID, Process.myPid());
+                .putExtra(EXTRA_PREVIOUS_PID, Process.myPid())
+                .putExtra(EXTRA_SKIP_SPLASH, skipSplashOnce);
         context.startActivity(intent);
     }
 
@@ -63,7 +69,8 @@ public final class RestoreRestartActivity extends Activity {
         Intent intent = new Intent(this, MainActivity.class)
                 .setAction(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra(EXTRA_SKIP_SPLASH, getIntent().getBooleanExtra(EXTRA_SKIP_SPLASH, false));
         startActivity(intent);
         finish();
         Process.killProcess(Process.myPid());

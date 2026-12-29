@@ -8,6 +8,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -196,11 +197,13 @@ internal fun DramaTab(
     text: String, selected: Boolean, palette: DramaPalette, onClick: () -> Unit,
     modifier: Modifier = Modifier, badge: String = "",
 ) {
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    val tvIndication = LocalIndication.current
     val color by animateColorAsState(if (selected) palette.text else palette.secondary, label = "dramaTab")
     val indicator by animateColorAsState(if (selected) palette.accent else Color.Transparent, label = "dramaTabIndicator")
     Column(
         modifier.fillMaxHeight()
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = if (isTv) tvIndication else null, onClick = onClick)
             .padding(horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {

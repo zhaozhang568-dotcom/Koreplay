@@ -39,8 +39,6 @@ public class DanmakuApi {
     private static final int EPISODE_QUERY_EMPTY = 1;
     private static final Handler handler = new Handler(Looper.getMainLooper());
     private static final AtomicInteger searchSeq = new AtomicInteger();
-    /** 预置本地弹幕地址：没部署 Node 项目时靠降级链自动改用接口/LogVar，不压住后面两处。 */
-    public static final String PRESET_LOCAL_DANMAKU = "http://127.0.0.1:9321";
     private static final long LOCAL_TIMEOUT = TimeUnit.SECONDS.toMillis(3);
     private static final long LOCAL_UNAVAILABLE_TTL = TimeUnit.MINUTES.toMillis(5);
     /** 本会话内连不上的本地地址及标记时间，避免每集反复等它超时。 */
@@ -528,10 +526,10 @@ public class DanmakuApi {
 
     /**
      * 弹幕降级链（播放自动匹配与手动搜索一致）：
-     * 1) 影视车弹幕框（danmaku_shell_base）填的地址，未填过时预置本地地址；
+     * 1) 壳子弹幕框（danmaku_shell_base）填的地址，不预置、没填就是空；
      * 2) 接口自带弹幕地址（ApiConfig.getDanmaku()）；
      * 3) 下方 LogVar 列表第一个。
-     * 前一处连不上/超时/空结果依次试下一处，预置本地地址没部署也不会压住后面两处。
+     * 前一处连不上/超时/空结果依次试下一处。
      */
     private static String getApiUrl() {
         List<String> candidates = candidateApiUrls();
@@ -558,13 +556,9 @@ public class DanmakuApi {
     }
 
     private static String shellApiUrl() {
+        // 不预置地址：没填就是空，降级链走接口自带/LogVar；已填的不覆盖
         String shell = Hawk.get("danmaku_shell_base", null);
-        if (shell == null) {
-            // 从未填过：预置本地弹幕地址，用户已填的不覆盖；用户主动清空会存空串，不再预置
-            Hawk.put("danmaku_shell_base", PRESET_LOCAL_DANMAKU);
-            return PRESET_LOCAL_DANMAKU;
-        }
-        return shell.trim();
+        return shell == null ? "" : shell.trim();
     }
 
     public static boolean isLocalUrl(String url) {

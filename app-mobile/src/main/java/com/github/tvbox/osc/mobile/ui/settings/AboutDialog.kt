@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import com.github.tvbox.osc.mobile.ui.tv.LocalTvMode
 
 private const val ProjectUrl = "https://github.com/zhaozhang568-dotcom/Koreplay"
 private const val SiteUrl = "https://yingshiche.pages.dev/"
@@ -94,6 +95,7 @@ internal fun AboutDialog(
         }
     }
 
+    val tv = LocalTvMode.current
     SettingsFormDialog(
         icon = Icons.Rounded.Info,
         iconColor = SettingsTint.Blue,
@@ -102,43 +104,32 @@ internal fun AboutDialog(
         dismissText = null,
         onConfirm = onDismiss,
         onDismiss = onDismiss,
-        header = { AboutHero(version) },
+        header = { AboutHero(version, compact = tv) },
+        compact = tv,
     ) {
-        // 链接
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(18.dp)),
-        ) {
-            AboutLinkRow(Icons.Rounded.Public, SettingsTint.Teal, "官网主页", SiteUrl.removePrefix("https://")) { openLink(SiteUrl) }
-            SettingsDivider(start = 60.dp)
-            AboutLinkRow(Icons.Rounded.Code, SettingsTint.Indigo, "项目主页", "源码、下载与更新日志") { openLink(ProjectUrl) }
-            SettingsDivider(start = 60.dp)
-            AboutLinkRow(Icons.Rounded.SystemUpdate, SettingsTint.Green, "在线更新", updateState) { checkUpdate() }
+        if (tv) {
+            // TV 一屏版：左链接与协议、右提醒，整屏看完不滚动
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AboutLinks(updateState, openLink, checkUpdate, compact = true)
+                    AboutLicenseCard(
+                        onLicense = { openLink("$ProjectUrl/blob/main/LICENSE") },
+                        onNotice = { openLink("$ProjectUrl/blob/main/NOTICE") },
+                        compact = true,
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AboutHints(compact = true)
+                }
+            }
+            return@SettingsFormDialog
         }
-
-        // 开源协议
+        AboutLinks(updateState, openLink, checkUpdate)
         AboutLicenseCard(
             onLicense = { openLink("$ProjectUrl/blob/main/LICENSE") },
             onNotice = { openLink("$ProjectUrl/blob/main/NOTICE") },
         )
-
-        SettingsFormHint(
-            "保留版权与署名，按协议提供完整对应源码、标注修改并履行同许可义务。修改版提供远程网络交互时，须按协议向用户提供源码。请勿抹去作者署名、违规闭源分发或冒充官方。",
-            icon = Icons.Rounded.Description,
-            tags = listOf("分发须知"),
-        )
-        SettingsFormHint(
-            "本应用不提供影视内容或影视源。请合法使用内容，谨慎添加第三方接口与扩展，保护账号和隐私。软件按现状提供，详细说明见「免责声明」及协议全文。",
-            icon = Icons.Rounded.VerifiedUser,
-            tags = listOf("使用提醒"),
-        )
-        SettingsFormHint(
-            "追更同步使用 Trakt 的账号与观看记录接口。影视车 uses Trakt but is not endorsed or certified by Trakt.",
-            icon = Icons.Rounded.CloudSync,
-            tags = listOf("第三方服务"),
-        )
+        AboutHints()
         Text(
             "© 2027 尘醉流年",
             fontSize = 11.sp,
@@ -149,9 +140,56 @@ internal fun AboutDialog(
     }
 }
 
+
+@Composable
+private fun AboutLinks(updateState: String, openLink: (String) -> Unit, checkUpdate: () -> Unit, compact: Boolean = false) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(18.dp)),
+    ) {
+        AboutLinkRow(Icons.Rounded.Public, SettingsTint.Teal, "官网主页", SiteUrl.removePrefix("https://"), compact) { openLink(SiteUrl) }
+        SettingsDivider(start = if (compact) 48.dp else 60.dp)
+        AboutLinkRow(Icons.Rounded.Code, SettingsTint.Indigo, "项目主页", "源码、下载与更新日志", compact) { openLink(ProjectUrl) }
+        SettingsDivider(start = if (compact) 48.dp else 60.dp)
+        AboutLinkRow(Icons.Rounded.SystemUpdate, SettingsTint.Green, "在线更新", updateState, compact) { checkUpdate() }
+    }
+}
+
+@Composable
+private fun AboutHints(compact: Boolean = false) {
+    // compact 时说明卡片由外层 Column 间距排布，这里逐张放
+    SettingsFormHint(
+        "保留版权与署名，按协议提供完整对应源码、标注修改并履行同许可义务。修改版提供远程网络交互时，须按协议向用户提供源码。请勿抹去作者署名、违规闭源分发或冒充官方。",
+        icon = Icons.Rounded.Description,
+        tags = listOf("分发须知"),
+        compact = compact,
+    )
+    SettingsFormHint(
+        "本应用不提供影视内容或影视源。请合法使用内容，谨慎添加第三方接口与扩展，保护账号和隐私。软件按现状提供，详细说明见「免责声明」及协议全文。",
+        icon = Icons.Rounded.VerifiedUser,
+        tags = listOf("使用提醒"),
+        compact = compact,
+    )
+    SettingsFormHint(
+        "追更同步使用 Trakt 的账号与观看记录接口。影视车 uses Trakt but is not endorsed or certified by Trakt.",
+        icon = Icons.Rounded.CloudSync,
+        tags = listOf("第三方服务"),
+        compact = compact,
+    )
+    if (compact) Text(
+        "© 2027 尘醉流年",
+        fontSize = 11.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
 /** 头图：应用图标、名字、版本胶囊和一句介绍，居中 */
 @Composable
-private fun AboutHero(version: String) {
+private fun AboutHero(version: String, compact: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val icon = remember(context) {
@@ -163,6 +201,32 @@ private fun AboutHero(version: String) {
             drawable.draw(canvas)
             bitmap.asImageBitmap()
         }.getOrNull()
+    }
+    if (compact) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(scheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (icon != null) Image(icon, contentDescription = null, modifier = Modifier.size(48.dp))
+                else Icon(Icons.Rounded.Info, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("影视车", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = scheme.onSurface)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (version.isBlank()) "开发版" else "版本 $version",
+                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary,
+                        modifier = Modifier.clip(CircleShape).background(scheme.primary.copy(alpha = 0.10f)).padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+                Text("基于 Koreplay 二次开发 · 面向 Android 手机、平板与电视的原生媒体播放器", fontSize = 11.5.sp, color = scheme.onSurfaceVariant)
+            }
+        }
+        return
     }
     Column(Modifier.fillMaxWidth().padding(start = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -212,21 +276,21 @@ private fun AboutHero(version: String) {
 }
 
 @Composable
-private fun AboutLinkRow(icon: ImageVector, color: Color, title: String, detail: String, onClick: () -> Unit) {
+private fun AboutLinkRow(icon: ImageVector, color: Color, title: String, detail: String, compact: Boolean = false, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(start = 14.dp, end = 14.dp, top = 13.dp, bottom = 13.dp),
+            .padding(start = 12.dp, end = 12.dp, top = if (compact) 8.dp else 13.dp, bottom = if (compact) 8.dp else 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingsIconTile(icon, color, 32.dp)
-        Spacer(Modifier.width(14.dp))
+        SettingsIconTile(icon, color, if (compact) 26.dp else 32.dp)
+        Spacer(Modifier.width(if (compact) 10.dp else 14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = scheme.onSurface)
+            Text(title, fontSize = if (compact) 13.sp else 14.5.sp, fontWeight = FontWeight.Medium, color = scheme.onSurface)
             Spacer(Modifier.height(2.dp))
-            Text(detail, fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, fontSize = if (compact) 11.sp else 12.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "打开$title", tint = scheme.onSurfaceVariant.copy(alpha = 0.55f), modifier = Modifier.size(17.dp))
@@ -234,27 +298,27 @@ private fun AboutLinkRow(icon: ImageVector, color: Color, title: String, detail:
 }
 
 @Composable
-private fun AboutLicenseCard(onLicense: () -> Unit, onNotice: () -> Unit) {
+private fun AboutLicenseCard(onLicense: () -> Unit, onNotice: () -> Unit, compact: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(scheme.onSurface.copy(alpha = 0.035f))
-            .padding(16.dp),
+            .padding(if (compact) 12.dp else 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("开源协议", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, modifier = Modifier.weight(1f))
+            Text("开源协议", fontSize = if (compact) 13.sp else 14.5.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, modifier = Modifier.weight(1f))
             SettingsBadge("AGPL-3.0", color = SettingsTint.Green)
         }
         Spacer(Modifier.height(6.dp))
         Text(
             "本项目采用 AGPL-3.0 开源协议。上游代码与第三方组件遵循各自许可，详见「版权与来源声明」。",
-            fontSize = 12.5.sp,
-            lineHeight = 18.sp,
+            fontSize = if (compact) 11.sp else 12.5.sp,
+            lineHeight = if (compact) 15.sp else 18.sp,
             color = scheme.onSurfaceVariant,
         )
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(top = if (compact) 8.dp else 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SettingsFormChip(Icons.Rounded.Description, "协议全文", onClick = onLicense)
             SettingsFormChip(Icons.Rounded.VerifiedUser, "版权与来源声明", onClick = onNotice)
         }

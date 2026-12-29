@@ -80,7 +80,14 @@ class DetailViewModel : ViewModel() {
                 SourceHealthStore.record(key, HealthEvent.PLAY, success = false)
             }
         }
-        return recover(current, positionMs.coerceAtLeast(0L))
+        return try {
+            recover(current, positionMs.coerceAtLeast(0L))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            _state.update { it.copy(searchingFallback = false, message = "播放失败，自动换源出错，请手动选择站源") }
+            false
+        }
     }
 
     private fun recover(current: DetailUiState, positionMs: Long): Boolean {
@@ -567,7 +574,18 @@ class DetailViewModel : ViewModel() {
                 android.util.Log.i("MobileVodClick", "detail-request=start source=$sourceKey id=$vodId")
                 val source = SourceViewModel().apply { setResolvePushDetails(false) }
                 val detailStartedAt = System.currentTimeMillis()
-                val xml = replacement?.xml ?: source.detailResult.request { withContext(Dispatchers.IO) { source.getDetail(sourceKey, vodId) } }
+                // 电视盒子脚本源冷启动慢、站源请求又串行排队，首次详情容易超时
+                // 返回空（手机快撞不上）：空结果自动再试一次，脚本已热、队列已清，
+                // 第二次通常能回来；有明确提示（msg）时不重试。
+                var xml = replacement?.xml ?: source.detailResult.request(45_000L) { withContext(Dispatchers.IO) { source.getDetail(sourceKey, vodId) } }
+                if (replacement == null && xml?.movie?.videoList?.firstOrNull() == null &&
+                    xml?.msg.isNullOrBlank() && requestId == detailRequestId
+                ) {
+                    val retrySource = SourceViewModel().apply { setResolvePushDetails(false) }
+                    xml = retrySource.detailResult.request(45_000L) {
+                        withContext(Dispatchers.IO) { retrySource.getDetail(sourceKey, vodId) }
+                    } ?: xml
+                }
                 if (requestId != detailRequestId) return@launch
                 val video = xml?.movie?.videoList?.firstOrNull()
                 if (replacement == null) {
@@ -584,7 +602,9 @@ class DetailViewModel : ViewModel() {
                 if (video == null) {
                     val message = detailNotice ?: "详情加载失败，检查接口或网络"
                     _state.update { it.copy(phase = LoadPhase.Error, detailLoading = false, message = message) }
-                    if (openingItem != null && detailNotice == null) onError?.invoke(message)
+                    if (openingItem != null && detailNotice == null) {
+                        try { onError?.invoke(message) } catch (_: Throwable) { }
+                    }
                     return@launch
                 }
                 // push:// 和直链兜底可能已改用另一站点，播放器、历史必须跟随实际解析源。
@@ -771,7 +791,9 @@ class DetailViewModel : ViewModel() {
                 android.util.Log.e("MobileVodClick", "detail-request=failed source=$sourceKey id=$vodId", e)
                 val message = "详情加载失败，检查接口或网络"
                 _state.update { it.copy(phase = LoadPhase.Error, detailLoading = false, message = message) }
-                if (openingItem != null) onError?.invoke(message)
+                if (openingItem != null) {
+                    try { onError?.invoke(message) } catch (_: Throwable) { }
+                }
             } finally {
                 if (requestId == detailRequestId) _openingItem.value = null
             }
@@ -814,7 +836,7 @@ class DetailViewModel : ViewModel() {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 _state.update { it.copy(recommendLoading = false, recommendMessage = "推荐加载失败，请重试") }
             }
         }
@@ -881,7 +903,7 @@ class DetailViewModel : ViewModel() {
                 .map { video -> video.toVodItem(sourceKey) }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             emptyList()
         }
         if (items.isEmpty() || mySession != quickSession) return
@@ -915,8 +937,14 @@ class DetailViewModel : ViewModel() {
         }
 
     fun selectSource(index: Int) {
-        resetFallback()
-        switchLine(index)
+        try {
+            resetFallback()
+            switchLine(index)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            _state.update { it.copy(resolving = false, message = "切换线路失败，请重试") }
+        }
     }
 
     private fun switchLine(index: Int) {
@@ -1165,6 +1193,18 @@ class DetailViewModel : ViewModel() {
      * 换过去播同一集并恢复进度；新源再失败继续换下一个，最多试 5 个站源。
      */
     fun autoSwitchSourceOnFailure(failed: PlayRequest, position: Long, failedEpisodeIndex: Int = -1): Boolean {
+        return try {
+            autoSwitchSourceOnFailureInner(failed, position, failedEpisodeIndex)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            autoSwitching = false
+            _state.update { it.copy(message = "播放失败，自动换源出错，请手动选择站源") }
+            false
+        }
+    }
+
+    private fun autoSwitchSourceOnFailureInner(failed: PlayRequest, position: Long, failedEpisodeIndex: Int): Boolean {
         if (!PlaybackPrefs.autoSwitchSource) return false
         if (failed.isLive || failed.audioOnly) return false
         val current = _state.value

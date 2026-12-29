@@ -342,39 +342,7 @@ private fun DramaFeed(
             Box(Modifier.fillMaxSize()) {
             VerticalPager(
                 state = pager,
-                modifier = Modifier.fillMaxSize().then(
-                    if (!isTv) Modifier else Modifier
-                        .focusProperties {
-                            left = tvRailFocus
-                            if (feedLandscape) right = tvPanelFocus
-                        }
-                        .focusRequester(feedFocus)
-                        .onFocusChanged { feedFocused = it.isFocused }
-                        .focusable()
-                        .onPreviewKeyEvent { event ->
-                            // 焦点在右侧面板时方向键归面板内移动，不能被舞台抢去切剧
-                            if (!feedFocused || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            when (event.key) {
-                                Key.DirectionDown -> {
-                                    val next = (pager.settledPage + 1).coerceAtMost(state.feed.lastIndex)
-                                    if (next != pager.settledPage) feedScope.launch { pager.animateScrollToPage(next) }
-                                    true
-                                }
-                                Key.DirectionUp -> {
-                                    val prev = (pager.settledPage - 1).coerceAtLeast(0)
-                                    if (prev != pager.settledPage) feedScope.launch { pager.animateScrollToPage(prev) }
-                                    true
-                                }
-                                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                                    if (!feedFocused) return@onPreviewKeyEvent false
-                                    val item = state.feed.getOrNull(pager.settledPage)
-                                    val detail = item?.let { state.feedDetails[it.key] }
-                                    if (detail != null) { onOpenPlayer(detail, 0); true } else false
-                                }
-                                else -> false
-                            }
-                        }
-                ),
+                modifier = Modifier.fillMaxSize(),
                 beyondViewportPageCount = 1,
                 key = { index -> state.feed[index].key },
             ) { index ->
@@ -414,10 +382,45 @@ private fun DramaFeed(
                     }
                 }
             }
-            // 舞台聚焦时给中间区域描边，光标不再凭空消失
-            if (isTv && feedLandscape && feedFocused) {
-                Box(Modifier.fillMaxSize().padding(start = railInset + 6.dp, end = 386.dp, top = 6.dp, bottom = 6.dp)
-                    .border(3.dp, DramaAccent, RoundedCornerShape(16.dp)))
+            // TV 舞台独立焦点靶：焦点请求不能落到翻页容器上（会滑进右侧面板
+            // 没描边的封面/标题点击区，光标看不见）。靶在舞台中央，聚焦时
+            // 整个舞台粗描边+底色，上下切剧、确认进全集、左右三区互跳。
+            if (isTv) {
+                if (feedFocused) {
+                    Box(Modifier.fillMaxSize()
+                        .padding(start = railInset + 4.dp, end = if (feedLandscape) 384.dp else 4.dp, top = 4.dp, bottom = 4.dp)
+                        .background(DramaAccent.copy(alpha = .08f), RoundedCornerShape(16.dp))
+                        .border(4.dp, DramaAccent, RoundedCornerShape(16.dp)))
+                }
+                Box(Modifier.align(Alignment.Center).size(width = 200.dp, height = 120.dp)
+                    .focusProperties {
+                        left = tvRailFocus
+                        if (feedLandscape) right = tvPanelFocus
+                    }
+                    .focusRequester(feedFocus)
+                    .onFocusChanged { feedFocused = it.isFocused }
+                    .focusable()
+                    .onPreviewKeyEvent { event ->
+                        if (!feedFocused || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (event.key) {
+                            Key.DirectionDown -> {
+                                val next = (pager.settledPage + 1).coerceAtMost(state.feed.lastIndex)
+                                if (next != pager.settledPage) feedScope.launch { pager.animateScrollToPage(next) }
+                                true
+                            }
+                            Key.DirectionUp -> {
+                                val prev = (pager.settledPage - 1).coerceAtLeast(0)
+                                if (prev != pager.settledPage) feedScope.launch { pager.animateScrollToPage(prev) }
+                                true
+                            }
+                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                val item = state.feed.getOrNull(pager.settledPage)
+                                val detail = item?.let { state.feedDetails[it.key] }
+                                if (detail != null) { onOpenPlayer(detail, 0); true } else false
+                            }
+                            else -> false
+                        }
+                    })
             }
             }
         }
@@ -482,8 +485,8 @@ private fun DramaSideRail(
                     .then(if (selected && tvRailFocus != null) Modifier.focusRequester(tvRailFocus) else Modifier)
                     .onFocusChanged { focused = it.isFocused }
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (focused) Color.White.copy(alpha = .16f) else Color.Transparent)
-                    .border(if (focused) 2.5.dp else 0.dp, if (focused) DramaAccent else Color.Transparent, RoundedCornerShape(12.dp))
+                    .background(if (focused) DramaAccent.copy(alpha = .28f) else Color.Transparent)
+                    .border(if (focused) 3.5.dp else 0.dp, if (focused) DramaAccent else Color.Transparent, RoundedCornerShape(12.dp))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = if (isTv) tvIndication else null) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick()
                 }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -499,8 +502,8 @@ private fun DramaSideRail(
             Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)
                 .onFocusChanged { sourceFocused = it.isFocused }
                 .clip(RoundedCornerShape(12.dp))
-                .background(if (sourceFocused) Color.White.copy(alpha = .16f) else Color.Transparent)
-                .border(if (sourceFocused) 2.5.dp else 0.dp, if (sourceFocused) DramaAccent else Color.Transparent, RoundedCornerShape(12.dp))
+                .background(if (sourceFocused) DramaAccent.copy(alpha = .28f) else Color.Transparent)
+                .border(if (sourceFocused) 3.5.dp else 0.dp, if (sourceFocused) DramaAccent else Color.Transparent, RoundedCornerShape(12.dp))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = if (isTv) tvIndication else null, onClick = onSources)
                 .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.width(42.dp).height(27.dp).clip(RoundedCornerShape(9.dp)).background(Brush.horizontalGradient(DramaGradient)),

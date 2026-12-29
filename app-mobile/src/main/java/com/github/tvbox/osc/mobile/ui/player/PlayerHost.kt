@@ -689,10 +689,11 @@ fun PlayerHost(
         // TV 播放框选中态：整框描边，中心有一块常驻焦点靶，
         // 方向键从选集/页签移到播放框，确认键进全屏（全屏时确认键开关控件）。
         if (isTv && !pip && !locked) {
-            if (tvPlayerFocused) {
+            // 全屏不画描边：整屏蓝边碍眼，焦点仍在播放框，确认键开关控件
+            if (tvPlayerFocused && !fullscreen) {
                 Box(
                     Modifier.fillMaxSize()
-                        .border(3.dp, Color(0xFF4FA7FF), RoundedCornerShape(if (fullscreen) 0.dp else 8.dp)),
+                        .border(3.dp, Color(0xFF4FA7FF), RoundedCornerShape(8.dp)),
                 )
             }
             Box(

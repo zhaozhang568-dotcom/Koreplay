@@ -40,8 +40,11 @@ class MobileApp : App() {
     override fun attachBaseContext(base: android.content.Context) {
         super.attachBaseContext(base)
         if (RestoreRestartActivity.isRestartProcess(base)) return
+        // TV 首次部署：后台部署，界面先播启动视频再出部署提示页，不同步卡白色启动页。
+        if (com.github.tvbox.osc.mobile.bootstrap.FirstDeploy.beginIfNeeded(this)) return
         try {
             com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.install(this)
+            com.github.tvbox.osc.mobile.bootstrap.FirstDeploy.markAttempted(this)
         } catch (error: Exception) {
             ReleaseIntegrity.recordFailure("准备启动组件和插件", "启动组件加载失败", error)
         } catch (error: LinkageError) {
@@ -51,6 +54,11 @@ class MobileApp : App() {
 
     override fun onCreate() {
         if (RestoreRestartActivity.isRestartProcess(this)) return
+        // 首次部署未完：其余初始化等部署完成重启进程后再走，避免用到未挂载的插件。
+        if (com.github.tvbox.osc.mobile.bootstrap.FirstDeploy.isPending()) {
+            com.github.tvbox.osc.mobile.bootstrap.FirstDeploy.markAppInitSkipped()
+            return
+        }
         if (ReleaseIntegrity.failure != null) return
         if (!ReleaseIntegrity.initialize(this)) return
         ExecutionGuard.install { ReleaseIntegrity.requireCapability(it) }

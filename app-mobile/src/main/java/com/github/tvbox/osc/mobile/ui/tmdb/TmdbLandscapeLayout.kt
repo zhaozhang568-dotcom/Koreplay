@@ -70,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -149,6 +150,13 @@ internal fun TmdbLandscapeLayout(
     val playFocusRequester = remember { FocusRequester() }
     val bodyFocusRequester = remember { FocusRequester() }
     LaunchedEffect(isTv) { if (isTv) { delay(120); runCatching { playFocusRequester.requestFocus() } } }
+    var tvPageHasFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(isTv, tvPageHasFocus) {
+        if (isTv && !tvPageHasFocus) {
+            delay(700)
+            runCatching { playFocusRequester.requestFocus() }
+        }
+    }
     val scroll = rememberScrollState()
     // 首屏就是整屏：只有画面和信息，下滑才出现分区；TV 缩小英雄区露出下方选集。
     val heroHeight = if (isTv) (screenHeight * .82f).coerceAtLeast(280.dp) else screenHeight.coerceAtLeast(300.dp)
@@ -160,7 +168,8 @@ internal fun TmdbLandscapeLayout(
     var previewHasFrame by remember(sharp) { mutableStateOf(false) }
     val previewActive = previewEnabled && scroll.value <= heroPx / 4 && !scroll.isScrollInProgress
     val previewTrailer = rememberPreviewTrailer(trailers, previewEnabled)
-    Box(Modifier.fillMaxSize().background(Canvas)) {
+    Box(Modifier.fillMaxSize().background(Canvas)
+        .then(if (isTv) Modifier.onFocusChanged { tvPageHasFocus = it.hasFocus } else Modifier)) {
         // ---------- 固定背景 ----------
         Crossfade(sharp, animationSpec = tween(500), label = "tmdbBackdrop") { url ->
             Box(Modifier.fillMaxSize()) {

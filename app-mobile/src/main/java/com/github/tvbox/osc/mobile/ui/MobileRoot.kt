@@ -202,6 +202,8 @@ import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.ui.text.style.TextOverflow
 import com.github.tvbox.osc.util.HawkConfig
 import com.orhanobut.hawk.Hawk
@@ -1837,24 +1839,34 @@ fun MobileRoot() {
                     // TV 版单行顶栏：Logo + 胶囊导航 + 时钟，占位排版不遮内容；
                     // 只留首页/频道/短剧/设置等必要入口，Emby 和音乐电视上没用不显示。
                     if (tvMode && showNav) {
+                        // FeiPlay-TV 式顶栏胶囊：首页/频道/短剧/搜索/收藏/历史/听书/设置。
+                        // 搜索/收藏/历史是独立 Page，借顶栏直达；听书保留（扩展 tab 直出不走过滤）。
                         com.github.tvbox.osc.mobile.ui.tv.TvTopNav(
-                            // TV白名单直出：听书是扩展tab，TV独立数据里源未归类/导航隐藏配置会把它过滤掉，
-                            // 顶栏只剩四项。TV固定五项不走availableTabs过滤，进听书页无源时页面内有引导。
-                            entries = Tab.all.filter { it.key in setOf("home", "channel", "shortDrama", "settings", "ext:audio.main") }
-                                .sortedBy { listOf("home", "channel", "shortDrama", "ext:audio.main", "settings").indexOf(it.key) }
-                                .map { entry ->
-                                com.github.tvbox.osc.mobile.ui.tv.TvNavEntry(
-                                    key = entry.key,
-                                    label = entry.label,
-                                    icon = entry.icon,
-                                    activeIcon = entry.activeIcon,
-                                )
+                            entries = buildList {
+                                Tab.all.filter { it.key in setOf("home", "channel", "shortDrama") }
+                                    .sortedBy { listOf("home", "channel", "shortDrama").indexOf(it.key) }
+                                    .forEach { entry ->
+                                        add(com.github.tvbox.osc.mobile.ui.tv.TvNavEntry(entry.key, entry.label, entry.icon, entry.activeIcon))
+                                    }
+                                add(com.github.tvbox.osc.mobile.ui.tv.TvNavEntry("page:search", "搜索", Icons.Rounded.Search, Icons.Rounded.Search))
+                                add(com.github.tvbox.osc.mobile.ui.tv.TvNavEntry("page:favorite", "收藏", Icons.Rounded.Favorite, Icons.Rounded.Favorite))
+                                add(com.github.tvbox.osc.mobile.ui.tv.TvNavEntry("page:history", "历史", Icons.Rounded.History, Icons.Rounded.History))
+                                Tab.all.filter { it.key in setOf("ext:audio.main", "settings") }
+                                    .sortedBy { listOf("ext:audio.main", "settings").indexOf(it.key) }
+                                    .forEach { entry ->
+                                        add(com.github.tvbox.osc.mobile.ui.tv.TvNavEntry(entry.key, entry.label, entry.icon, entry.activeIcon))
+                                    }
                             },
                             selectedKey = tab.key,
                             onSelect = { key ->
-                                Tab.all.firstOrNull { it.key == key }?.let { target ->
-                                    startupNavigationResolved = true
-                                    tab = target
+                                when (key) {
+                                    "page:search" -> { searchVm.clearInput(); navForward = true; page = Page.Search }
+                                    "page:favorite" -> { libraryVm.loadFavorites(); navForward = true; page = Page.Favorite }
+                                    "page:history" -> { libraryVm.loadHistory(); navForward = true; page = Page.History }
+                                    else -> Tab.all.firstOrNull { it.key == key }?.let { target ->
+                                        startupNavigationResolved = true
+                                        tab = target
+                                    }
                                 }
                             },
                         )

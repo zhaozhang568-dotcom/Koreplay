@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.ViewWeek
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -121,6 +122,7 @@ fun SettingsScreen(
         .collectAsStateWithLifecycle()
     var cacheSize by remember { mutableStateOf<String?>(null) }
     var showDisclaimer by remember { mutableStateOf(false) }
+    var showQrSync by remember { mutableStateOf(false) }
     var showKeepAlive by remember { mutableStateOf(false) }
     var keepAliveVersion by remember { mutableStateOf(0) }
     var showDoh by remember { mutableStateOf(false) }
@@ -270,6 +272,10 @@ fun SettingsScreen(
                     value = if (tmdbConfigured) "已配置" else "未配置",
                     onClick = guard(onTmdbConfig),
                     divider = hasTrailing("内容源"),
+                )
+                SettingsRow(icon = Icons.Rounded.QrCodeScanner, iconColor = SettingsTint.Blue, title = "扫码同步密钥",
+                    subtitle = if (tvMode) "用手机扫码，把 TMDB/MDBList/Trakt 同步到电视" else "扫电视二维码，把 TMDB/MDBList/Trakt 同步到电视",
+                    onClick = guard { showQrSync = true },
                 )
                 ExtensionRows("内容源", before = false)
             }
@@ -507,6 +513,9 @@ fun SettingsScreen(
                 }
             },
         )
+    }
+    if (showQrSync) {
+        com.github.tvbox.osc.mobile.ui.tv.TvQrSyncDialog(isTv = tvMode, onDismiss = { showQrSync = false })
     }
     if (showDisclaimer) {
         DisclaimerDialog(onDismiss = { showDisclaimer = false })

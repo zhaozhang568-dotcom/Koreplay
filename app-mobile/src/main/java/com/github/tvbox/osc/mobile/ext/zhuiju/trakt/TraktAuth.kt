@@ -387,6 +387,36 @@ object TraktAuth {
         _state.value = TraktAuthState.Failed(message)
     }
 
+    /** 扫码同步导出：手机端把已连接的 Trakt 令牌和账号打包给电视（局域网加密直传）。 */
+    @Synchronized fun exportForSync(): JSONObject? {
+        val current = tokens ?: return null
+        return JSONObject()
+            .put("tokens", current.toJson())
+            .put("user", user?.toJson() ?: JSONObject())
+    }
+
+    /** 扫码同步导入：电视端写入手机同步过来的 Trakt 令牌并立即生效。 */
+    @Synchronized fun importFromSync(json: JSONObject): Boolean {
+        val imported = json.optJSONObject("tokens")
+            ?.let { runCatching { TraktTokens.fromJson(it) }.getOrNull() } ?: return false
+        val account = json.optJSONObject("user")
+            ?.let { runCatching { TraktUser.fromJson(it) }.getOrNull() }
+            ?.takeIf { it.username.isNotEmpty() }
+        generation.incrementAndGet()
+        deviceJob?.cancel()
+        exchangeJob?.cancel()
+        clearPending()
+        saveTokens(imported)
+        if (account != null) {
+            Hawk.put(KEY_USER, account.toJson().toString())
+            TraktSync.onConnected(account.username)
+        }
+        readyForSync = true
+        _state.value = TraktAuthState.Connected(account ?: TraktUser("", null, null, false, null))
+        TraktSync.requestSync(force = true)
+        return true
+    }
+
     private fun saveTokens(value: TraktTokens) {
         tokens = value
         Hawk.put(KEY_TOKENS, value.toJson().toString())

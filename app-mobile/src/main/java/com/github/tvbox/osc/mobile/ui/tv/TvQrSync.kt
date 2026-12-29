@@ -1,0 +1,579 @@
+package com.github.tvbox.osc.mobile.ui.tv
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.ImageFormat
+import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.media.ImageReader
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Base64
+import android.view.Surface
+import android.view.TextureView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import com.github.tvbox.osc.mobile.ext.zhuiju.trakt.TraktAuth
+import com.github.tvbox.osc.mobile.ext.zhuiju.trakt.TraktConfig
+import com.github.tvbox.osc.mobile.tmdb.TmdbStore
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeWriter
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URL
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+/**
+ * 手机 -> 电视扫码同步密钥。
+ *
+ * 安全设计：二维码里只有一次性配对信息（电视局域网地址、端口、随机令牌、过期时间），
+ * 不含任何密钥。手机扫码确认后，把密钥用令牌派生的 AES-256-GCM 密钥加密，
+ * 只在同一局域网内直连电视发送，不经过任何服务器；令牌 3 分钟过期、成功一次即失效。
+ */
+private const val PAIR_TTL_MS = 3 * 60_000L
+private const val MAX_BODY = 64 * 1024
+
+/** 同步字段：手机端收集（只收非空），电视端只覆盖收到的字段，空值不会清掉电视已有配置。 */
+private object KeySync {
+    fun collect(): JSONObject {
+        val json = JSONObject()
+        fun put(key: String, value: String) {
+            if (value.isNotBlank()) json.put(key, value.trim())
+        }
+        put("tmdbAccessToken", TmdbStore.accessToken)
+        put("tmdbMdbListApiKey", TmdbStore.mdbListKey)
+        put("tmdbApiProxy", TmdbStore.apiProxy)
+        put("tmdbImageProxy", TmdbStore.imageProxy)
+        put("traktClientId", TraktConfig.customClientId)
+        put("traktApiProxy", TraktConfig.apiProxy)
+        TraktAuth.exportForSync()?.let { json.put("trakt", it) }
+        return json
+    }
+
+    fun labels(json: JSONObject): List<String> {
+        val out = mutableListOf<String>()
+        if (json.has("tmdbAccessToken")) out += "TMDB Access Token"
+        if (json.has("tmdbMdbListApiKey")) out += "MDBList API Key"
+        if (json.has("tmdbApiProxy")) out += "TMDB API 代理"
+        if (json.has("tmdbImageProxy")) out += "TMDB 图片代理"
+        if (json.has("traktClientId")) out += "Trakt Client ID"
+        if (json.has("traktApiProxy")) out += "Trakt API 中转"
+        if (json.has("trakt")) out += "Trakt 登录令牌"
+        return out
+    }
+
+    fun apply(json: JSONObject): List<String> {
+        json.optString("tmdbAccessToken").takeIf { it.isNotBlank() }?.let { TmdbStore.accessToken = it }
+        json.optString("tmdbMdbListApiKey").takeIf { it.isNotBlank() }?.let { TmdbStore.mdbListKey = it }
+        json.optString("tmdbApiProxy").takeIf { it.isNotBlank() }?.let { TmdbStore.apiProxy = it }
+        json.optString("tmdbImageProxy").takeIf { it.isNotBlank() }?.let { TmdbStore.imageProxy = it }
+        json.optString("traktClientId").takeIf { it.isNotBlank() }?.let { TraktConfig.customClientId = it }
+        json.optString("traktApiProxy").takeIf { it.isNotBlank() }?.let { TraktConfig.apiProxy = it }
+        json.optJSONObject("trakt")?.let { TraktAuth.importFromSync(it) }
+        return labels(json)
+    }
+}
+
+private fun aesKey(token: String): SecretKeySpec =
+    SecretKeySpec(MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8)), "AES")
+
+private fun encrypt(token: String, plain: String): JSONObject {
+    val iv = ByteArray(12).also(SecureRandom()::nextBytes)
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, aesKey(token), GCMParameterSpec(128, iv))
+    val data = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+    return JSONObject()
+        .put("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
+        .put("data", Base64.encodeToString(data, Base64.NO_WRAP))
+}
+
+private fun decrypt(token: String, json: JSONObject): String {
+    val iv = Base64.decode(json.getString("iv"), Base64.NO_WRAP)
+    val data = Base64.decode(json.getString("data"), Base64.NO_WRAP)
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, aesKey(token), GCMParameterSpec(128, iv))
+    return String(cipher.doFinal(data), Charsets.UTF_8)
+}
+
+private fun lanIpv4(): String? {
+    val interfaces = runCatching { NetworkInterface.getNetworkInterfaces().toList() }.getOrDefault(emptyList())
+    val candidates = interfaces
+        .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) }
+        .sortedByDescending { it.name.startsWith("wlan") || it.name.startsWith("eth") }
+        .flatMap { it.inetAddresses.toList() }
+        .filterIsInstance<Inet4Address>()
+        .filter { it.isSiteLocalAddress }
+    return candidates.firstOrNull()?.hostAddress
+}
+
+private data class Pairing(val host: String, val port: Int, val token: String, val expiresAt: Long)
+
+private fun parsePairing(text: String): Pairing? {
+    if (!text.startsWith("ysctv://sync?")) return null
+    val params = text.substringAfter('?').split('&').mapNotNull {
+        val parts = it.split('=', limit = 2)
+        if (parts.size == 2) parts[0] to URLDecoder.decode(parts[1], "UTF-8") else null
+    }.toMap()
+    val host = params["h"]?.takeIf { it.isNotBlank() } ?: return null
+    val port = params["p"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+    val token = params["t"]?.takeIf { it.length >= 32 } ?: return null
+    val expiresAt = params["e"]?.toLongOrNull() ?: return null
+    if (System.currentTimeMillis() > expiresAt) return null
+    return Pairing(host, port, token, expiresAt)
+}
+
+/** 电视端一次性接收服务：只接受局域网来源、令牌正确的一次加密提交，成功或过期即关闭。 */
+private class TvSyncReceiver(
+    private val onDone: (List<String>) -> Unit,
+    private val onError: (String) -> Unit,
+) {
+    private val token: String = ByteArray(32).also(SecureRandom()::nextBytes)
+        .let { Base64.encodeToString(it, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP) }
+    private val expiresAt = System.currentTimeMillis() + PAIR_TTL_MS
+    @Volatile private var server: ServerSocket? = null
+    @Volatile private var stopped = false
+
+    fun qrText(): String? {
+        val host = lanIpv4() ?: return null
+        val port = server?.localPort ?: return null
+        fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
+        return "ysctv://sync?v=1&h=${enc(host)}&p=$port&t=${enc(token)}&e=$expiresAt"
+    }
+
+    fun start() {
+        Thread {
+            try {
+                val socket = ServerSocket(0)
+                server = socket
+                socket.soTimeout = 5_000
+                while (!stopped && System.currentTimeMillis() < expiresAt) {
+                    val client = try {
+                        socket.accept()
+                    } catch (_: Exception) {
+                        continue
+                    }
+                    if (handle(client)) break
+                }
+                if (!stopped && System.currentTimeMillis() >= expiresAt) onError("二维码已过期，关掉重开再扫")
+            } catch (e: Exception) {
+                if (!stopped) onError("接收服务启动失败：${e.message ?: "未知错误"}")
+            } finally {
+                stop()
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** 返回 true 表示已成功同步，服务可以关闭。 */
+    private fun handle(client: Socket): Boolean {
+        client.use { socket ->
+            try {
+                if (!socket.inetAddress.isSiteLocalAddress && !socket.inetAddress.isLoopbackAddress) {
+                    respond(socket, 403, "forbidden")
+                    return false
+                }
+                socket.soTimeout = 10_000
+                val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
+                val requestLine = reader.readLine() ?: return false
+                if (!requestLine.startsWith("POST /sync")) {
+                    respond(socket, 404, "not found")
+                    return false
+                }
+                var contentLength = 0
+                var sentToken = ""
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    if (line.isEmpty()) break
+                    val lower = line.lowercase()
+                    if (lower.startsWith("content-length:")) {
+                        contentLength = line.substringAfter(':').trim().toIntOrNull() ?: 0
+                    }
+                    if (lower.startsWith("x-pair-token:")) sentToken = line.substringAfter(':').trim()
+                }
+                val tokenOk = MessageDigest.isEqual(
+                    sentToken.toByteArray(Charsets.UTF_8),
+                    token.toByteArray(Charsets.UTF_8),
+                )
+                if (!tokenOk || contentLength !in 1..MAX_BODY) {
+                    respond(socket, 403, "bad token")
+                    return false
+                }
+                val body = CharArray(contentLength)
+                var read = 0
+                while (read < contentLength) {
+                    val n = reader.read(body, read, contentLength - read)
+                    if (n < 0) break
+                    read += n
+                }
+                val plain = decrypt(token, JSONObject(String(body, 0, read)))
+                val applied = KeySync.apply(JSONObject(plain))
+                if (applied.isEmpty()) {
+                    respond(socket, 400, "empty")
+                    return false
+                }
+                respond(socket, 200, "ok")
+                stopped = true
+                onDone(applied)
+                return true
+            } catch (_: Exception) {
+                runCatching { respond(socket, 400, "bad request") }
+                return false
+            }
+        }
+    }
+
+    private fun respond(socket: Socket, code: Int, text: String) {
+        val body = text.toByteArray(Charsets.UTF_8)
+        socket.getOutputStream().apply {
+            write("HTTP/1.1 $code OK\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray(Charsets.UTF_8))
+            write(body)
+            flush()
+        }
+    }
+
+    fun stop() {
+        stopped = true
+        runCatching { server?.close() }
+        server = null
+    }
+}
+
+private fun qrBitmap(text: String, sizePx: Int = 720): Bitmap {
+    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, sizePx, sizePx)
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    for (x in 0 until sizePx) {
+        for (y in 0 until sizePx) {
+            bitmap.setPixel(x, y, if (matrix[x, y]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
+        }
+    }
+    return bitmap
+}
+
+@Composable
+fun TvQrSyncDialog(isTv: Boolean, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("扫码同步密钥") },
+        text = {
+            if (isTv) TvQrContent() else PhoneScanContent()
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+    )
+}
+
+@Composable
+private fun TvQrContent() {
+    var status by remember { mutableStateOf("用手机影视车设置里的「扫码同步密钥」扫这个码") }
+    var qrText by remember { mutableStateOf<String?>(null) }
+    val receiver = remember {
+        TvSyncReceiver(
+            onDone = { applied -> status = "同步成功：${applied.joinToString("、")}" },
+            onError = { status = it },
+        )
+    }
+    DisposableEffect(receiver) {
+        receiver.start()
+        onDispose { receiver.stop() }
+    }
+    LaunchedEffect(receiver) {
+        // 服务端口就绪后再生成二维码（局域网地址拿不到时提示连同一 Wi-Fi）
+        repeat(20) {
+            qrText = receiver.qrText()
+            if (qrText != null) return@LaunchedEffect
+            kotlinx.coroutines.delay(150)
+        }
+        if (qrText == null) status = "没拿到电视局域网地址，确认电视已连 Wi-Fi/网线再重试"
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        val text = qrText
+        if (text != null) {
+            val bitmap = remember(text) { qrBitmap(text) }
+            Image(bitmap.asImageBitmap(), contentDescription = "同步二维码", modifier = Modifier.size(260.dp))
+            Spacer(Modifier.height(12.dp))
+        }
+        Text(status)
+        Spacer(Modifier.height(8.dp))
+        Text("二维码只含一次性配对信息，不含密钥；3 分钟内有效，同步一次即失效。手机和电视要在同一局域网。")
+    }
+}
+
+@Composable
+private fun PhoneScanContent() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var hasPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted -> hasPermission = granted }
+    LaunchedEffect(Unit) {
+        if (!hasPermission) permissionLauncher.launch(Manifest.permission.CAMERA)
+    }
+    var pairing by remember { mutableStateOf<Pairing?>(null) }
+    var status by remember { mutableStateOf("对准电视上的二维码") }
+    var sending by remember { mutableStateOf(false) }
+    val payload = remember { KeySync.collect() }
+    val labels = remember { KeySync.labels(payload) }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (labels.isEmpty()) {
+            Text("手机上还没配置 TMDB / MDBList / Trakt 密钥，先在手机填好再扫码同步。")
+            return@Column
+        }
+        val current = pairing
+        if (current == null) {
+            if (hasPermission) {
+                QrScannerView(
+                    modifier = Modifier.fillMaxWidth().height(280.dp),
+                    onResult = { text ->
+                        val parsed = parsePairing(text)
+                        if (parsed != null) {
+                            pairing = parsed
+                            status = "已扫到电视，确认后把密钥同步过去"
+                        } else {
+                            status = "这个码不是电视同步码，或已过期"
+                        }
+                    },
+                )
+            } else {
+                Text("需要相机权限才能扫码")
+                TextButton(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
+                    Text("开启相机权限")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(status)
+        } else {
+            Text("将同步到电视：${labels.joinToString("、")}")
+            Spacer(Modifier.height(8.dp))
+            Text("只在同一局域网内加密直连发送，不经过服务器。Trakt 令牌两台共用，刷新后另一台可能需要重新同步。")
+            Spacer(Modifier.height(12.dp))
+            Text(status)
+            Spacer(Modifier.height(8.dp))
+            TextButton(
+                enabled = !sending,
+                onClick = {
+                    sending = true
+                    status = "正在同步…"
+                    scope.launch {
+                        val error = withContext(Dispatchers.IO) { sendToTv(current, payload) }
+                        sending = false
+                        status = error ?: "同步成功，电视上应该已经收到"
+                        if (error == null) pairing = null
+                    }
+                },
+            ) { Text(if (sending) "同步中…" else "确认同步到电视") }
+        }
+    }
+}
+
+private fun sendToTv(pairing: Pairing, payload: JSONObject): String? {
+    return try {
+        val connection = URL("http://${pairing.host}:${pairing.port}/sync").openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 5_000
+        connection.readTimeout = 10_000
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.setRequestProperty("X-Pair-Token", pairing.token)
+        val body = encrypt(pairing.token, payload.toString()).toString().toByteArray(Charsets.UTF_8)
+        connection.outputStream.use { it.write(body) }
+        if (connection.responseCode == 200) null else "电视拒绝了同步（${connection.responseCode}），二维码可能已过期，重新扫"
+    } catch (e: Exception) {
+        "连不上电视：确认手机和电视同一 Wi-Fi，二维码没过期（${e.message ?: "未知错误"}）"
+    }
+}
+
+/** Camera2 预览 + ZXing 识别，只认影视车电视同步码。 */
+@Composable
+private fun QrScannerView(modifier: Modifier, onResult: (String) -> Unit) {
+    val context = LocalContext.current
+    val holder = remember { ScannerHolder(context, onResult) }
+    DisposableEffect(holder) {
+        onDispose { holder.close() }
+    }
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            TextureView(ctx).apply {
+                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                        holder.open(surface)
+                    }
+
+                    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = Unit
+                    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                        holder.close()
+                        return true
+                    }
+
+                    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+                }
+            }
+        },
+    )
+}
+
+private class ScannerHolder(
+    private val context: Context,
+    private val onResult: (String) -> Unit,
+) {
+    private val thread = HandlerThread("qr-scanner").apply { start() }
+    private val handler = Handler(thread.looper)
+    private var camera: CameraDevice? = null
+    private var session: CameraCaptureSession? = null
+    private var reader: ImageReader? = null
+    @Volatile private var delivered = false
+    @Volatile private var lastDecodeAt = 0L
+
+    fun open(texture: SurfaceTexture) {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val cameraId = manager.cameraIdList.firstOrNull { id ->
+            manager.getCameraCharacteristics(id)
+                .get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+        } ?: manager.cameraIdList.firstOrNull() ?: return
+        texture.setDefaultBufferSize(1280, 720)
+        val imageReader = ImageReader.newInstance(1280, 720, ImageFormat.YUV_420_888, 2)
+        reader = imageReader
+        imageReader.setOnImageAvailableListener({ r ->
+            val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+            try {
+                val now = System.currentTimeMillis()
+                if (!delivered && now - lastDecodeAt > 250) {
+                    lastDecodeAt = now
+                    decode(image.width, image.height, image.planes[0])?.let { text ->
+                        delivered = true
+                        Handler(context.mainLooper).post { onResult(text) }
+                    }
+                }
+            } catch (_: Exception) {
+                // 单帧识别失败继续下一帧
+            } finally {
+                image.close()
+            }
+        }, handler)
+        try {
+            @Suppress("MissingPermission")
+            manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
+                override fun onOpened(device: CameraDevice) {
+                    camera = device
+                    val previewSurface = Surface(texture)
+                    device.createCaptureSession(
+                        listOf(previewSurface, imageReader.surface),
+                        object : CameraCaptureSession.StateCallback() {
+                            override fun onConfigured(s: CameraCaptureSession) {
+                                session = s
+                                val request = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                                    addTarget(previewSurface)
+                                    addTarget(imageReader.surface)
+                                }
+                                runCatching { s.setRepeatingRequest(request.build(), null, handler) }
+                            }
+
+                            override fun onConfigureFailed(s: CameraCaptureSession) = Unit
+                        },
+                        handler,
+                    )
+                }
+
+                override fun onDisconnected(device: CameraDevice) = device.close()
+                override fun onError(device: CameraDevice, error: Int) = device.close()
+            }, handler)
+        } catch (_: Exception) {
+            // 无相机权限/相机被占用时预览为空，界面已有权限提示
+        }
+    }
+
+    private fun decode(width: Int, height: Int, plane: android.media.Image.Plane): String? {
+        val buffer = plane.buffer
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        val luminance = ByteArray(width * height)
+        if (pixelStride == 1 && rowStride == width) {
+            buffer.get(luminance, 0, minOf(luminance.size, buffer.remaining()))
+        } else {
+            val row = ByteArray(rowStride)
+            for (y in 0 until height) {
+                buffer.position(y * rowStride)
+                buffer.get(row, 0, minOf(rowStride, buffer.remaining()))
+                for (x in 0 until width) {
+                    luminance[y * width + x] = row[x * pixelStride]
+                }
+            }
+        }
+        val source = PlanarYUVLuminanceSource(luminance, width, height, 0, 0, width, height, false)
+        val reader = MultiFormatReader().apply {
+            setHints(
+                mapOf(
+                    DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+                    DecodeHintType.TRY_HARDER to true,
+                ),
+            )
+        }
+        return runCatching { reader.decode(BinaryBitmap(HybridBinarizer(source))).text }.getOrNull()
+    }
+
+    fun close() {
+        runCatching { session?.close() }
+        runCatching { camera?.close() }
+        runCatching { reader?.close() }
+        session = null
+        camera = null
+        reader = null
+        thread.quitSafely()
+    }
+}

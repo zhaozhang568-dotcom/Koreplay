@@ -23,9 +23,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -39,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.github.tvbox.osc.mobile.ui.theme.themedShape
+import com.github.tvbox.osc.mobile.ui.tv.LocalTvMode
 
 /*
  * Shared visual language for the host-owned plugin manager, plugin market and update notices.
@@ -59,6 +63,31 @@ internal fun pluginUiDark(): Boolean = MaterialTheme.colorScheme.background.lumi
 internal fun opaquePluginSurface(): Color {
     val surface = MaterialTheme.colorScheme.surfaceContainer
     return if (surface.alpha >= 0.99f) surface else surface.copy(alpha = 1f)
+}
+
+/**
+ * TV 遥控焦点描边：插件市场/管理的控件多是 Material Surface/IconButton，
+ * 只走自带水波、不吃根部的 TV 焦点指示，电视上看不清焦点在哪。
+ * TV 下聚焦时加粗主色描边并轻微放大；手机端原样返回、不受影响。
+ * 挂在控件外层即可，内部可聚焦子项拿到焦点时 hasFocus 同样成立。
+ */
+@Composable
+internal fun Modifier.pluginTvFocus(shape: Shape, scale: Float = 1.02f): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    if (!LocalTvMode.current) return this
+    val color = MaterialTheme.colorScheme.primary
+    return this
+        .onFocusChanged { focused = it.hasFocus }
+        .graphicsLayer {
+            val s = if (focused) scale else 1f
+            scaleX = s
+            scaleY = s
+        }
+        .border(
+            width = if (focused) 3.dp else 0.dp,
+            color = if (focused) color else Color.Transparent,
+            shape = shape,
+        )
 }
 
 /** Koreplay SettingsTint-aligned palette so plugin tiles feel native to Settings. */
@@ -135,7 +164,7 @@ internal fun PluginCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val border = if (selected) BorderStroke(1.5.dp, colors.primary) else null
-    if (onClick != null) Surface(onClick = onClick, modifier = modifier, shape = themedShape(radius), color = color, border = border) { Column(content = content) }
+    if (onClick != null) Surface(onClick = onClick, modifier = modifier.pluginTvFocus(themedShape(radius)), shape = themedShape(radius), color = color, border = border) { Column(content = content) }
     else Surface(modifier = modifier, shape = themedShape(radius), color = color, border = border) { Column(content = content) }
 }
 
@@ -170,7 +199,7 @@ internal fun PluginButton(
         shape = shape,
         color = if (enabled) container else disabledContainer,
         contentColor = if (enabled) content else colors.onSurface.copy(alpha = 0.36f),
-        modifier = modifier.heightIn(min = height),
+        modifier = modifier.heightIn(min = height).pluginTvFocus(shape, scale = 1.04f),
     ) {
         Row(
             Modifier.padding(horizontal = if (height < 40.dp) 14.dp else 18.dp),
@@ -210,7 +239,7 @@ internal fun PluginIconAction(
             enabled = enabled && !loading,
             shape = CircleShape,
             color = if (filled) colors.onSurface.copy(alpha = if (pluginUiDark()) 0.1f else 0.055f) else Color.Transparent,
-            modifier = Modifier.size(38.dp),
+            modifier = Modifier.size(38.dp).pluginTvFocus(CircleShape, scale = 1.08f),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.primary)
@@ -270,7 +299,7 @@ internal fun PluginFilterPill(label: String, selected: Boolean, onClick: () -> U
         onClick = onClick,
         shape = CircleShape,
         color = container,
-        modifier = Modifier.height(34.dp),
+        modifier = Modifier.height(34.dp).pluginTvFocus(CircleShape, scale = 1.05f),
     ) {
         Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = content)
@@ -356,7 +385,8 @@ internal fun PluginTextField(
     val dark = pluginUiDark()
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val borderColor by animateColorAsState(if (focused) colors.primary.copy(alpha = 0.75f) else Color.Transparent, label = "fieldBorder")
+    val tvMode = LocalTvMode.current
+    val borderColor by animateColorAsState(if (focused) colors.primary.copy(alpha = if (tvMode) 1f else 0.75f) else Color.Transparent, label = "fieldBorder")
     val bg = when {
         focused -> colors.surfaceContainer
         surfaceFill -> colors.surfaceContainer
@@ -367,7 +397,7 @@ internal fun PluginTextField(
         Row(
             Modifier.fillMaxWidth().heightIn(min = minHeight).clip(themedShape(14.dp))
                 .background(bg)
-                .border(1.5.dp, borderColor, themedShape(14.dp))
+                .border(if (tvMode && focused) 3.dp else 1.5.dp, borderColor, themedShape(14.dp))
                 .padding(start = if (leading != null) 14.dp else 16.dp, end = if (trailing != null) 4.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -499,7 +529,7 @@ internal fun PluginBanner(
             Text(message, fontSize = 13.sp, lineHeight = 19.sp, color = if (title != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
         }
         if (actionText != null) PluginButton(actionText, onAction, height = 32.dp, style = if (tone == PluginTone.Danger) PluginButtonStyle.Danger else PluginButtonStyle.Primary)
-        if (onDismiss != null) IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+        if (onDismiss != null) IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp).pluginTvFocus(CircleShape, scale = 1.08f)) {
             Icon(Icons.Rounded.Close, "关闭提示", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -544,7 +574,7 @@ internal fun PluginOptionRow(title: String, subtitle: String?, icon: ImageVector
         shape = themedShape(14.dp),
         color = if (selected) colors.primary.copy(alpha = if (dark) 0.18f else 0.08f) else colors.onSurface.copy(alpha = if (dark) 0.08f else 0.045f),
         border = if (selected) BorderStroke(1.5.dp, colors.primary) else null,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().pluginTvFocus(themedShape(14.dp)),
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(20.dp), tint = if (selected) colors.primary else colors.onSurfaceVariant)
@@ -616,7 +646,7 @@ internal fun PluginPageHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, modifier = Modifier.pluginTvFocus(CircleShape, scale = 1.08f)) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = colors.onSurface)
             }
         }

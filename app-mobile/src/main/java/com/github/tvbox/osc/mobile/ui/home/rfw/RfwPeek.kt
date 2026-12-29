@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -60,6 +61,7 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.onFocusChanged
@@ -148,28 +150,53 @@ internal fun T4Image(e: RfwElement, modifier: Modifier, imageLoader: ImageLoader
     //   fadeLeft    左侧多宽比例渐隐（0~1），fadeLeftMin 是最左边保留的不透明度
     //   drift       缓慢推拉（Ken Burns），缩略图/静态渲染时不动
     //   blur        高斯模糊（sigma，逻辑像素），做氛围底图用；按小尺寸解码，Android 12 以下靠低分辨率放大的柔化效果
+    //   parallax    轮播深景视差比例（0~0.9，如 0.5）：海报在裁剪窗内反向抵消一半位移，与前景 1:1 标题 logo 拉开镜面纵深
+    //   dropShadow  透明 PNG 标题 logo 轮廓柔阴影，无需压暗海报即可在亮画面上保持镜面贴字般的锐利可读性
     val fadeBottom = (e.double("fadeBottom") ?: 0.0).toFloat().coerceIn(0f, 1f)
     val fadeLeft = (e.double("fadeLeft") ?: 0.0).toFloat().coerceIn(0f, 1f)
     val fadeLeftMin = (e.double("fadeLeftMin") ?: 0.0).toFloat().coerceIn(0f, 1f)
     val smoothBottom = e.string("fadeBottomCurve") == "smooth"
+    val driftRequested = e.bool("drift") == true
     // 慢推拉只在停稳的当前页上跑：相邻页（已组合但在屏外）不再每帧离屏重绘
-    val drift = e.bool("drift") == true && !LocalRfwStatic.current && LocalRfwPageActive.current
+    val drift = driftRequested && !LocalRfwStatic.current && LocalRfwPageActive.current
     val blur = (e.double("blur") ?: 0.0).toFloat().coerceIn(0f, 80f)
-    val outer = if (fadeBottom > 0f || fadeLeft > 0f || drift) {
+    val parallax = (e.double("parallax") ?: 0.0).toFloat().coerceIn(0f, 0.9f)
+    val dropShadow = e.bool("dropShadow") == true
+    val pageOffset = if (parallax > 0f && !LocalRfwStatic.current) LocalRfwCarouselPageOffset.current else null
+    val parallaxMod = if (pageOffset != null) {
+        Modifier.graphicsLayer {
+            translationX = -pageOffset() * size.width * parallax
+        }
+    } else Modifier
+    // 外层修饰链按静态参数决定，避免 LocalRfwPageActive 翻转时整棵节点卸载重建。
+    val outer = if (fadeBottom > 0f || fadeLeft > 0f || driftRequested || parallax > 0f) {
         modifier.clipToBounds().edgeFade(fadeBottom, fadeLeft, fadeLeftMin, smoothBottom)
     } else modifier
     if (e.bool("trailerPreview") == true) {
         Box(outer.clipToBounds(), propagateMinConstraints = true) {
-            T4PosterImage(e, Modifier, blur, drift, imageLoader)
-            RfwPosterPreview(Modifier.matchParentSize())
+            Box(Modifier.matchParentSize().then(parallaxMod), propagateMinConstraints = true) {
+                T4PosterImage(e, Modifier, blur, drift, dropShadow, imageLoader)
+                RfwPosterPreview(Modifier.matchParentSize())
+            }
+        }
+    } else if (pageOffset != null) {
+        Box(outer, propagateMinConstraints = true) {
+            T4PosterImage(e, Modifier.matchParentSize().then(parallaxMod), blur, drift, dropShadow, imageLoader)
         }
     } else {
-        T4PosterImage(e, outer, blur, drift, imageLoader)
+        T4PosterImage(e, outer, blur, drift, dropShadow, imageLoader)
     }
 }
 
 @Composable
-private fun T4PosterImage(e: RfwElement, modifier: Modifier, blur: Float, drift: Boolean, imageLoader: ImageLoader?) {
+private fun T4PosterImage(
+    e: RfwElement,
+    modifier: Modifier,
+    blur: Float,
+    drift: Boolean,
+    dropShadow: Boolean,
+    imageLoader: ImageLoader?,
+) {
     T4ImageView(
         rawUrl = e.string("url") ?: "",
         fit = boxFitOf(e.string("fit")) ?: ContentScale.Crop,
@@ -182,6 +209,7 @@ private fun T4PosterImage(e: RfwElement, modifier: Modifier, blur: Float, drift:
         sampleSizePx = if (blur > 0f) 96 else null,
         contentModifier = if (drift) driftModifier() else Modifier,
         useOldImageOnUrlChange = e.bool("useOldImageOnUrlChange") == true,
+        dropShadow = dropShadow,
         imageLoader = imageLoader,
     )
 }
@@ -259,6 +287,7 @@ internal fun T4ImageView(
     sampleSizePx: Int? = null,
     contentModifier: Modifier = Modifier,
     useOldImageOnUrlChange: Boolean = false,
+    dropShadow: Boolean = false,
     imageLoader: ImageLoader? = null,
 ) {
     val host = LocalRfwPeekHost.current
@@ -326,6 +355,47 @@ internal fun T4ImageView(
             Modifier.blur(blurRadiusDpForSigma(blurSigma, LocalDensity.current.density).dp)
         } else Modifier
         Box(Modifier.then(if (bg != null) Modifier.background(bg) else Modifier)) {
+            if (dropShadow) {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    val shadowTint = remember { ColorFilter.tint(Color.Black.copy(alpha = 0.54f), BlendMode.SrcIn) }
+                    androidx.compose.foundation.Image(
+                        painter = painter,
+                        contentDescription = null,
+                        contentScale = fit,
+                        alignment = align,
+                        colorFilter = shadowTint,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { translationY = 2.dp.toPx() }
+                            .blur(4.5.dp, BlurredEdgeTreatment.Unbounded)
+                            .then(contentModifier),
+                    )
+                } else {
+                    val softTint = remember { ColorFilter.tint(Color.Black.copy(alpha = 0.24f), BlendMode.SrcIn) }
+                    androidx.compose.foundation.Image(
+                        painter = painter,
+                        contentDescription = null,
+                        contentScale = fit,
+                        alignment = align,
+                        colorFilter = softTint,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { translationY = 1.5.dp.toPx() }
+                            .then(contentModifier),
+                    )
+                    androidx.compose.foundation.Image(
+                        painter = painter,
+                        contentDescription = null,
+                        contentScale = fit,
+                        alignment = align,
+                        colorFilter = softTint,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { translationY = 3.dp.toPx() }
+                            .then(contentModifier),
+                    )
+                }
+            }
             androidx.compose.foundation.Image(
                 painter = painter,
                 contentDescription = null,
@@ -524,6 +594,9 @@ private const val VIRTUAL_BASE = 1_000_000
 /** 轮播里这一页是不是停稳的当前页：不是的话大图的慢推拉停下，省掉相邻页每帧的离屏重绘 */
 val LocalRfwPageActive = compositionLocalOf { true }
 
+/** 轮播当前页相对视口的偏移（0 = 正中，-1 = 完全向左滑出，+1 = 在右侧待命），仅在 graphicsLayer 绘制阶段读取，零重组 */
+internal val LocalRfwCarouselPageOffset = compositionLocalOf<(() -> Float)?> { null }
+
 @Composable
 internal fun PeekCarousel(e: RfwElement, modifier: Modifier) {
     val children = e.children()
@@ -546,6 +619,7 @@ internal fun PeekCarousel(e: RfwElement, modifier: Modifier) {
     val indicatorBottom = (e.double("indicatorBottom") ?: 14.0).toFloat()
     val bleed = style == "bleed"
     val plainSlide = style == "slide"
+    val parallaxSlide = style == "parallax"
     val host = LocalRfwPeekHost.current
     val onImmersive = rememberUpdatedState(host.onImmersivePage)
     val onOpen = rememberUpdatedState(host.onOpenRecommend)
@@ -622,7 +696,7 @@ internal fun PeekCarousel(e: RfwElement, modifier: Modifier) {
         preview?.awaitFinished()
         if (!pager.isScrollInProgress && pager.currentPage == page) {
             // 开始动画会让 idlePage 变空并取消计时器；翻页动画由轮播本身持有。
-            scope.launch { pager.animateScrollToPage(page + 1, animationSpec = tween(420, easing = EaseOutCubic)) }
+            scope.launch { pager.animateScrollToPage(page + 1, animationSpec = tween(if (parallaxSlide) 480 else 420, easing = EaseOutCubic)) }
         }
     }
 
@@ -640,11 +714,14 @@ internal fun PeekCarousel(e: RfwElement, modifier: Modifier) {
             }
     }
 
-    // 吸附：系统 Pager 的吸附算法，按松手速度和位置决定去哪页，一次滑到位，不过冲、不回弹
+    // 吸附：系统 Pager 的吸附算法，按松手速度和位置决定去哪页，临界阻尼一次滑到位，不过冲、不回弹
     val fling = PagerDefaults.flingBehavior(
         state = pager,
         pagerSnapDistance = PagerSnapDistance.atMost(1),
-        snapAnimationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f),
+        snapAnimationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = if (parallaxSlide) 340f else 420f,
+        ),
         snapPositionalThreshold = 0.35f,
     )
 
@@ -695,15 +772,21 @@ internal fun PeekCarousel(e: RfwElement, modifier: Modifier) {
                     flingBehavior = fling,
                 ) { page ->
                     val a = actual(page)
+                    val pageOffset = if (parallaxSlide) {
+                        remember(pager, page) {
+                            { ((page - pager.currentPage) - pager.currentPageOffsetFraction).coerceIn(-1f, 1f) }
+                        }
+                    } else null
                     CompositionLocalProvider(
                         LocalRfwPageActive provides (a == settled),
                         LocalRfwTrailerPreview provides preview.takeIf { page == idlePage },
+                        LocalRfwCarouselPageOffset provides pageOffset,
                     ) {
-                        if (plainSlide) {
-                            // 全幅 1:1 平推：不淡出、不变暗、不滞后，离开与进入页均保持清晰跟手
+                        if (parallaxSlide || plainSlide) {
+                            // 全幅窗口平推（parallax 模式下由页内 T4Image 按绘制期偏移做 0.5x 纵深视差，前景标题 1:1 跟手）
                             Layout(
                                 content = { RfwNode(children[a]) },
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = if (parallaxSlide) Modifier.fillMaxSize().clipToBounds() else Modifier.fillMaxSize(),
                             ) { ms, c ->
                                 val pw = c.maxWidth
                                 val ph = c.maxHeight
@@ -804,7 +887,7 @@ internal fun PeekCarousel(e: RfwElement, modifier: Modifier) {
                             bottom = bottom,
                         ),
                     ) {
-                        Indicators(count, pager, activeColor, inactiveColor)
+                        Indicators(count, pager, activeColor, inactiveColor, dragged)
                     }
                 }
             }
@@ -819,20 +902,33 @@ private fun Modifier.viewportFillBox(w: Int, h: Int): Modifier = this.then(
     },
 )
 
-/** 圆点跟着手势的目标页走；只有这一小块会重组 */
+/** 圆点跟着手势走：拖动过半即切胶囊并轻柔压暗，松手瞬间亮起；只有这一小块会重组 */
 @Composable
-private fun Indicators(count: Int, pager: androidx.compose.foundation.pager.PagerState, active: Color, inactive: Color) {
-    val index by remember(pager, count) { derivedStateOf { ((pager.targetPage % count) + count) % count } }
+private fun Indicators(
+    count: Int,
+    pager: androidx.compose.foundation.pager.PagerState,
+    active: Color,
+    inactive: Color,
+    dragged: Boolean = false,
+) {
+    val currentDragged = rememberUpdatedState(dragged)
+    val index by remember(pager, count) {
+        derivedStateOf {
+            val p = if (currentDragged.value) pager.currentPage else pager.targetPage
+            ((p % count) + count) % count
+        }
+    }
     val visible = if (count <= 7) (0 until count).toList() else {
         var start = (index - 3).coerceIn(0, count - 7)
         if (start + 7 > count) start = count - 7
         (start until start + 7).toList()
     }
+    val activeTint = if (dragged) active.copy(alpha = active.alpha * 0.62f) else active
     androidx.compose.foundation.layout.Row {
         visible.forEach { i ->
             val selected = i == index
-            val width by animateDpAsState(if (selected) 18.dp else 6.dp, tween(220, easing = LinearEasing), label = "dotW")
-            val color by animateColorAsState(if (selected) active else inactive, tween(220, easing = LinearEasing), label = "dotC")
+            val width by animateDpAsState(if (selected) 20.dp else 6.dp, tween(200, easing = EaseOutCubic), label = "dotW")
+            val color by animateColorAsState(if (selected) activeTint else inactive, tween(180, easing = EaseOutCubic), label = "dotC")
             Box(
                 Modifier
                     .padding(horizontal = 3.dp)

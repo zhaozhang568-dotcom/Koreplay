@@ -2,6 +2,12 @@ name: Build Koreplay Release
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: '适用端：all=手机电视通用，tv=只提醒电视，mobile=只提醒手机'
+        type: choice
+        options: [all, tv, mobile]
+        default: all
 
 permissions:
   contents: write
@@ -82,7 +88,15 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target }}
         run: |
           APK=$(find app-mobile/build/outputs/apk -name '*.apk' | head -n 1)
           cp "$APK" "yingshiche-release-${GITHUB_RUN_NUMBER}.apk"
-          gh release create "release-${GITHUB_RUN_NUMBER}" "yingshiche-release-${GITHUB_RUN_NUMBER}.apk" --title "影视车正式版 ${GITHUB_RUN_NUMBER}" --notes "正式版构建 ${GITHUB_RUN_NUMBER}，应用内在线更新下载此包覆盖安装。"
+          VERSION=$(grep -m1 -E "versionName '[0-9]+\.[0-9]+\.[0-9]+'" app-mobile/build.gradle | sed -E "s/.*versionName '([0-9.]+)'.*/\1/")
+          case "$TARGET" in
+            tv) LABEL="电视端" ;;
+            mobile) LABEL="手机端" ;;
+            *) TARGET=all; LABEL="手机和电视通用" ;;
+          esac
+          gh release create "release-${GITHUB_RUN_NUMBER}" "yingshiche-release-${GITHUB_RUN_NUMBER}.apk" --title "影视车正式版 $VERSION（构建 ${GITHUB_RUN_NUMBER}）" --notes "版本 $VERSION，构建 ${GITHUB_RUN_NUMBER}，适用：$LABEL。update-target: $TARGET
+          应用内在线更新下载此包覆盖安装；同版本号的构建不会重复提醒。"

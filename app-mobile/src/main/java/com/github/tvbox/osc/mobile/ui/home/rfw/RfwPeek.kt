@@ -20,6 +20,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -60,6 +62,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.layout.ContentScale
@@ -604,9 +612,12 @@ internal fun PeekCarousel(e: RfwElement, modifier: Modifier) {
     DisposableEffect(scene) { onDispose { scene?.preview = null } }
 
     val scope = rememberCoroutineScope()
-    LaunchedEffect(pager, idlePage, autoPlay, active, interval, count, preview) {
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    var tvCarouselFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(pager, idlePage, autoPlay, active, interval, count, preview, tvCarouselFocused) {
         val page = idlePage ?: return@LaunchedEffect
-        if (!active || !autoPlay || count < 2) return@LaunchedEffect
+        // TV 焦点落在轮播上时暂停自动翻页，看清了再左右切，焦点离开恢复
+        if (!active || !autoPlay || count < 2 || tvCarouselFocused) return@LaunchedEffect
         delay(interval)
         preview?.awaitFinished()
         if (!pager.isScrollInProgress && pager.currentPage == page) {
@@ -747,6 +758,34 @@ internal fun PeekCarousel(e: RfwElement, modifier: Modifier) {
                         }
                     }
                 }
+            }
+            // TV 大屏轮播：常驻焦点靶，左右切页、确认打开当前片，上下离开到导航/下方卡片
+            if (isTv && !static) {
+                if (tvCarouselFocused) {
+                    Box(Modifier.fillMaxSize().padding(6.dp).border(3.dp, Color(0xFF4FA7FF), RoundedCornerShape(16.dp)))
+                }
+                Box(
+                    Modifier.align(Alignment.Center).size(width = 220.dp, height = 120.dp)
+                        .onFocusChanged { tvCarouselFocused = it.isFocused }
+                        .focusable()
+                        .onPreviewKeyEvent { event ->
+                            if (!tvCarouselFocused || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.DirectionLeft -> {
+                                    scope.launch { pager.animateScrollToPage(pager.currentPage - 1, animationSpec = tween(420, easing = EaseOutCubic)) }
+                                    true
+                                }
+                                Key.DirectionRight -> {
+                                    scope.launch { pager.animateScrollToPage(pager.currentPage + 1, animationSpec = tween(420, easing = EaseOutCubic)) }
+                                    true
+                                }
+                                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                    onOpen.value(actual(pager.currentPage)); true
+                                }
+                                else -> false
+                            }
+                        },
+                )
             }
             if (showIndicators && count > 1) {
                 val bottom = indicatorBottom.dp

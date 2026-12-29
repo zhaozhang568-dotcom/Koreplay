@@ -57,6 +57,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 
 /** Emby 品牌绿（画廊式布局的强调色，只用于选中态/角标/分区标题）。 */
 private val EmbyGreen = Color(0xFF3E9B47)
@@ -75,6 +81,9 @@ fun EmbyScreen(onPlay: (title: String, url: String, pic: String) -> Unit) {
     var showProxy by remember { mutableStateOf(false) }
     var proxyVersion by remember { mutableStateOf(0) }
     var detail by remember { mutableStateOf<EmbyClient.Item?>(null) }
+    // 列表/详情互斥切换会销毁重建：用 holder 按页归档 rememberSaveable 状态，
+    // 从详情返回片库时滚动位置、所选片库和搜索状态都还在
+    val pageStateHolder = rememberSaveableStateHolder()
 
     Box(Modifier.fillMaxSize()) {
         if (!loggedIn) {
@@ -83,17 +92,21 @@ fun EmbyScreen(onPlay: (title: String, url: String, pic: String) -> Unit) {
                 onProxy = { showProxy = true },
             )
         } else if (detail != null) {
-            DetailView(
-                item = detail!!,
-                onBack = { detail = null },
-                onPlay = onPlay,
-            )
+            pageStateHolder.SaveableStateProvider("emby-detail-${detail!!.id}") {
+                DetailView(
+                    item = detail!!,
+                    onBack = { detail = null },
+                    onPlay = onPlay,
+                )
+            }
         } else key(proxyVersion) {
-            LibraryView(
-                onOpen = { detail = it },
-                onProxy = { showProxy = true },
-                onLogout = { EmbyClient.logout(); loggedIn = false },
-            )
+            pageStateHolder.SaveableStateProvider("emby-library") {
+                LibraryView(
+                    onOpen = { detail = it },
+                    onProxy = { showProxy = true },
+                    onLogout = { EmbyClient.logout(); loggedIn = false },
+                )
+            }
         }
         if (showProxy) {
             ProxyDialog(onDismiss = { showProxy = false; proxyVersion++ })
@@ -166,13 +179,13 @@ private fun LoginForm(onLoggedIn: () -> Unit, onProxy: () -> Unit) {
 private fun LibraryView(onOpen: (EmbyClient.Item) -> Unit, onProxy: () -> Unit, onLogout: () -> Unit) {
     val scope = rememberCoroutineScope()
     var libraries by remember { mutableStateOf<List<EmbyClient.Item>>(emptyList()) }
-    var selectedLib by remember { mutableStateOf<String?>(null) } // null = 最新
+    var selectedLib by rememberSaveable { mutableStateOf<String?>(null) } // null = 最新
     var items by remember { mutableStateOf<List<EmbyClient.Item>>(emptyList()) }
     var total by remember { mutableStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
-    var keyword by remember { mutableStateOf("") }
-    var searching by remember { mutableStateOf(false) }
+    var keyword by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
 
     fun load() {
         loading = true; error = ""
@@ -354,8 +367,10 @@ private fun GalleryHome(
 ) {
     val movies = items.filter { it.type == "Movie" }
     val series = items.filter { it.type == "Series" }
+    val galleryState = rememberSaveable(key = "emby-gallery", saver = LazyListState.Saver) { LazyListState() }
     LazyColumn(
-        Modifier.fillMaxSize(),
+        state = galleryState,
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
@@ -479,7 +494,9 @@ private fun PosterWall(
     onOpen: (EmbyClient.Item) -> Unit,
     onLoadMore: (() -> Unit)?,
 ) {
+    val wallState = rememberSaveable(key = "emby-wall-$title", saver = LazyGridState.Saver) { LazyGridState() }
     LazyVerticalGrid(
+        state = wallState,
         columns = GridCells.Adaptive(104.dp),
         contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

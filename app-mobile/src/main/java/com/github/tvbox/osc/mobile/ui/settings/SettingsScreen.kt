@@ -295,7 +295,7 @@ fun SettingsScreen(
 
             SettingsGroup("播放") {
                 ExtensionRows("播放", before = true)
-                SettingsRow(icon = Icons.Rounded.SmartDisplay, iconColor = SettingsTint.Green, title = "播放设置", value = playbackSubtitle(), onClick = guard(onPlaybackSetting))
+                SettingsRow(icon = Icons.Rounded.SmartDisplay, iconColor = SettingsTint.Green, title = "播放设置", value = playbackSubtitle(tvMode), onClick = guard(onPlaybackSetting))
                 SettingsRow(icon = Icons.Rounded.Subtitles, iconColor = SettingsTint.Pink, title = "弹幕外观",
                     value = remember(danmakuStyleVersion) { com.github.tvbox.osc.mobile.ui.danmaku.danmakuStyleSubtitle() },
                     onClick = guard(onDanmakuStyleSetting),

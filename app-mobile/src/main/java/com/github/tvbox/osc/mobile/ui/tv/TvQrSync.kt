@@ -25,6 +25,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -44,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -395,12 +401,17 @@ private fun PushChip(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 fun TvQrSyncDialog(isTv: Boolean, onDismiss: () -> Unit) {
     var tvMode by remember { mutableStateOf("keys") }
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
     AlertDialog(
+        modifier = if (isTv) Modifier.widthIn(max = 760.dp).heightIn(max = (screenHeightDp * 0.9f).dp) else Modifier,
         onDismissRequest = onDismiss,
         title = { Text(if (isTv) "扫码同步 / 推送" else "扫一扫") },
         text = {
             if (isTv) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.heightIn(max = (screenHeightDp * 0.72f).dp),
+                ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PushChip("同步密钥", tvMode == "keys") { tvMode = "keys" }
                         PushChip("扫码推送", tvMode == "push") { tvMode = "push" }
@@ -456,20 +467,30 @@ fun TvLoginQrDialog(onFilled: (user: String, pass: String) -> Unit, onDismiss: (
             onDismiss()
         }
     }
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val qrSize = (screenHeightDp * 0.52f).coerceIn(180f, 260f).dp
     AlertDialog(
+        modifier = Modifier.widthIn(max = 760.dp).heightIn(max = (screenHeightDp * 0.9f).dp),
         onDismissRequest = onDismiss,
         title = { Text("扫码输入账号") },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.heightIn(max = (screenHeightDp * 0.72f).dp),
+            ) {
                 val text = qrText
                 if (text != null) {
                     val bitmap = remember(text) { qrBitmap(text) }
-                    Image(bitmap.asImageBitmap(), contentDescription = "登录同步二维码", modifier = Modifier.size(260.dp))
-                    Spacer(Modifier.height(12.dp))
+                    Image(bitmap.asImageBitmap(), contentDescription = "登录同步二维码", modifier = Modifier.size(qrSize))
+                    Spacer(Modifier.width(20.dp))
                 }
-                Text(status)
-                Spacer(Modifier.height(8.dp))
-                Text("只同步用户名和密码，imei 不传、要在电视上自己填。二维码不含账号信息，3 分钟内有效，同一局域网加密直连发送。")
+                Column(
+                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                ) {
+                    Text(status)
+                    Spacer(Modifier.height(8.dp))
+                    Text("只同步用户名和密码，imei 不传、要在电视上自己填。二维码不含账号信息，3 分钟内有效，同一局域网加密直连发送。")
+                }
             }
         },
         confirmButton = {
@@ -511,19 +532,28 @@ private fun TvQrContent(mode: String = "keys") {
         }
         if (qrText == null) status = "没拿到电视局域网地址，确认电视已连 Wi-Fi/网线再重试"
     }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val qrSize = (screenHeightDp * 0.52f).coerceIn(180f, 260f).dp
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().heightIn(max = (screenHeightDp * 0.62f).dp),
+    ) {
         val text = qrText
         if (text != null) {
             val bitmap = remember(text) { qrBitmap(text) }
-            Image(bitmap.asImageBitmap(), contentDescription = if (mode == "push") "推送二维码" else "同步二维码", modifier = Modifier.size(260.dp))
-            Spacer(Modifier.height(12.dp))
+            Image(bitmap.asImageBitmap(), contentDescription = if (mode == "push") "推送二维码" else "同步二维码", modifier = Modifier.size(qrSize))
+            Spacer(Modifier.width(20.dp))
         }
-        Text(status)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            if (mode == "push") "二维码只含一次性配对信息，不含推送内容；3 分钟内有效，推送一次即失效。手机和电视要在同一局域网，推送前手机上会让你确认内容。"
-            else "二维码只含一次性配对信息，不含密钥；3 分钟内有效，同步一次即失效。手机和电视要在同一局域网。",
-        )
+        Column(
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+        ) {
+            Text(status)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (mode == "push") "二维码只含一次性配对信息，不含推送内容；3 分钟内有效，推送一次即失效。手机和电视要在同一局域网，推送前手机上会让你确认内容。"
+                else "二维码只含一次性配对信息，不含密钥；3 分钟内有效，同步一次即失效。手机和电视要在同一局域网。",
+            )
+        }
     }
 }
 

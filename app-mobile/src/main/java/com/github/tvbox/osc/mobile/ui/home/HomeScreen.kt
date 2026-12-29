@@ -440,13 +440,8 @@ private fun HomeBody(
         ) {
             // 指示器至少转一会儿，结束后列表按行淡入：数据没变也看得出刷新过
             val refreshFeedback = rememberRefreshFeedback(state.refreshing)
-            PullToRefreshBox(
-                isRefreshing = state.refreshing || refreshFeedback.holding,
-                onRefresh = onRefresh,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .swipeToSwitchCategory(state.classes, state.selectedTypeId, onSelectCategory),
-            ) {
+            // TV 没有触摸下拉：下拉刷新指示器会在遥控滚动网格时误触发，白圈压海报还带抖，电视上直接不用
+            val homeContent: @Composable () -> Unit = {
                 androidx.compose.runtime.CompositionLocalProvider(LocalRefreshPulse provides refreshFeedback.pulse) {
                 when {
                     state.listPhase == LoadPhase.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -476,6 +471,17 @@ private fun HomeBody(
                     )
                 }
                 }
+            }
+            if (tvMode) {
+                Box(Modifier.fillMaxSize()) { homeContent() }
+            } else {
+                PullToRefreshBox(
+                    isRefreshing = state.refreshing || refreshFeedback.holding,
+                    onRefresh = onRefresh,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .swipeToSwitchCategory(state.classes, state.selectedTypeId, onSelectCategory),
+                ) { homeContent() }
             }
         }
     }

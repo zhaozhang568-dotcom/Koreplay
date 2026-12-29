@@ -627,7 +627,9 @@ fun MobileRoot() {
         }
     }
     LaunchedEffect(navigationItems.map { it.key to it.available }, navigationConfig.hidden, navigationConfig.enabled, tab.key) {
-        if (tab != Tab.Ai && (navigationItems.none { it.key == tab.key && it.available } ||
+        val tvWhitelist = com.github.tvbox.osc.mobile.ui.tv.TvMode.isTv(context) &&
+            tab.key in setOf("home", "channel", "shortDrama", "settings", "ext:audio.main")
+        if (!tvWhitelist && tab != Tab.Ai && (navigationItems.none { it.key == tab.key && it.available } ||
             navigationConfig.enabled && tab.key in navigationConfig.hidden)) tab = Tab.Home
     }
 
@@ -1822,7 +1824,11 @@ fun MobileRoot() {
                     // 只留首页/频道/短剧/设置等必要入口，Emby 和音乐电视上没用不显示。
                     if (tvMode && showNav) {
                         com.github.tvbox.osc.mobile.ui.tv.TvTopNav(
-                            entries = availableTabs.filter { it.key in setOf("home", "channel", "shortDrama", "settings", "ext:audio.main") }.map { entry ->
+                            // TV白名单直出：听书是扩展tab，TV独立数据里源未归类/导航隐藏配置会把它过滤掉，
+                            // 顶栏只剩四项。TV固定五项不走availableTabs过滤，进听书页无源时页面内有引导。
+                            entries = Tab.all.filter { it.key in setOf("home", "channel", "shortDrama", "settings", "ext:audio.main") }
+                                .sortedBy { listOf("home", "channel", "shortDrama", "ext:audio.main", "settings").indexOf(it.key) }
+                                .map { entry ->
                                 com.github.tvbox.osc.mobile.ui.tv.TvNavEntry(
                                     key = entry.key,
                                     label = entry.label,
@@ -1832,7 +1838,7 @@ fun MobileRoot() {
                             },
                             selectedKey = tab.key,
                             onSelect = { key ->
-                                availableTabs.firstOrNull { it.key == key }?.let { target ->
+                                Tab.all.firstOrNull { it.key == key }?.let { target ->
                                     startupNavigationResolved = true
                                     tab = target
                                 }

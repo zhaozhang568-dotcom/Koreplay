@@ -36,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -72,7 +73,11 @@ fun SpecialSourceAssignments(
     catalog: Map<SpecialKind, List<SourceBean>>,
     onBack: () -> Unit,
 ) {
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    // TV 只保留短剧、听书归类，小说、漫画分类去掉（手机保留四类）
+    val kinds = if (tvMode) listOf(SpecialKind.Drama, SpecialKind.Audio) else SpecialKind.entries
     var kind by rememberSaveable { mutableStateOf(SpecialKind.Drama) }
+    LaunchedEffect(kinds) { if (kind !in kinds) kind = SpecialKind.Drama }
     var showAutomatic by rememberSaveable(kind) { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val all = remember(sites, kind) { sites.filter(kind::eligible) }
@@ -113,7 +118,7 @@ fun SpecialSourceAssignments(
     }
     val categories: @Composable (Modifier) -> Unit = { modifier ->
         Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SpecialKind.entries.forEach { option ->
+            kinds.forEach { option ->
                 val active = option == kind
                 SettingsSurface(
                     modifier = Modifier.weight(1f).semantics { this.selected = active },

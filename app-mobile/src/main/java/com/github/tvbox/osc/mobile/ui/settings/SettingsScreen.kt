@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.ViewWeek
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -293,6 +294,33 @@ fun SettingsScreen(
                         "跟随主题"
                     },
                     onClick = guard(onNavigationSetting),
+                )
+                // TV 版开关：自动识别电视/盒子，也可手动开/关；点按循环切换，立即生效
+                val tvRevision by com.github.tvbox.osc.mobile.ui.tv.TvMode.revision.collectAsStateWithLifecycle()
+                SettingsRow(
+                    icon = Icons.Rounded.Tv,
+                    iconColor = SettingsTint.Blue,
+                    title = "TV 模式",
+                    value = remember(tvRevision) {
+                        com.github.tvbox.osc.mobile.ui.tv.TvMode.describe(rfwPrewarmContext)
+                    },
+                    onClick = guard {
+                        val next = com.github.tvbox.osc.mobile.ui.tv.TvMode.cycle(rfwPrewarmContext)
+                        // 切到 TV 立即锁横屏；切回手机把方向交还系统
+                        (rfwPrewarmContext as? android.app.Activity)?.let { activity ->
+                            if (com.github.tvbox.osc.mobile.ui.tv.TvMode.isTv(activity)) {
+                                com.github.tvbox.osc.mobile.ui.tv.TvMode.applyOrientation(activity)
+                            } else {
+                                activity.requestedOrientation =
+                                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            }
+                        }
+                        android.widget.Toast.makeText(
+                            rfwPrewarmContext,
+                            "TV 模式：${next.label}",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    },
                 )
                 SettingsRow(icon = Icons.Rounded.Wallpaper, iconColor = SettingsTint.Indigo, title = "壁纸背景", value = wallpaperSubtitle(wallpaperState), onClick = guard(onWallpaperSetting),
                     divider = hasTrailing("个性化"),

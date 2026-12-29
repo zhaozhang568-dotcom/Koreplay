@@ -34,7 +34,13 @@ internal fun rememberFullscreenRotation(fullscreen: Boolean, videoAspect: Float)
     if (!fullscreen || activity == null) return {}
 
     var orientation by remember { mutableStateOf(PlaybackPrefs.fullscreenOrientation) }
-    val requested = orientation.requestedOrientation(videoAspect)
+    // TV 版：全屏恒横屏，竖屏视频也横屏播（两侧黑边），不跟随竖屏偏好/自动竖屏
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.TvMode.isTv(activity)
+    val requested = if (tvMode) {
+        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    } else {
+        orientation.requestedOrientation(videoAspect)
+    }
     HideSystemBars()
     DisposableEffect(activity) {
         onDispose {
@@ -43,10 +49,13 @@ internal fun rememberFullscreenRotation(fullscreen: Boolean, videoAspect: Float)
     }
     LaunchedEffect(activity, requested) { activity.requestedOrientation = requested }
     return {
-        orientation = if (activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) {
-            FullscreenOrientation.LANDSCAPE
-        } else {
-            FullscreenOrientation.PORTRAIT
+        // TV 下旋转按钮不切竖屏
+        if (!tvMode) {
+            orientation = if (activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) {
+                FullscreenOrientation.LANDSCAPE
+            } else {
+                FullscreenOrientation.PORTRAIT
+            }
         }
     }
 }

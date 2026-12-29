@@ -118,8 +118,9 @@ android {
             dimension "mode"
             minSdk 26
             ndk {
-                // 影视车只出 arm64 包：砍 32 位 native 库减体积，64 位手机功能无损。
-                abiFilters 'arm64-v8a'
+                // 32+64 一个包：手机 arm64 与 32 位电视/盒子 armeabi-v7a 同包，
+                // 系统按设备自动选对应 native 库，不用分开下载两个版本。
+                abiFilters 'arm64-v8a', 'armeabi-v7a'
             }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), rootProject.file('app-mobile/proguard-rules.pro'), rootProject.file('core/proguard-python.pro')
         }
@@ -391,7 +392,9 @@ def stageMpvNativeLibs = tasks.register('stageMpvNativeLibs', Copy) {
     def mpvAar = configurations.detachedConfiguration(
         dependencies.create('io.github.midasvo:libmpv:1.5.1@aar')).files.find { it.name.startsWith('libmpv') }
     from(zipTree(mpvAar)) {
-        include 'jni/arm64-v8a/libav*.so', 'jni/arm64-v8a/libsw*.so', 'jni/arm64-v8a/libc++_shared.so', 'jni/arm64-v8a/libmpv.so'
+        // 32+64 同包：两个 ABI 的 MPV 库都 stage，32 位电视也能用 MPV 内核
+        include 'jni/arm64-v8a/libav*.so', 'jni/arm64-v8a/libsw*.so', 'jni/arm64-v8a/libc++_shared.so', 'jni/arm64-v8a/libmpv.so',
+            'jni/armeabi-v7a/libav*.so', 'jni/armeabi-v7a/libsw*.so', 'jni/armeabi-v7a/libc++_shared.so', 'jni/armeabi-v7a/libmpv.so'
         eachFile { f -> f.path = f.path.replace('jni/', '') }
         includeEmptyDirs = false
     }

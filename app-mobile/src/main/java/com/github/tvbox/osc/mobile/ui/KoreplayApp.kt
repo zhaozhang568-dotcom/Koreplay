@@ -57,7 +57,20 @@ fun KoreplayApp(onDecline: () -> Unit = {}) {
         }
     }
 
+    // TV 版：判定结果下发全树；TV 下默认 clickable 聚焦有描边+放大，遥控看得清焦点。
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.rememberIsTv()
+    val defaultIndication = androidx.compose.foundation.LocalIndication.current
+    val tvIndication = remember(config) {
+        com.github.tvbox.osc.mobile.ui.tv.TvFocusIndication(
+            androidx.compose.ui.graphics.Color(0xFFFF2E88),
+        )
+    }
     KoreplayTheme(config) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.github.tvbox.osc.mobile.ui.tv.LocalTvMode provides tvMode,
+            androidx.compose.foundation.LocalIndication provides
+                if (tvMode) tvIndication else defaultIndication,
+        ) {
         // Internal build: splash, then straight to login.
         SplashGate {
         InternalLoginGate {
@@ -65,6 +78,7 @@ fun KoreplayApp(onDecline: () -> Unit = {}) {
             if (activity != null && pluginManagerVisible) {
                 activity.PluginToolsContent()
             }
+        }
         }
         }
     }

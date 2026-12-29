@@ -240,6 +240,8 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
             navigationBarStyle = initialBarStyle,
         )
         super.onCreate(savedInstanceState)
+        // TV 版：电视/盒子锁横屏（手动设置优先）；手机不改变原有方向逻辑。
+        com.github.tvbox.osc.mobile.ui.tv.TvMode.applyOrientation(this)
         window.setBackgroundDrawable(ColorDrawable(ThemeState.launchBackgroundArgb(initialDark, themeConfig?.darkStyle)))
         themeConfig?.let { ThemeState.syncAppNightMode(this, it.mode) }
         ReleaseIntegrity.startupFailure?.let {

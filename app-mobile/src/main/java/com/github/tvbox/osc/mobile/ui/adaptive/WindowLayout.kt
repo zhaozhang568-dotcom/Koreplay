@@ -91,7 +91,13 @@ fun Modifier.readableWidth(max: Dp = ReadableWidth): Modifier =
  */
 @Composable
 fun Modifier.adaptivePage(max: Dp = ReadableWidth): Modifier =
-    horizontalSafePadding().readableWidth(max)
+    if (com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) {
+        // TV：左右留安全边距再居中限宽，老电视过扫描不切内容
+        padding(horizontal = com.github.tvbox.osc.mobile.ui.tv.TvSafe.contentHorizontal)
+            .readableWidth(max)
+    } else {
+        horizontalSafePadding().readableWidth(max)
+    }
 
 /** 按可用宽度算网格列数：单元格不小于 [minCell]，并限制在 [min]..[max] */
 fun adaptiveColumns(available: Dp, minCell: Dp, spacing: Dp, min: Int = 1, max: Int = 12): Int {
@@ -129,6 +135,10 @@ fun Modifier.tabContentPadding(ignoreVisibility: Boolean = false): Modifier {
     if (LocalTabPaddingApplied.current) return this
     val rail = LocalNavRailInset.current
     val endRail = LocalNavRailEndInset.current
+    if (com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current && rail == 0.dp && endRail == 0.dp) {
+        // TV 顶部导航下内容左右留安全边距，不贴屏边
+        return padding(horizontal = com.github.tvbox.osc.mobile.ui.tv.TvSafe.contentHorizontal)
+    }
     return if (rail > 0.dp || endRail > 0.dp) {
         padding(start = if (rail > 0.dp) rail else safeStartInset(ignoreVisibility), end = if (endRail > 0.dp) endRail else safeEndInset(ignoreVisibility))
     } else windowInsetsPadding(horizontalSafeInsets(ignoreVisibility))
@@ -169,5 +179,10 @@ fun adaptiveSheetHeight(portraitFraction: Float, landscapeFraction: Float = 0.88
  * 全屏播放强制横/竖屏，退出全屏后都回到这里。
  */
 fun Activity.releaseOrientation() {
-    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    // TV 下退出全屏仍锁横屏，不能把方向交还给系统转成竖屏
+    if (com.github.tvbox.osc.mobile.ui.tv.TvMode.isTv(this)) {
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    } else {
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
 }

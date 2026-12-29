@@ -1658,7 +1658,9 @@ fun MobileRoot() {
                 // 横屏：底栏换成左侧竖向导航，Tab 页内容整体右移让出导航栏（背景仍铺满）
                 val shellWindow = windowLayout()
                 val customNav = navigationConfig.enabled
-                val shellLandscape = if (!customNav) shellWindow.landscape else when (navigationConfig.position) {
+                // TV 版：顶部胶囊导航替代底栏/侧栏/自定义导航，壳恒按横屏排版
+                val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+                val shellLandscape = tvMode || if (!customNav) shellWindow.landscape else when (navigationConfig.position) {
                     NavPosition.AUTO -> shellWindow.landscape || shellWindow.wide
                     NavPosition.BOTTOM -> false
                     NavPosition.SIDE -> true
@@ -1673,22 +1675,23 @@ fun MobileRoot() {
                 val showNav = !liveFullscreen && tab != Tab.ShortDrama && tab != Tab.Music && !imeVisible &&
                     !(homeSubPage && tab == Tab.Home) && !hideAppNavigation &&
                     !vpmHideNavForSkin && tab.extension?.hideNavigation?.invoke() != true
-                val endRail = customNav && navigationConfig.railOnRight
+                val endRail = !tvMode && customNav && navigationConfig.railOnRight
                 val railEdgeGap = if (customNav && navigationConfig.layout != NavLayout.DOCKED) 8.dp else 0.dp
                 val railSize = if (customNav) navigationConfig.railWidthDp.dp + railEdgeGap else NavRailWidth
-                val railInset = if (shellLandscape && showNav && !endRail) railSize + safeStartInset(ignoreVisibility = true) else 0.dp
-                val railEndInset = if (shellLandscape && showNav && endRail) railSize + safeEndInset(ignoreVisibility = true) else 0.dp
+                // TV 用顶部导航占位（在内容列内），不留侧栏让位
+                val railInset = if (!tvMode && shellLandscape && showNav && !endRail) railSize + safeStartInset(ignoreVisibility = true) else 0.dp
+                val railEndInset = if (!tvMode && shellLandscape && showNav && endRail) railSize + safeEndInset(ignoreVisibility = true) else 0.dp
                 // 首页一直保留在详情下方，安全区不随覆盖层隐藏/显示系统栏而跳变。
                 val systemBottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
                 val actualBarHeight = navigationBarHeight(navigationConfig)
                 val navigationBottomGap = if (navigationConfig.layout == NavLayout.DOCKED) 0.dp else navigationConfig.bottomGapDp.dp
-                val bottomInset = if (!customNav) null else if (!showNav || shellLandscape) {
+                val bottomInset = if (!customNav && !tvMode) null else if (!showNav || shellLandscape || tvMode) {
                     systemBottom + 16.dp
                 } else actualBarHeight + navigationBottomGap + systemBottom + 16.dp
                 var navScrolledAway by remember(tab.key, showNav, shellLandscape, navigationConfig.hideOnScroll) { mutableStateOf(false) }
                 val touchExploration = (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)
                     ?.isTouchExplorationEnabled == true
-                val hideOnScroll = customNav && navigationConfig.hideOnScroll && !shellLandscape && !touchExploration
+                val hideOnScroll = !tvMode && customNav && navigationConfig.hideOnScroll && !shellLandscape && !touchExploration
                 val scrollThreshold = with(density) { 32.dp.toPx() }
                 val navScrollConnection = remember(hideOnScroll, scrollThreshold, tab.key, showNav, shellLandscape) {
                     object : NestedScrollConnection {
@@ -1737,6 +1740,27 @@ fun MobileRoot() {
                         .nestedScroll(navScrollConnection)
                         .hazeSource(hazeState),
                 ) {
+                    // TV 版单行顶栏：Logo + 胶囊导航 + 时钟，占位排版不遮内容；
+                    // 与手机底栏同一批 tab，功能一个不少。音乐/短剧页仍按原逻辑隐藏导航。
+                    if (tvMode && showNav) {
+                        com.github.tvbox.osc.mobile.ui.tv.TvTopNav(
+                            entries = availableTabs.map { entry ->
+                                com.github.tvbox.osc.mobile.ui.tv.TvNavEntry(
+                                    key = entry.key,
+                                    label = entry.label,
+                                    icon = entry.icon,
+                                    activeIcon = entry.activeIcon,
+                                )
+                            },
+                            selectedKey = tab.key,
+                            onSelect = { key ->
+                                availableTabs.firstOrNull { it.key == key }?.let { target ->
+                                    startupNavigationResolved = true
+                                    tab = target
+                                }
+                            },
+                        )
+                    }
                     Box(Modifier.weight(1f)) {
                         AnimatedContent(
                             targetState = tab,
@@ -2072,7 +2096,7 @@ fun MobileRoot() {
                     // 玻璃胶囊后面才不会出现硬切线；频道页同样自己留白
                 }
 
-                if (customNav && showNav) {
+                if (!tvMode && customNav && showNav) {
                     val visibilityDuration = if (LocalThemeConfig.current.motion == MotionSpeed.OFF) 0 else when (navigationConfig.motion) {
                         NavMotion.OFF -> 0
                         NavMotion.SOFT -> 360
@@ -2128,13 +2152,13 @@ fun MobileRoot() {
                         else Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(bottom = navigationBottomGap),
                     )
                     }
-                } else if (!customNav && showNav && shellLandscape) SideNavRail(
+                } else if (!tvMode && !customNav && showNav && shellLandscape) SideNavRail(
                     hazeState = hazeState,
                     current = tab,
                     entries = availableTabs,
                     onSelect = { startupNavigationResolved = true; tab = it },
                     modifier = Modifier.align(Alignment.CenterStart),
-                ) else if (!customNav && showNav) BottomNavBar(
+                ) else if (!tvMode && !customNav && showNav) BottomNavBar(
                     hazeState = hazeState,
                     current = tab,
                     entries = availableTabs,
@@ -2189,7 +2213,8 @@ fun MobileRoot() {
                         modifier = Modifier.padding(
                             start = maxOf(railInset, safeStartInset(ignoreVisibility = true)) + 6.dp,
                             end = maxOf(railEndInset, safeEndInset(ignoreVisibility = true)) + 6.dp,
-                            top = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() + 64.dp,
+                            top = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() +
+                                if (tvMode) 96.dp else 64.dp,
                             bottom = (if (shellLandscape) systemBottom + 16.dp else bottomInset ?: (systemBottom + 116.dp)) +
                                 (if (updates.isNotEmpty()) updateNoticeHeight + 12.dp else 0.dp),
                         ),
@@ -2727,18 +2752,20 @@ fun MobileRoot() {
                 val density = LocalDensity.current
                 val shellWindow = windowLayout()
                 val customNav = navigationConfig.enabled
-                val shellLandscape = if (!customNav) shellWindow.landscape else when (navigationConfig.position) {
+                // TV 版：顶部胶囊导航替代底栏/侧栏/自定义导航，壳恒按横屏排版
+                val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+                val shellLandscape = tvMode || if (!customNav) shellWindow.landscape else when (navigationConfig.position) {
                     NavPosition.AUTO -> shellWindow.landscape || shellWindow.wide
                     NavPosition.BOTTOM -> false
                     NavPosition.SIDE -> true
                 }
                 val tabsNavVisible = page == Page.Tabs && tmdbStack.isEmpty() && !homeSubPage && tab != Tab.ShortDrama
                 val hasBottomNav = tabsNavVisible && !shellLandscape
-                val endRail = customNav && navigationConfig.railOnRight
+                val endRail = !tvMode && customNav && navigationConfig.railOnRight
                 val railEdgeGap = if (customNav && navigationConfig.layout != NavLayout.DOCKED) 8.dp else 0.dp
                 val railSizeDp = if (customNav) navigationConfig.railWidthDp.dp + railEdgeGap else NavRailWidth
-                val startRailDp = if (tabsNavVisible && shellLandscape && !endRail) railSizeDp else 0.dp
-                val endRailDp = if (tabsNavVisible && shellLandscape && endRail) railSizeDp else 0.dp
+                val startRailDp = if (!tvMode && tabsNavVisible && shellLandscape && !endRail) railSizeDp else 0.dp
+                val endRailDp = if (!tvMode && tabsNavVisible && shellLandscape && endRail) railSizeDp else 0.dp
                 val imeBottomPx = WindowInsets.ime.getBottom(density).toFloat()
                 val bottomNavClearanceDp = if (!hasBottomNav) {
                     12.dp
@@ -2754,7 +2781,9 @@ fun MobileRoot() {
                     startInsetPx = with(density) { (safeStartInset() + startRailDp).toPx() },
                     endInsetPx = with(density) { (safeEndInset() + endRailDp).toPx() },
                     topInsetPx = with(density) {
-                        WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx()
+                        // TV 顶部导航占位，小窗不压到顶栏上
+                        (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
+                            if (tvMode && tabsNavVisible) 84.dp else 0.dp).toPx()
                     },
                     bottomInsetPx = with(density) {
                         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().toPx()

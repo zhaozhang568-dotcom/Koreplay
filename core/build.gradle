@@ -32,8 +32,8 @@ android {
             dimension "mode"
             minSdk 24
             ndk {
-                // 影视车只出 arm64 包。
-                abiFilters 'arm64-v8a'
+                // 32+64 一个包：与 app 模块保持一致，32 位电视也能装。
+                abiFilters 'arm64-v8a', 'armeabi-v7a'
             }
         }
     }

@@ -118,6 +118,25 @@ private fun WallpaperImage(path: String, blur: Float, fit: ContentScale = Conten
     val model = remember(path, context) {
         ImageRequest.Builder(context).data(java.io.File(path)).crossfade(180).build()
     }
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    if (isTv) {
+        // TV 大屏：竖图不拉伸变形，模糊铺满打底 + 原图完整居中；横图本地壁纸正好铺满
+        Box(Modifier.fillMaxSize()) {
+            AsyncImage(
+                model = model,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().blur(32.dp).alpha(0.55f),
+            )
+            AsyncImage(
+                model = model,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().then(if (blur > 0f) Modifier.blur(blur.dp) else Modifier),
+            )
+        }
+        return
+    }
     val imageModifier = if (blur > 0f) Modifier.fillMaxSize().blur(blur.dp) else Modifier.fillMaxSize()
     AsyncImage(
         model = model,
@@ -137,6 +156,24 @@ private fun NetworkWallpaperImage(url: String, blur: Float, fit: ContentScale = 
             NetworkHeaders.Builder().apply { headers.forEach { (k, v) -> set(k, v) } }.build(),
         )
         builder.build()
+    }
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    if (isTv) {
+        Box(Modifier.fillMaxSize()) {
+            AsyncImage(
+                model = model,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().blur(32.dp).alpha(0.55f),
+            )
+            AsyncImage(
+                model = model,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().then(if (blur > 0f) Modifier.blur(blur.dp) else Modifier),
+            )
+        }
+        return
     }
     val imageModifier = if (blur > 0f) Modifier.fillMaxSize().blur(blur.dp) else Modifier.fillMaxSize()
     AsyncImage(

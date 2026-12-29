@@ -43,13 +43,15 @@ def productPackageVersionCode = { String productVersion ->
     code.intValue()
 }
 def debugPackageVersionCode = providers.gradleProperty('mobileVersionCode').map { it.toInteger() }.orElse(19)
+// TV 单独包：-PtvPackage=true 时包名加 .tv 后缀，与手机包分开安装/更新，手机包不变。
+def tvPackage = providers.gradleProperty('tvPackage').map { it == 'true' }.orElse(false).get()
 
 android {
     compileSdk 37
     namespace 'com.github.tvbox.osc.mobile'
     defaultConfig {
         missingDimensionStrategy 'playbackEngine', 'media3'
-        applicationId 'com.yingshiche.mobile'
+        applicationId tvPackage ? 'com.yingshiche.mobile.tv' : 'com.yingshiche.mobile'
         targetSdk 28
         versionName '1.7.4'
         versionCode productPackageVersionCode(versionName)
@@ -71,7 +73,8 @@ android {
         multiDexEnabled true
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         // 外部回调链接 koreplay://（OAuthCallbackActivity）；debug 包用 koreplay-debug，和正式包同时安装不冲突
-        manifestPlaceholders = [deepLinkScheme: 'koreplay']
+        manifestPlaceholders = [deepLinkScheme: tvPackage ? 'koreplay-tv' : 'koreplay']
+        buildConfigField 'boolean', 'TV_PACKAGE', tvPackage.toString()
     }
 
     packaging {

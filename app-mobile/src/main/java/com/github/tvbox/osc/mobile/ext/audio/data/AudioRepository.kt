@@ -62,12 +62,15 @@ object AudioRepository {
         loaded
     }
 
+    // 旧版 UI 未导出 chapterFlag，听书独立升级时需自行解析「线路|||地址」。
+    internal fun chapterFlag(chapterId: String): String = chapterId.substringBefore("|||", "")
+
     /** 取一章的音频地址 */
     suspend fun track(
         source: ReadingSource,
         chapterId: String,
     ): AudioTrack = withContext(Dispatchers.IO) {
-        val flag = DrpyReadingSite.chapterFlag(chapterId)
+        val flag = chapterFlag(chapterId)
         val raw = DrpyReadingSite.playRaw(source, chapterId)
         parseTrack(raw, source.key, flag, source.header) { json, sourceKey, playFlag, url, headers ->
             val resolved = MobilePlayResolver.resolve(json, sourceKey, playFlag, url, headers)

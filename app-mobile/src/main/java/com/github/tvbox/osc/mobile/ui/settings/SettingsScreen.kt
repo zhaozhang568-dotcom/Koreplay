@@ -2,6 +2,7 @@ package com.github.tvbox.osc.mobile.ui.settings
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -60,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
@@ -69,7 +73,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import com.github.tvbox.osc.mobile.ui.wallpaper.BaseThemeOverlay
 import com.github.tvbox.osc.mobile.ui.theme.ThemeState
 import com.github.tvbox.osc.mobile.ui.wallpaper.hasValidWallpaper
@@ -203,6 +214,19 @@ fun SettingsScreen(
             com.github.tvbox.osc.mobile.ui.ai.MascotSignImage(Modifier.size(260.dp))
         }
     }
+    // TV 设置左菜单当前组：焦点落到菜单项即切换右侧面板
+    var tvSettingsGroup by rememberSaveable { mutableStateOf(0) }
+    val tvMenuFocus = remember { List(5) { FocusRequester() } }
+    val tvPanelScrolls = listOf(
+        rememberScrollState(), rememberScrollState(), rememberScrollState(),
+        rememberScrollState(), rememberScrollState(),
+    )
+    LaunchedEffect(tvMode) {
+        if (tvMode) {
+            kotlinx.coroutines.delay(80)
+            runCatching { tvMenuFocus[tvSettingsGroup.coerceIn(0, 4)].requestFocus() }
+        }
+    }
     val layout = com.github.tvbox.osc.mobile.ui.adaptive.windowLayout()
     // 宽屏（横屏/平板/折叠屏展开）分组排成左右两栏，竖屏保持单列
     val twoColumns = layout.widthDp >= 720
@@ -213,16 +237,20 @@ fun SettingsScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .tabContentPadding()
-            .verticalScroll(settingsScroll)
+            .then(if (tvMode) Modifier else Modifier.verticalScroll(settingsScroll))
             .padding(
                 start = 16.dp,
                 top = 8.dp,
                 end = 16.dp,
-                bottom = com.github.tvbox.osc.mobile.ui.adaptive.bottomNavClearance(
-                    132.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-                ),
+                bottom = if (tvMode) {
+                    16.dp
+                } else {
+                    com.github.tvbox.osc.mobile.ui.adaptive.bottomNavClearance(
+                        132.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                    )
+                },
             )
-            .then(if (twoColumns) Modifier else Modifier.readableWidth()),
+            .then(if (tvMode || twoColumns) Modifier else Modifier.readableWidth()),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -274,7 +302,7 @@ fun SettingsScreen(
             }
         }
 
-        val contentGroups: @Composable () -> Unit = {
+        val groupContent: @Composable () -> Unit = {
             SettingsGroup("内容源") {
                 ExtensionRows("内容源", before = true)
                 SettingsRow(icon = Icons.Rounded.Link, iconColor = SettingsTint.Blue, title = "接口配置", onClick = guard(onEditApi))
@@ -292,7 +320,8 @@ fun SettingsScreen(
                 )
                 ExtensionRows("内容源", before = false)
             }
-
+        }
+        val groupPlayback: @Composable () -> Unit = {
             SettingsGroup("播放") {
                 ExtensionRows("播放", before = true)
                 SettingsRow(icon = Icons.Rounded.SmartDisplay, iconColor = SettingsTint.Green, title = "播放设置", value = playbackSubtitle(tvMode), onClick = guard(onPlaybackSetting))
@@ -304,10 +333,10 @@ fun SettingsScreen(
                 ExtensionRows("播放", before = false)
             }
         }
-        val otherGroups: @Composable () -> Unit = {
+        val groupPersonal: @Composable () -> Unit = {
             SettingsGroup("个性化") {
                 ExtensionRows("个性化", before = true)
-                // TV 照 FeiPlay-TV：砍独立「首页DIY」入口，首页布局合并进「主题与外观」；手机保留完整 DIY
+                // TV 砍独立「首页DIY」入口，首页布局合并进「主题与外观」；手机保留完整 DIY
                 SettingsRow(icon = Icons.Rounded.Palette, iconColor = SettingsTint.Purple, title = "主题与外观", value = themeSubtitle(themeConfig), onClick = guard(onThemeSetting))
                 if (!tvMode) SettingsRow(icon = Icons.Rounded.DashboardCustomize, iconColor = SettingsTint.Pink, title = "首页DIY",
                     onClick = guard(onRfwTheme),
@@ -325,7 +354,8 @@ fun SettingsScreen(
                 )
                 ExtensionRows("个性化", before = false)
             }
-
+        }
+        val groupService: @Composable () -> Unit = {
             SettingsGroup("服务与存储") {
                 ExtensionRows("服务与存储", before = true)
                 if (tvMode) {
@@ -379,7 +409,8 @@ fun SettingsScreen(
                 )
                 ExtensionRows("服务与存储", before = false)
             }
-
+        }
+        val groupUnknown: @Composable () -> Unit = {
             extensionEntries.map { it.group }.distinct().filter { it !in knownGroups }.forEach { group ->
                 SettingsGroup(group) {
                     val entries = extensionEntries.filter { it.group == group }
@@ -396,14 +427,14 @@ fun SettingsScreen(
                 }
             }
         }
-        val tailGroups: @Composable () -> Unit = {
+        val groupOther: @Composable () -> Unit = {
             SettingsGroup("其他") {
                 ExtensionRows("其他", before = true)
                 if (!tvMode) SettingsRow(icon = Icons.Rounded.Tune, iconColor = SettingsTint.Green, title = "插件管理",
                     value = installedPluginCount?.let { "$it 个已安装 · 独立更新" } ?: "读取中…",
                     onClick = guard(onPluginManager),
                 )
-                if (!tvMode) SettingsRow(icon = Icons.Rounded.History, iconColor = SettingsTint.Cyan, title = "更新日志",
+                SettingsRow(icon = Icons.Rounded.History, iconColor = SettingsTint.Cyan, title = "更新日志",
                     value = "v${versionName(context)}",
                     onClick = guard(onChangelog),
                 )
@@ -428,7 +459,119 @@ fun SettingsScreen(
             }
         }
 
-        if (twoColumns) {
+        val contentGroups: @Composable () -> Unit = { groupContent(); groupPlayback() }
+        val otherGroups: @Composable () -> Unit = { groupPersonal(); groupService(); groupUnknown() }
+        val tailGroups: @Composable () -> Unit = { groupOther() }
+
+        if (tvMode) {
+            // TV 设置：左菜单右详情。五块面板常驻组合，切换只改可见性
+            // （透明度/层级/可聚焦），不销毁重建，各面板滚动位置保留。
+            // 扫码同步/推送、听书归类、赞助荣誉墙、弹幕外观（含扫码）、
+            // 退出登录都在原组里；TV 无插件管理、无首页DIY入口，
+            // 首页布局在「主题与外观」里。
+            val tvMenus = listOf(
+                "内容源" to "接口 · 直播 · 扫码同步/推送",
+                "播放" to "播放设置 · 弹幕外观",
+                "个性化" to "主题与外观 · 壁纸背景",
+                "服务与存储" to "AI 字幕 · DoH · 存储与缓存",
+                "其他" to "赞助荣誉墙 · 更新日志 · 关于",
+            )
+            val tvPanels: List<@Composable () -> Unit> = listOf(
+                groupContent,
+                groupPlayback,
+                groupPersonal,
+                groupService,
+                { groupOther(); groupUnknown() },
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(
+                Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(22.dp),
+            ) {
+                Column(
+                    Modifier.width(236.dp).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    tvMenus.forEachIndexed { index, (title, subtitle) ->
+                        var menuFocused by remember(index) { mutableStateOf(false) }
+                        val menuSelected = tvSettingsGroup == index
+                        val menuShape = RoundedCornerShape(14.dp)
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 60.dp)
+                                .clip(menuShape)
+                                .background(
+                                    when {
+                                        menuFocused -> scheme.primary.copy(alpha = 0.20f)
+                                        menuSelected -> scheme.primaryContainer.copy(alpha = 0.55f)
+                                        else -> scheme.surfaceContainer.copy(alpha = 0.55f)
+                                    },
+                                )
+                                .border(
+                                    width = if (menuFocused) 2.5.dp else 1.dp,
+                                    color = if (menuFocused) scheme.primary
+                                    else scheme.outlineVariant.copy(alpha = 0.40f),
+                                    shape = menuShape,
+                                )
+                                .focusRequester(tvMenuFocus[index])
+                                .onFocusChanged {
+                                    menuFocused = it.isFocused
+                                    if (it.isFocused) tvSettingsGroup = index
+                                }
+                                .clickable { tvSettingsGroup = index }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                title,
+                                fontSize = 17.sp,
+                                fontWeight = if (menuSelected || menuFocused) {
+                                    FontWeight.SemiBold
+                                } else {
+                                    FontWeight.Normal
+                                },
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                subtitle,
+                                fontSize = 12.sp,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    tvPanels.forEachIndexed { index, panel ->
+                        val panelVisible = tvSettingsGroup == index
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .zIndex(if (panelVisible) 1f else 0f)
+                                .alpha(if (panelVisible) 1f else 0f)
+                                .focusProperties { canFocus = panelVisible }
+                                .pointerInput(panelVisible) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            if (!panelVisible) {
+                                                event.changes.forEach { it.consume() }
+                                            }
+                                        }
+                                    }
+                                }
+                                .verticalScroll(tvPanelScrolls[index])
+                                .padding(end = 6.dp, bottom = 18.dp),
+                        ) {
+                            panel()
+                        }
+                    }
+                }
+            }
+        } else if (twoColumns) {
             // 右栏本来就比左栏长，「其他」挪到左边，两栏高度差不多
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Column(Modifier.weight(1f)) {

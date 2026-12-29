@@ -815,6 +815,51 @@ fun MobileRoot() {
         }
     }
 
+    // TV 扫码推送：手机扫电视推送码发来的接口/直播/视频，在这里落到现有流程
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            com.github.tvbox.osc.mobile.ui.tv.TvPushBus.pending.filterNotNull().collectLatest { request ->
+                when (request.type) {
+                    "api" -> {
+                        val act = activity
+                        if (act != null) {
+                            apiVm.save(
+                                null,
+                                request.name.ifBlank { "扫码推送接口" },
+                                request.content,
+                                act,
+                            ) {
+                                homeVm.load(act, force = true)
+                                Toast.makeText(context, "已切换到推送的接口，正在刷新首页", Toast.LENGTH_SHORT).show()
+                            }
+                            page = Page.Tabs
+                            tab = Tab.Home
+                        }
+                    }
+                    "live" -> {
+                        val store = com.github.tvbox.osc.mobile.data.live.LiveConfigStore
+                        val existing = store.configs.value.firstOrNull { it.url == request.content }
+                        val entry = existing ?: com.github.tvbox.osc.mobile.data.live.LiveConfigEntry(
+                            id = "push:" + request.content,
+                            name = request.name.ifBlank { store.defaultName(request.content) },
+                            url = request.content,
+                        )
+                        if (existing == null) store.upsert(entry)
+                        store.setCurrent(entry.id)
+                        page = Page.Tabs
+                        tab = Tab.Channel
+                        Toast.makeText(context, "已登记推送的直播源", Toast.LENGTH_SHORT).show()
+                    }
+                    else -> {
+                        page = Page.Tabs
+                        latestPlayPush(request.content)
+                    }
+                }
+                com.github.tvbox.osc.mobile.ui.tv.TvPushBus.consume(request)
+            }
+        }
+    }
+
     fun openLibraryDetail(item: VodItem, resume: HistoryResume?) {
         detailItem = item
         enterDetail()

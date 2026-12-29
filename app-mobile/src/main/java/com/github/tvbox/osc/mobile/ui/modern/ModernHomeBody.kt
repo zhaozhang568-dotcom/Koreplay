@@ -73,13 +73,9 @@ internal fun ModernHomeBody(
         Box(Modifier.fillMaxWidth().weight(1f)) {
             // 指示器至少转一会儿，结束后列表按行淡入：数据没变也看得出刷新过
             val refreshFeedback = com.github.tvbox.osc.mobile.ui.home.rememberRefreshFeedback(state.refreshing)
-            PullToRefreshBox(
-                isRefreshing = state.refreshing || refreshFeedback.holding,
-                onRefresh = onRefresh,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .swipeToSwitchCategory(state.classes, state.selectedTypeId, onSelectCategory),
-            ) {
+            // TV 没有触摸下拉：下拉刷新指示器会在遥控滚动网格时误触发，白圈压海报还带抖，电视上直接不用
+            val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+            val homeContent: @Composable () -> Unit = {
                 androidx.compose.runtime.CompositionLocalProvider(com.github.tvbox.osc.mobile.ui.home.LocalRefreshPulse provides refreshFeedback.pulse) {
                 when {
                     state.listPhase == LoadPhase.Loading -> HomeSkeleton(Modifier.fillMaxSize(), withCategories = false)
@@ -111,6 +107,17 @@ internal fun ModernHomeBody(
                     )
                 }
                 }
+            }
+            if (tvMode) {
+                Box(Modifier.fillMaxSize()) { homeContent() }
+            } else {
+                PullToRefreshBox(
+                    isRefreshing = state.refreshing || refreshFeedback.holding,
+                    onRefresh = onRefresh,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .swipeToSwitchCategory(state.classes, state.selectedTypeId, onSelectCategory),
+                ) { homeContent() }
             }
         }
     }

@@ -510,14 +510,14 @@ private fun FullscreenChrome(
                 horizontalArrangement = Arrangement.spacedBy(28.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TransportButton(Icons.Rounded.SkipPrevious, 48.dp, actions.canPrevious(), actions.previous)
+                TransportButton(Icons.Rounded.SkipPrevious, 48.dp, actions.canPrevious(), onClick = actions.previous)
                 TransportButton(
                     if (player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     60.dp,
                     true,
                     modifier = if (playFocusRequester != null) Modifier.focusRequester(playFocusRequester) else Modifier,
                 ) { player.togglePlay() }
-                TransportButton(Icons.Rounded.SkipNext, 48.dp, actions.canNext(), actions.next)
+                TransportButton(Icons.Rounded.SkipNext, 48.dp, actions.canNext(), onClick = actions.next)
             }
 
             // 右侧竖排

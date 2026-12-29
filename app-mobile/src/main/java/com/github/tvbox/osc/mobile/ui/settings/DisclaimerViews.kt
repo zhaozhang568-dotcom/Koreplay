@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.github.tvbox.osc.mobile.ui.tv.LocalTvMode
 
 /*
  * 免责声明的展示：设置页弹窗和首次启动条款页共用一套条款卡片。
@@ -53,7 +54,26 @@ private val clauseLooks: List<Pair<ImageVector, Color>> = listOf(
 
 /** 条款列表（不含外层滚动） */
 @Composable
-internal fun DisclaimerClauseList(modifier: Modifier = Modifier) {
+internal fun DisclaimerClauseList(modifier: Modifier = Modifier, compact: Boolean = false) {
+    if (compact) {
+        // TV 一屏版：条款两列排，整屏看完不滚动
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Disclaimer.clauses.chunked(2).forEachIndexed { rowIndex, row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEachIndexed { colIndex, (head, body) ->
+                        val index = rowIndex * 2 + colIndex
+                        val (icon, color) = clauseLooks.getOrElse(index) { Icons.Rounded.Gavel to SettingsTint.Brown }
+                        Box(Modifier.weight(1f)) {
+                            DisclaimerClauseCard(index + 1, head, body, icon, color, compact = true)
+                        }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+            DisclaimerFooterNote(compact = true)
+        }
+        return
+    }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Disclaimer.clauses.forEachIndexed { index, (head, body) ->
             val (icon, color) = clauseLooks.getOrElse(index) { Icons.Rounded.Gavel to SettingsTint.Brown }
@@ -64,7 +84,7 @@ internal fun DisclaimerClauseList(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DisclaimerClauseCard(number: Int, head: String, body: String, icon: ImageVector, color: Color) {
+private fun DisclaimerClauseCard(number: Int, head: String, body: String, icon: ImageVector, color: Color, compact: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier
@@ -72,16 +92,16 @@ private fun DisclaimerClauseCard(number: Int, head: String, body: String, icon: 
             .clip(RoundedCornerShape(16.dp))
             .background(scheme.onSurface.copy(alpha = 0.035f))
             .border(1.dp, scheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-            .padding(start = 14.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+            .padding(start = if (compact) 10.dp else 14.dp, end = if (compact) 12.dp else 16.dp, top = if (compact) 10.dp else 14.dp, bottom = if (compact) 10.dp else 14.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Box(
-            Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(color.copy(alpha = 0.14f)),
+            Modifier.size(if (compact) 24.dp else 32.dp).clip(RoundedCornerShape(if (compact) 8.dp else 10.dp)).background(color.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(if (compact) 14.dp else 18.dp))
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -92,16 +112,16 @@ private fun DisclaimerClauseCard(number: Int, head: String, body: String, icon: 
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(head, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
+                Text(head, fontSize = if (compact) 12.5.sp else 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
             }
-            Spacer(Modifier.height(5.dp))
-            Text(body, fontSize = 12.5.sp, lineHeight = 19.sp, color = scheme.onSurfaceVariant)
+            Spacer(Modifier.height(if (compact) 3.dp else 5.dp))
+            Text(body, fontSize = if (compact) 11.sp else 12.5.sp, lineHeight = if (compact) 15.sp else 19.sp, color = scheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun DisclaimerFooterNote() {
+private fun DisclaimerFooterNote(compact: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     val accent = scheme.primary
     Row(
@@ -110,18 +130,19 @@ private fun DisclaimerFooterNote() {
             .padding(top = 2.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(accent.copy(alpha = 0.08f))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = if (compact) 12.dp else 14.dp, vertical = if (compact) 8.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Rounded.TaskAlt, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(10.dp))
-        Text(Disclaimer.FOOTER, fontSize = 12.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = scheme.onSurface)
+        Text(Disclaimer.FOOTER, fontSize = if (compact) 11.5.sp else 12.5.sp, lineHeight = if (compact) 15.sp else 18.sp, fontWeight = FontWeight.Medium, color = scheme.onSurface)
     }
 }
 
 /** 设置页里的免责声明弹窗 */
 @Composable
 internal fun DisclaimerDialog(onDismiss: () -> Unit) {
+    val tv = LocalTvMode.current
     SettingsFormDialog(
         icon = Icons.Rounded.Gavel,
         iconColor = SettingsTint.Brown,
@@ -131,8 +152,9 @@ internal fun DisclaimerDialog(onDismiss: () -> Unit) {
         dismissText = null,
         onConfirm = onDismiss,
         onDismiss = onDismiss,
+        compact = tv,
     ) {
-        DisclaimerClauseList()
+        DisclaimerClauseList(compact = tv)
     }
 }
 

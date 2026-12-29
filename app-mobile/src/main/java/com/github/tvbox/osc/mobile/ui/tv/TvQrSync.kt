@@ -20,14 +20,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,7 +47,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.github.tvbox.osc.mobile.data.live.LiveConfigStore
 import com.github.tvbox.osc.mobile.tmdb.TmdbStore
+import com.github.tvbox.osc.util.HistoryHelper
 import com.github.tvbox.osc.mobile.ui.settings.InternalAuth
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
@@ -67,6 +74,10 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -160,6 +171,42 @@ private object KeySync {
     }
 }
 
+/** 扫码推送请求：电视收到后交给主界面处理（接口应用/直播登记/视频播放）。 */
+object TvPushBus {
+    data class Request(val id: Long, val type: String, val name: String, val content: String)
+
+    private val sequence = AtomicLong(0)
+    private val _pending = MutableStateFlow<Request?>(null)
+    val pending: StateFlow<Request?> = _pending.asStateFlow()
+
+    fun enqueue(type: String, name: String, content: String) {
+        _pending.value = Request(sequence.incrementAndGet(), type, name, content)
+    }
+
+    fun consume(request: Request) {
+        _pending.compareAndSet(request, null)
+    }
+}
+
+private fun pushLabel(type: String): String = when (type) {
+    "api" -> "接口配置"
+    "live" -> "直播源"
+    else -> "视频链接"
+}
+
+/** 推送内容校验：接口/直播只收 http(s) 地址，视频收播放链接或分享内容，长度封顶。 */
+private fun acceptPush(json: JSONObject): List<String> {
+    val type = json.optString("pushType").trim()
+    val content = json.optString("pushContent").trim()
+    val name = json.optString("pushName").trim().take(60)
+    if (type !in setOf("api", "live", "video") || content.isEmpty() || content.length > 8000) return emptyList()
+    if ((type == "api" || type == "live") &&
+        !content.startsWith("http://") && !content.startsWith("https://")
+    ) return emptyList()
+    TvPushBus.enqueue(type, name, content)
+    return listOf(pushLabel(type))
+}
+
 private fun aesKey(token: String): SecretKeySpec =
     SecretKeySpec(MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8)), "AES")
 
@@ -206,7 +253,7 @@ private fun parsePairing(text: String): Pairing? {
     val expiresAt = params["e"]?.toLongOrNull() ?: return null
     if (System.currentTimeMillis() > expiresAt) return null
     val mode = params["m"] ?: "keys"
-    if (mode != "keys" && mode != "login") return null
+    if (mode != "keys" && mode != "login" && mode != "push") return null
     return Pairing(host, port, token, expiresAt, mode)
 }
 
@@ -340,11 +387,29 @@ private fun qrBitmap(text: String, sizePx: Int = 720): Bitmap {
 
 @Composable
 fun TvQrSyncDialog(isTv: Boolean, onDismiss: () -> Unit) {
+    var tvMode by remember { mutableStateOf("keys") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isTv) "扫码同步密钥" else "扫一扫") },
+        title = { Text(if (isTv) "扫码同步 / 推送" else "扫一扫") },
         text = {
-            if (isTv) TvQrContent() else PhoneScanContent()
+            if (isTv) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = tvMode == "keys",
+                            onClick = { tvMode = "keys" },
+                            label = { Text("同步密钥") },
+                        )
+                        FilterChip(
+                            selected = tvMode == "push",
+                            onClick = { tvMode = "push" },
+                            label = { Text("扫码推送") },
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    key(tvMode) { TvQrContent(tvMode) }
+                }
+            } else PhoneScanContent()
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("关闭") }
@@ -415,12 +480,22 @@ fun TvLoginQrDialog(onFilled: (user: String, pass: String) -> Unit, onDismiss: (
 }
 
 @Composable
-private fun TvQrContent() {
-    var status by remember { mutableStateOf("用手机影视车顶部机器人旁边的「扫一扫」扫这个码") }
+private fun TvQrContent(mode: String = "keys") {
+    var status by remember {
+        mutableStateOf(
+            if (mode == "push") "用手机影视车顶部机器人旁边的「扫一扫」扫这个码，选推送接口、直播或视频"
+            else "用手机影视车顶部机器人旁边的「扫一扫」扫这个码",
+        )
+    }
     var qrText by remember { mutableStateOf<String?>(null) }
     val receiver = remember {
         TvSyncReceiver(
-            onDone = { applied -> status = "同步成功：${applied.joinToString("、")}" },
+            mode = mode,
+            onPayload = { json -> if (mode == "push") acceptPush(json) else KeySync.apply(json) },
+            onDone = { applied ->
+                status = if (mode == "push") "已收到推送：${applied.joinToString("、")}，正在打开…"
+                else "同步成功：${applied.joinToString("、")}"
+            },
             onError = { status = it },
         )
     }
@@ -441,12 +516,15 @@ private fun TvQrContent() {
         val text = qrText
         if (text != null) {
             val bitmap = remember(text) { qrBitmap(text) }
-            Image(bitmap.asImageBitmap(), contentDescription = "同步二维码", modifier = Modifier.size(260.dp))
+            Image(bitmap.asImageBitmap(), contentDescription = if (mode == "push") "推送二维码" else "同步二维码", modifier = Modifier.size(260.dp))
             Spacer(Modifier.height(12.dp))
         }
         Text(status)
         Spacer(Modifier.height(8.dp))
-        Text("二维码只含一次性配对信息，不含密钥；3 分钟内有效，同步一次即失效。手机和电视要在同一局域网。")
+        Text(
+            if (mode == "push") "二维码只含一次性配对信息，不含推送内容；3 分钟内有效，推送一次即失效。手机和电视要在同一局域网，推送前手机上会让你确认内容。"
+            else "二维码只含一次性配对信息，不含密钥；3 分钟内有效，同步一次即失效。手机和电视要在同一局域网。",
+        )
     }
 }
 
@@ -488,8 +566,11 @@ private fun PhoneScanContent() {
                         val parsed = parsePairing(text)
                         if (parsed != null) {
                             pairing = parsed
-                            status = if (parsed.mode == "login") "已扫到电视登录码，确认后把账号密码同步过去"
-                            else "已扫到电视，确认后把密钥同步过去"
+                            status = when (parsed.mode) {
+                                "login" -> "已扫到电视登录码，确认后把账号密码同步过去"
+                                "push" -> "已扫到电视推送码，选好推送类型填好内容再确认"
+                                else -> "已扫到电视，确认后把密钥同步过去"
+                            }
                         } else {
                             status = "这个码不是电视同步码，或已过期"
                         }
@@ -503,6 +584,25 @@ private fun PhoneScanContent() {
             }
             Spacer(Modifier.height(12.dp))
             Text(status)
+        } else if (current.mode == "push") {
+            PhonePushForm(
+                sending = sending,
+                status = status,
+                onSend = { type, name, content ->
+                    sending = true
+                    status = "正在推送…"
+                    scope.launch {
+                        val payload = JSONObject()
+                            .put("pushType", type)
+                            .put("pushName", name)
+                            .put("pushContent", content)
+                        val error = withContext(Dispatchers.IO) { sendToTv(current, payload) }
+                        sending = false
+                        status = error ?: "推送成功，电视上应该已经打开"
+                        if (error == null) pairing = null
+                    }
+                },
+            )
         } else {
             val isLogin = current.mode == "login"
             val payload = if (isLogin) loginPayload else keyPayload
@@ -537,6 +637,103 @@ private fun PhoneScanContent() {
                 },
             ) { Text(if (sending) "同步中…" else "确认同步到电视") }
         }
+    }
+}
+
+@Composable
+private fun PhonePushForm(
+    sending: Boolean,
+    status: String,
+    onSend: (type: String, name: String, content: String) -> Unit,
+) {
+    val context = LocalContext.current
+    var type by remember { mutableStateOf("video") }
+    var name by remember { mutableStateOf("") }
+    var content by remember { mutableStateOf("") }
+    var hint by remember { mutableStateOf("") }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = type == "api", onClick = { type = "api" }, label = { Text("推送接口") })
+            FilterChip(selected = type == "live", onClick = { type = "live" }, label = { Text("推送直播") })
+            FilterChip(selected = type == "video", onClick = { type = "video" }, label = { Text("推送视频") })
+        }
+        Spacer(Modifier.height(10.dp))
+        if (type != "video") {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("名称（可不填）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        OutlinedTextField(
+            value = content,
+            onValueChange = { content = it },
+            label = {
+                Text(
+                    when (type) {
+                        "api" -> "接口配置地址"
+                        "live" -> "直播源地址"
+                        else -> "视频 / 播放链接"
+                    },
+                )
+            },
+            minLines = 2,
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                    as? android.content.ClipboardManager
+                val text = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                if (text.isNotBlank()) content = text.trim() else hint = "剪贴板是空的"
+            }) { Text("粘贴") }
+            if (type == "api") {
+                TextButton(onClick = {
+                    val url = HistoryHelper.getApiUrl().trim()
+                    if (url.isNotBlank()) content = url else hint = "手机还没配置接口"
+                }) { Text("用手机当前接口") }
+            }
+            if (type == "live") {
+                TextButton(onClick = {
+                    val url = LiveConfigStore.current?.url?.trim().orEmpty()
+                    if (url.isNotBlank()) content = url else hint = "手机还没配置直播源"
+                }) { Text("用手机当前直播") }
+            }
+        }
+        Text(
+            when (type) {
+                "api" -> "确认后电视会切换到这个接口并刷新首页。只在同一局域网内加密直连发送。"
+                "live" -> "确认后电视会登记这个直播源并打开频道。只在同一局域网内加密直连发送。"
+                else -> "确认后电视会直接打开播放这个链接。只在同一局域网内加密直连发送。"
+            },
+        )
+        if (hint.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(hint)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(status)
+        Spacer(Modifier.height(8.dp))
+        TextButton(
+            enabled = !sending && content.isNotBlank(),
+            onClick = {
+                val value = content.trim()
+                hint = when {
+                    (type == "api" || type == "live") &&
+                        !value.startsWith("http://") && !value.startsWith("https://") ->
+                        "地址要以 http:// 或 https:// 开头"
+                    value.length > 8000 -> "内容太长了"
+                    else -> ""
+                }
+                if (hint.isEmpty()) onSend(type, name.trim(), value)
+            },
+        ) { Text(if (sending) "推送中…" else "确认推送到电视") }
     }
 }
 

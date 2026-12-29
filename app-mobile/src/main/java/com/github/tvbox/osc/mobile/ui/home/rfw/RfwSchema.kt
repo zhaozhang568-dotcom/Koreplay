@@ -51,10 +51,11 @@ object RfwSchema {
         "Wrap" to mapOf("spacing" to "D", "runSpacing" to "D", "direction" to "S", "alignment" to "S", "runAlignment" to "S", "crossAxisAlignment" to "S", "textDirection" to "S", "verticalDirection" to "S", "clipBehavior" to "S", "children" to "WL"),
         // peek.home
         "PeekThemeInspector" to mapOf("name" to "S", "line" to "I", "child" to "W"),
-        // fadeBottom / fadeLeft / fadeLeftMin / drift 是壳子扩展：边缘渐隐、慢推拉
+        // fadeBottom / fadeLeft / fadeLeftMin / drift / parallax / dropShadow 是壳子扩展
         "T4Image" to mapOf(
             "url" to "S", "fit" to "S", "alignment" to "S", "placeholderColor" to "C", "useOldImageOnUrlChange" to "B",
-            "fadeBottom" to "D", "fadeBottomCurve" to "S", "fadeLeft" to "D", "fadeLeftMin" to "D", "drift" to "B", "blur" to "D", "trailerPreview" to "B",
+            "fadeBottom" to "D", "fadeBottomCurve" to "S", "fadeLeft" to "D", "fadeLeftMin" to "D", "drift" to "B", "blur" to "D",
+            "trailerPreview" to "B", "parallax" to "D", "dropShadow" to "B",
         ),
         "PeekMdbRatings" to mapOf("tmdbId" to "I", "isMovie" to "B", "color" to "C", "alignment" to "A"),
         "PeekTrailerSlide" to mapOf("tmdbId" to "I", "isMovie" to "B", "poster" to "W", "child" to "W"),

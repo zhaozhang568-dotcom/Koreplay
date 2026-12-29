@@ -94,7 +94,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -153,6 +160,7 @@ fun SearchScreen(
     var showFilterSheet by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
+    val suggestionFirstFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
@@ -174,6 +182,7 @@ fun SearchScreen(
                 state = state,
                 isLandscape = isLandscape,
                 focusRequester = focusRequester,
+                suggestionFirstFocus = suggestionFirstFocus,
                 onBack = onBack,
                 onInput = vm::onInput,
                 onSubmit = { vm.hideSuggestions(); vm.search() },
@@ -189,7 +198,7 @@ fun SearchScreen(
                     else -> PortraitResultsView(state, vm, onOpenItem)
                 }
                 if (state.showSuggestions) {
-                    SuggestionsOverlay(state, vm)
+                    SuggestionsOverlay(state, vm, focusRequester, suggestionFirstFocus)
                 }
             }
         }
@@ -235,6 +244,7 @@ private fun SearchTopBar(
     state: SearchUiState,
     isLandscape: Boolean,
     focusRequester: FocusRequester,
+    suggestionFirstFocus: FocusRequester,
     onBack: () -> Unit,
     onInput: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -243,6 +253,8 @@ private fun SearchTopBar(
     onToggleViewMode: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    val keyboard = LocalSoftwareKeyboardController.current
     var sideBySide by remember { mutableStateOf(Hawk.get("mobile_search_side_by_side", false)) }
     Row(
         Modifier
@@ -304,7 +316,19 @@ private fun SearchTopBar(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .focusRequester(focusRequester),
+                    .focusRequester(focusRequester)
+                    // TV：输入框按向下键明确进联想列表第一项并收键盘，
+                    // 不让输入框/电视键盘把方向键吞掉（联想没出来时不拦截）
+                    .onPreviewKeyEvent { event ->
+                        if (isTv && event.type == KeyEventType.KeyDown &&
+                            event.key == Key.DirectionDown &&
+                            state.showSuggestions && state.suggestions.isNotEmpty()
+                        ) {
+                            keyboard?.hide()
+                            runCatching { suggestionFirstFocus.requestFocus() }
+                            true
+                        } else false
+                    },
             )
         }
         ToolbarIconButton(onClick = onOpenFilter) {
@@ -356,14 +380,19 @@ private fun ToolbarIconButton(onClick: () -> Unit, content: @Composable () -> Un
 // ---- 搜索建议浮层（贴顶栏下沿，底部圆角 16，限高 400） ----
 
 @Composable
-private fun SuggestionsOverlay(state: SearchUiState, vm: SearchViewModel) {
+private fun SuggestionsOverlay(state: SearchUiState, vm: SearchViewModel, inputFocus: FocusRequester, firstFocus: FocusRequester) {
     if (!state.suggestionsLoading && state.suggestions.isEmpty()) return
     // 浮层要压住下面的历史卡/热搜，壁纸模式下也得实底：恢复原主题取色
     BaseThemeOverlay {
     val scheme = MaterialTheme.colorScheme
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var focusedIndex by remember { mutableStateOf(-1) }
     Box(
         Modifier
             .fillMaxSize()
+            // TV：浮层背景不进焦点树，不抢联想项的焦点
+            .then(if (isTv) Modifier.focusProperties { canFocus = false } else Modifier)
             .clickable(
                 indication = null,
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -389,10 +418,30 @@ private fun SuggestionsOverlay(state: SearchUiState, vm: SearchViewModel) {
                             .padding(vertical = 8.dp)
                             .heightIn(max = 400.dp),
                     ) {
-                        state.suggestions.forEach { suggestion ->
+                        state.suggestions.forEachIndexed { index, suggestion ->
                             Row(
                                 Modifier
                                     .fillMaxWidth()
+                                    .then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier)
+                                    // TV：第一项上键明确回输入框，其余上下几何移动
+                                    .then(
+                                        if (isTv && index == 0) Modifier.focusProperties { up = inputFocus }
+                                        else Modifier,
+                                    )
+                                    .onFocusChanged {
+                                        if (it.isFocused) {
+                                            focusedIndex = index
+                                            if (isTv) keyboard?.hide()
+                                        }
+                                    }
+                                    .background(
+                                        if (isTv && focusedIndex == index) scheme.primary.copy(alpha = 0.12f)
+                                        else Color.Transparent,
+                                    )
+                                    .border(
+                                        width = 2.5.dp,
+                                        color = if (isTv && focusedIndex == index) scheme.primary else Color.Transparent,
+                                    )
                                     .clickable { vm.onSuggestionSelected(suggestion) }
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,

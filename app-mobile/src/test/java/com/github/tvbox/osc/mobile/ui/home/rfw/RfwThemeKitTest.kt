@@ -292,9 +292,9 @@ class RfwThemeKitTest {
         }
     }
 
-    /** 通透仅用于横屏；旋转时的临时回落不改变用户选择，横屏可以恢复它。 */
+    /** 通透同时支持横竖屏：竖屏采用全幅 0.5x 镜面纵深视差轮播 + 亮透液态玻璃 + 标题 logo 轮廓阴影，横屏保持共享大背景。 */
     @Test
-    fun embyTransparentSkinIsLandscapeOnly() {
+    fun embyTransparentSkinSupportsPortraitAndLandscape() {
         val compiled = RfwCompiledTheme.compile(RfwTheme(emby, emby, true, RfwFixtures.theme(emby)))!!
         val table = RfwSkins.of(compiled.runtime)!!
         val wide = RfwSkins.resolve(table, "transparent", landscape = true)
@@ -303,16 +303,50 @@ class RfwThemeKitTest {
         assertEquals("transparent", wide.skin["layout"])
         assertEquals(true, wide.skin["dark"])
         assertTrue("横屏切换器应当包含通透", wide.list.any { it["id"] == "transparent" })
+        assertEquals("通透顶栏玻璃应采用恒定亮白薄膜以便高透且换页零重建着色器", 0x22FFFFFFL, wide.skin["glass"])
 
         val portrait = RfwSkins.resolve(table, "transparent", landscape = false)
-        assertEquals("竖屏应当临时回落奶油", "cream", portrait.id)
-        assertTrue("竖屏切换器不应出现通透", portrait.list.none { it["id"] == "transparent" })
-        assertEquals("其他风格不受方向限制", wide.list.size - 1, portrait.list.size)
-        assertEquals("旋回横屏应当能恢复已保存的通透", "transparent", RfwSkins.resolve(table, "transparent", landscape = true).id)
+        assertEquals("竖屏应当直接支持通透", "transparent", portrait.id)
+        assertTrue("竖屏切换器应当包含通透", portrait.list.any { it["id"] == "transparent" })
+        assertEquals("横竖屏风格数量应当一致", wide.list.size, portrait.list.size)
         assertEquals("未指定方向时供主题校验遍历全部风格", table.order.toSet(), RfwSkins.resolve(table, null).list.map { it["id"] }.toSet())
 
-        val home = RfwFixtures.data(RfwFixtures.state(), 400.0, 890.0, compiled = compiled, skinId = "transparent")["home"] as Map<*, *>
-        assertEquals("Fixtures 必须与生产环境一样按视口过滤风格", "cream", home["skinId"])
+        val state = RfwFixtures.state(hasRecommend = true)
+        val art = RfwFixtures.tmdbArt(state)
+        val portraitData = RfwFixtures.data(state, 400.0, 890.0, art, RfwFixtures.tmdbOn, compiled = compiled, skinId = "transparent")
+        val homeMap = portraitData["home"] as Map<*, *>
+        assertEquals("竖屏通透不应回落奶油", "transparent", homeMap["skinId"])
+
+        val portraitRoot = compiled.runtime.render(data = portraitData)!!
+        val nodes = findElements(portraitRoot)
+        val carousel = nodes.first { it.type == "PeekCarousel" }
+        assertEquals("竖屏通透轮播应使用 parallax 视差玻璃窗样式", "parallax", carousel.string("style"))
+        assertEquals("竖屏通透活跃指示胶囊应为高亮白色", 0xF2FFFFFFL, carousel.long("activeColor"))
+
+        val posterUrls = art.values.map { it.poster }.toSet()
+        val posterImages = findElements(carousel).filter { it.type == "T4Image" && it.string("url") in posterUrls }
+        assertEquals("每张竖屏通透轮播海报都应渲染", state.recommend.size, posterImages.size)
+        assertTrue("竖屏通透海报应开启 0.5x 纵深视差", posterImages.all { it.double("parallax") == 0.5 })
+        assertTrue("竖屏通透海报应关闭 drift 避免触发全屏每帧离屏重绘和抖动", posterImages.all { it.bool("drift") != true })
+
+        val logoUrls = art.values.map { it.logo }.toSet()
+        val logoImages = findElements(carousel).filter { it.type == "T4Image" && it.string("url") in logoUrls }
+        assertEquals("每张竖屏通透轮播都应展示标题 logo", state.recommend.size, logoImages.size)
+        assertTrue("竖屏通透标题 logo 应开启轮廓阴影，无需压暗海报", logoImages.all { it.bool("dropShadow") == true })
+
+        // 分区海报卡片应为纯净玻璃框海报（海报画面上不叠文字或黑块遮罩），状态信息收进下方副标题
+        val sectionLists = nodes.filter { it.type == "ListView" && it.string("scrollDirection") == "horizontal" }
+        assertTrue("首页应包含横向分区列表", sectionLists.isNotEmpty())
+        val firstCard = sectionLists.first().children().first()
+        val cardClip = findElements(firstCard).first { it.type == "ClipRRect" }
+        assertTrue("分区海报画面内不应再叠加任何文字或居中黑块", findElements(cardClip).none { it.type == "Text" })
+        val cardStrings = collectStrings(firstCard)
+        assertTrue(
+            "分区卡片下方应保留片名、年份与状态信息",
+            cardStrings.any { it.contains("剧集 标题 0") } &&
+                cardStrings.any { it.contains("2026") } &&
+                cardStrings.any { it.contains("更新至第 1 集") },
+        )
     }
 
     /** 背景页与文案页一一对应，由共享轮播同步切换；预告仍可以在背景播放。 */

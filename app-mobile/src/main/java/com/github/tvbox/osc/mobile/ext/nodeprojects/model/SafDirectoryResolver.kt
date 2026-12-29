@@ -13,6 +13,8 @@ import java.io.File
 /** SAF grants are document access, not filesystem paths; only known local providers are mapped. */
 internal class SafDirectoryResolver(private val context: Context) {
     fun resolve(uri: Uri): File {
+        // Built-in directory browser (TV boxes without a system picker) returns file:// URIs.
+        if (uri.scheme == "file") return File(uri.path ?: throw IllegalArgumentException("目录地址无效"))
         require(uri.scheme == "content" && DocumentsContract.isTreeUri(uri)) { "请选择本机项目目录，不能选择单个文件" }
         val authority = uri.authority ?: throw IllegalArgumentException("目录地址缺少文件提供方")
         val documentId = DocumentsContract.getTreeDocumentId(uri)

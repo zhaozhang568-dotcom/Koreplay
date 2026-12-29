@@ -91,6 +91,10 @@ fun ShortDramaScreen(active: Boolean, onExit: () -> Unit, onOpenApi: () -> Unit)
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    // TV 短剧三区域焦点：左侧栏 / 中间舞台 / 右侧选集面板，显式互跳不靠猜
+    val tvStageFocus = remember { FocusRequester() }
+    val tvRailFocus = remember { FocusRequester() }
+    val tvPanelFocus = remember { FocusRequester() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     val playbackPool = remember { DramaPlaybackPool() }
@@ -190,6 +194,7 @@ fun ShortDramaScreen(active: Boolean, onExit: () -> Unit, onOpenApi: () -> Unit)
                 onIndex = vm::setFeedIndex, onRefresh = vm::refreshFeed,
                 onRetryDetail = vm::retryFeedDetail, onFailure = vm::failFeed, onPlayed = vm::feedPlayed,
                 onOpenPlayer = { detail, episode -> openPlayer(detail, episode) }, onOpenApi = onOpenApi,
+                tvStageFocus = tvStageFocus, tvRailFocus = tvRailFocus, tvPanelFocus = tvPanelFocus,
             )
         }
         KeepAliveDramaTab(visible = state.tab == 1) {
@@ -207,7 +212,8 @@ fun ShortDramaScreen(active: Boolean, onExit: () -> Unit, onOpenApi: () -> Unit)
             DramaHistory(bottomInset, onItem = { item, resume -> openItem(item, resume) })
         }
         if (landscape) DramaSideRail(state.tab, sourceName = state.sourceName, onSelect = vm::selectTab,
-            onSources = { sourcesOpen = true }, onExit = onExit, modifier = Modifier.align(Alignment.CenterStart))
+            onSources = { sourcesOpen = true }, onExit = onExit, modifier = Modifier.align(Alignment.CenterStart),
+            tvStageFocus = tvStageFocus, tvRailFocus = tvRailFocus)
         else DramaBottomBar(state.tab, bottomPadding, sourceName = state.sourceName, onSelect = vm::selectTab,
             onSources = { sourcesOpen = true }, onExit = onExit, modifier = Modifier.align(Alignment.BottomCenter))
 
@@ -282,6 +288,7 @@ private fun DramaFeed(
     state: DramaHomeState, active: Boolean, bottomInset: Dp,
     onIndex: (Int) -> Unit, onRefresh: () -> Unit, onRetryDetail: (DramaItem) -> Unit,
     onFailure: (DramaItem) -> Unit, onPlayed: () -> Unit, onOpenPlayer: (DramaDetail, Int) -> Unit, onOpenApi: () -> Unit,
+    tvStageFocus: FocusRequester, tvRailFocus: FocusRequester, tvPanelFocus: FocusRequester,
 ) {
     when {
         state.feedLoading -> DramaLoading("正在加载推荐短剧...", dark = true)
@@ -295,7 +302,9 @@ private fun DramaFeed(
             var readyItemKey by remember { mutableStateOf<String?>(null) }
             val currentItemKey = state.feed.getOrNull(pager.settledPage)?.key
             val isTv = LocalTvMode.current
-            val feedFocus = remember { FocusRequester() }
+            val feedFocus = tvStageFocus
+            val feedLandscape = com.github.tvbox.osc.mobile.ui.adaptive.windowLayout().landscape
+            val railInset = com.github.tvbox.osc.mobile.ui.adaptive.LocalNavRailInset.current
             var feedFocused by remember { mutableStateOf(false) }
             val feedScope = rememberCoroutineScope()
             LaunchedEffect(isTv, active) {
@@ -314,15 +323,21 @@ private fun DramaFeed(
                 pager.isScrollInProgress && pager.currentPageOffsetFraction > .05f -> pager.settledPage + 1
                 else -> pager.settledPage + direction
             }
+            Box(Modifier.fillMaxSize()) {
             VerticalPager(
                 state = pager,
                 modifier = Modifier.fillMaxSize().then(
                     if (!isTv) Modifier else Modifier
+                        .focusProperties {
+                            left = tvRailFocus
+                            if (feedLandscape) right = tvPanelFocus
+                        }
                         .focusRequester(feedFocus)
                         .onFocusChanged { feedFocused = it.isFocused }
                         .focusable()
                         .onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            // 焦点在右侧面板时方向键归面板内移动，不能被舞台抢去切剧
+                            if (!feedFocused || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when (event.key) {
                                 Key.DirectionDown -> {
                                     val next = (pager.settledPage + 1).coerceAtMost(state.feed.lastIndex)
@@ -351,7 +366,8 @@ private fun DramaFeed(
                 val detail = state.feedDetails[item.key]
                 val error = state.feedDetailErrors[item.key]
                 val current = pager.settledPage == index
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Box(Modifier.fillMaxSize().background(Color.Black)
+                    .then(if (isTv && !current) Modifier.focusProperties { canFocus = false } else Modifier)) {
                     when {
                         detail != null -> ShortDramaPlayer(
                             detail = detail, initialEpisode = 0, initialSource = 0,
@@ -359,6 +375,7 @@ private fun DramaFeed(
                             prepare = active && (current || (index == nextIndex && readyItemKey == currentItemKey)), preloadOnly = !current,
                             onBack = {}, onDetails = { onOpenPlayer(it, 0) }, onComments = { _, _ -> },
                             onOpenPlayer = onOpenPlayer,
+                            tvPanelFocus = if (current) tvPanelFocus else null, tvStageFocus = tvStageFocus,
                             onPlaybackError = { if (current) { onIndex(index); onFailure(item) } }, onPlaybackStarted = onPlayed,
                             onReadyForPreload = { ready ->
                                 if (ready) readyItemKey = item.key
@@ -380,6 +397,12 @@ private fun DramaFeed(
                         }
                     }
                 }
+            }
+            // 舞台聚焦时给中间区域描边，光标不再凭空消失
+            if (isTv && feedLandscape && feedFocused) {
+                Box(Modifier.fillMaxSize().padding(start = railInset + 6.dp, end = 386.dp, top = 6.dp, bottom = 6.dp)
+                    .border(3.dp, DramaAccent, RoundedCornerShape(16.dp)))
+            }
             }
         }
     }
@@ -412,6 +435,7 @@ private val DramaRailWidth = 72.dp
 private fun DramaSideRail(
     tab: Int, sourceName: String, onSelect: (Int) -> Unit, onSources: () -> Unit,
     onExit: () -> Unit, modifier: Modifier = Modifier,
+    tvStageFocus: FocusRequester? = null, tvRailFocus: FocusRequester? = null,
 ) {
     val immersive = tab == 0
     val palette = dramaPalette()
@@ -422,7 +446,8 @@ private fun DramaSideRail(
     val haptic = LocalHapticFeedback.current
     val background = if (immersive) Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .92f), Color.Black.copy(alpha = .6f)))
         else SolidColor(palette.bar)
-    Row(modifier.fillMaxHeight().background(background).dramaTouchBlocker()) {
+    Row(modifier.fillMaxHeight().background(background).dramaTouchBlocker()
+        .then(if (isTv && tab == 0 && tvStageFocus != null) Modifier.focusProperties { right = tvStageFocus } else Modifier)) {
         Column(
             Modifier
                 .fillMaxHeight()
@@ -436,7 +461,14 @@ private fun DramaSideRail(
         ) {
             @Composable
             fun railButton(name: String, icon: ImageVector, selectedIcon: ImageVector, selected: Boolean, onClick: () -> Unit) {
-                Column(Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = if (isTv) tvIndication else null) {
+                var focused by remember { mutableStateOf(false) }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)
+                    .then(if (selected && tvRailFocus != null) Modifier.focusRequester(tvRailFocus) else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (focused) Color.White.copy(alpha = .16f) else Color.Transparent)
+                    .border(if (focused) 2.5.dp else 0.dp, if (focused) DramaAccent else Color.Transparent, RoundedCornerShape(12.dp))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = if (isTv) tvIndication else null) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick()
                 }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(if (selected) selectedIcon else icon, name, Modifier.size(23.dp), tint = if (selected) active else inactive)
@@ -447,7 +479,13 @@ private fun DramaSideRail(
             }
             railButton("推荐", Icons.Outlined.PlayCircle, Icons.Rounded.PlayCircle, tab == 0) { onSelect(0) }
             railButton("剧场", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary, tab == 1) { onSelect(1) }
-            Column(Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = if (isTv) tvIndication else null, onClick = onSources)
+            var sourceFocused by remember { mutableStateOf(false) }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)
+                .onFocusChanged { sourceFocused = it.isFocused }
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (sourceFocused) Color.White.copy(alpha = .16f) else Color.Transparent)
+                .border(if (sourceFocused) 2.5.dp else 0.dp, if (sourceFocused) DramaAccent else Color.Transparent, RoundedCornerShape(12.dp))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = if (isTv) tvIndication else null, onClick = onSources)
                 .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.width(42.dp).height(27.dp).clip(RoundedCornerShape(9.dp)).background(Brush.horizontalGradient(DramaGradient)),
                     contentAlignment = Alignment.Center) {

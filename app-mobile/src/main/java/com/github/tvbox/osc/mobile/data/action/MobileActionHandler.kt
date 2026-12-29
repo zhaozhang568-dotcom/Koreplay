@@ -55,7 +55,11 @@ object MobileActionHandler {
     internal fun isActionApi(api: String?) = api in actionApis
 
     fun isActionItem(item: VodItem, source: SourceBean?): Boolean =
-        !item.action.isNullOrBlank() || item.tag == "action" || isActionApi(source?.api)
+        !item.action.isNullOrBlank() ||
+            item.tag.split(Regex("[^A-Za-z0-9]+")).any { it.equals("action", ignoreCase = true) } ||
+            // 无 tag/action 字段的开关伪条目（如盘搜开关：名称带「开关」、备注「点击开启/关闭…」）
+            ("开关" in item.name && "点击" in item.note) ||
+            isActionApi(source?.api)
 
     fun handle(
         item: VodItem,
@@ -85,6 +89,7 @@ object MobileActionHandler {
                 val result = callAction(action, null)
                 if (isEmptyResult(result) && isActionSource() && item.id.isNotBlank()) {
                     callDetailContent(item.id)
+                    context?.onRefresh?.invoke()
                     return@launch
                 }
                 handleResult(result)
@@ -206,10 +211,15 @@ object MobileActionHandler {
     }
 
     private suspend fun handleResult(result: String) {
-        if (result.isBlank()) return
+        // 开关类动作常回空响应/纯 toast：状态已在源端翻转，必须刷新列表才看得到新状态
+        if (result.isBlank()) {
+            context?.onRefresh?.invoke()
+            return
+        }
         val json = parseObject(result)
         if (json == null) {
             toast(result)
+            context?.onRefresh?.invoke()
             return
         }
         val toastText = json.str("toast")
@@ -221,7 +231,10 @@ object MobileActionHandler {
             actionData != null && actionData.isJsonPrimitive -> parseObject(actionData.asString)
             json.has("type") || json.has("actionId") -> json
             else -> null
-        } ?: return
+        } ?: run {
+            context?.onRefresh?.invoke()
+            return
+        }
 
         when (val actionId = actionMap.str("actionId")) {
             "__keep__" -> {

@@ -7,10 +7,15 @@ import androidx.core.content.FileProvider
 import com.github.tvbox.osc.mobile.BuildConfig
 import com.github.tvbox.osc.mobile.ui.tv.TvMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
+import java.util.concurrent.atomic.AtomicLong
 import java.net.URL
 
 /** 在线更新：查 GitHub Releases 最新正式版，下载 APK 后拉起系统安装器覆盖安装。 */
@@ -31,6 +36,7 @@ object AppUpdate {
         // 直连 GitHub API 在部分网络不通/超时，依次走加速镜像兜底（与下载同口径）
         val endpoints = listOf(
             "https://gh-proxy.com/" + LatestApi,
+            "https://gh-proxy.org/" + LatestApi,
             LatestApi,
             "https://ghfast.top/" + LatestApi,
         )
@@ -138,12 +144,26 @@ object AppUpdate {
             // 直连 GitHub 慢/不通时依次走加速镜像；覆盖安装有签名校验，镜像改包也装不上
             val urls = listOf(
                 "https://gh-proxy.com/" + release.apkUrl,
+                "https://gh-proxy.org/" + release.apkUrl,
                 release.apkUrl,
                 "https://ghfast.top/" + release.apkUrl,
             )
             var lastError: Exception? = null
             var downloaded = false
+            // 加速头单连接限速时很慢：先走 gh-proxy 四线分段并行下载，
+            // 分段不支持/失败再退回下面逐个镜像单线下载。
+            for (url in urls.take(2)) {
+                try {
+                    downloadSegmented(url, target, onProgress)
+                    if (target.length() < 1024 * 1024) error("文件太小")
+                    downloaded = true
+                    break
+                } catch (e: Exception) {
+                    lastError = e
+                }
+            }
             for (url in urls) {
+                if (downloaded) break
                 try {
                     val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 15000
@@ -193,5 +213,74 @@ object AppUpdate {
         runCatching { context.startActivity(intent) }.onFailure {
             Toast.makeText(context, "无法打开安装器", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** 四线分段下载：先用 1 字节 Range 探总大小与分段支持，再并行拉四段写同一文件。 */
+    private suspend fun downloadSegmented(url: String, target: File, onProgress: (String) -> Unit) {
+        val probe = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10000
+            readTimeout = 15000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Yingshiche")
+            setRequestProperty("Range", "bytes=0-0")
+        }
+        val total = try {
+            if (probe.responseCode != 206) error("不支持分段 HTTP " + probe.responseCode)
+            val range = probe.getHeaderField("Content-Range") ?: error("无 Content-Range")
+            range.substringAfterLast('/').toLongOrNull() ?: error("分段大小未知")
+        } finally {
+            probe.disconnect()
+        }
+        if (total < 4L * 1024 * 1024) error("文件太小不分段")
+        RandomAccessFile(target, "rw").use { it.setLength(total) }
+        val segments = 4
+        val segmentSize = (total + segments - 1) / segments
+        val done = AtomicLong(0)
+        val startedAt = System.currentTimeMillis()
+        var lastReport = 0L
+        coroutineScope {
+            (0 until segments).map { index ->
+                async(Dispatchers.IO) {
+                    val start = index * segmentSize
+                    val end = minOf(start + segmentSize, total) - 1
+                    val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 10000
+                        readTimeout = 30000
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "Yingshiche")
+                        setRequestProperty("Range", "bytes=$start-$end")
+                    }
+                    if (conn.responseCode != 206) error("分段 HTTP " + conn.responseCode)
+                    RandomAccessFile(target, "rw").use { raf ->
+                        raf.seek(start)
+                        conn.inputStream.use { input ->
+                            val buffer = ByteArray(64 * 1024)
+                            var remaining = end - start + 1
+                            while (remaining > 0) {
+                                val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                                if (read < 0) error("分段提前结束")
+                                raf.write(buffer, 0, read)
+                                remaining -= read
+                                val current = done.addAndGet(read.toLong())
+                                synchronized(this@AppUpdate) {
+                                    if (current - lastReport >= 512 * 1024) {
+                                        lastReport = current
+                                        val seconds = maxOf(1L, (System.currentTimeMillis() - startedAt) / 1000)
+                                        val speedMb = current / seconds / 1048576.0
+                                        val label = "加速下载中 " + (current * 100 / total) + "% · " +
+                                            String.format("%.1f", speedMb) + "MB/s"
+                                        // 进度回调切回主线程，避免在 IO 线程改界面状态
+                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                            onProgress(label)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+        if (done.get() != total) error("分段不完整")
     }
 }

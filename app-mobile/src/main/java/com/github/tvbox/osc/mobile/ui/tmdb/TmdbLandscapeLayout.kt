@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -66,6 +67,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -91,6 +94,8 @@ import com.github.tvbox.osc.mobile.tmdb.ImdbTrailer
 import com.github.tvbox.osc.mobile.tmdb.TmdbApi
 import com.github.tvbox.osc.mobile.tmdb.TmdbEpisodeDetail
 import com.github.tvbox.osc.mobile.ui.image.rememberPicModel
+import com.github.tvbox.osc.mobile.ui.tv.LocalTvMode
+import kotlinx.coroutines.delay
 
 /*
  * TMDB 详情页横屏版式（平板横放、折叠屏展开、手机横放），流媒体客户端影片页的做法：
@@ -139,9 +144,12 @@ internal fun TmdbLandscapeLayout(
     val path = state.landscapeBackdropPath ?: state.backdropPath ?: state.posterPath
     val sharp = TmdbApi.getImageUrl(path, "original")
     val soft = TmdbApi.getImageUrl(path, "w300")
+    val isTv = LocalTvMode.current
+    val playFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(isTv) { if (isTv) { delay(120); runCatching { playFocusRequester.requestFocus() } } }
     val scroll = rememberScrollState()
-    // 首屏就是整屏：只有画面和信息，下滑才出现分区
-    val heroHeight = screenHeight.coerceAtLeast(300.dp)
+    // 首屏就是整屏：只有画面和信息，下滑才出现分区；TV 缩小英雄区露出下方选集。
+    val heroHeight = if (isTv) (screenHeight * .82f).coerceAtLeast(280.dp) else screenHeight.coerceAtLeast(300.dp)
     val heroPx = with(LocalDensity.current) { heroHeight.toPx() }
     val progress = (scroll.value / (heroPx * 0.75f)).coerceIn(0f, 1f)
     val cutout = WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
@@ -192,10 +200,11 @@ internal fun TmdbLandscapeLayout(
                     onEpisodes = onEpisodes,
                     actions = actions,
                     onAction = onAction,
+                    playFocusRequester = if (isTv) playFocusRequester else null,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .windowInsetsPadding(cutout)
-                        .padding(start = Gutter, bottom = 40.dp)
+                        .padding(start = if (isTv) 36.dp else Gutter, bottom = if (isTv) 24.dp else 40.dp)
                         .graphicsLayer { alpha = (1f - progress * 1.4f).coerceIn(0f, 1f) },
                 )
             }
@@ -286,7 +295,9 @@ private fun HeroInfo(
     actions: List<com.github.tvbox.osc.mobile.extension.TmdbAction>,
     onAction: (com.github.tvbox.osc.mobile.extension.TmdbAction) -> Unit,
     modifier: Modifier,
+    playFocusRequester: FocusRequester? = null,
 ) {
+    val isTv = LocalTvMode.current
     val tmdbId = if (isMovie) state.movie?.id else state.tv?.id
     val apiKey = if (TmdbStore.style2Enabled) TmdbStore.mdbListKey else ""
     val ratings = remember(tmdbId, isMovie, apiKey) { mutableStateOf(JSONArray()) }
@@ -301,7 +312,7 @@ private fun HeroInfo(
     val hasRatings = ratings.value.length() > 0
     BoxWithConstraints(modifier) {
         // 字标和简介按屏宽 38% 排版，右侧留给画面；操作行不吃这个宽度，按钮多了往右铺
-        val textWidth = (maxWidth * 0.38f).coerceIn(340.dp, 520.dp).coerceAtMost(maxWidth)
+        val textWidth = (if (isTv) (maxWidth * 0.34f).coerceIn(300.dp, 430.dp) else (maxWidth * 0.38f).coerceIn(340.dp, 520.dp)).coerceAtMost(maxWidth)
         Column {
             val logo = TmdbApi.getImageUrl(state.displayLogoPath, "w500")
             if (logo.isNotEmpty()) {
@@ -311,14 +322,14 @@ private fun HeroInfo(
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.BottomStart,
                     // 字标横向铺开、高度受限：竖排书法字标也不会一柱擎天
-                    modifier = Modifier.width(textWidth * 0.78f).height(88.dp),
+                    modifier = Modifier.width(textWidth * 0.78f).height(if (isTv) 60.dp else 88.dp),
                 )
             } else {
                 Text(
                     state.title,
                     color = Color.White,
-                    fontSize = 34.sp,
-                    lineHeight = 38.sp,
+                    fontSize = if (isTv) 28.sp else 34.sp,
+                    lineHeight = if (isTv) 32.sp else 38.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = (-0.6).sp,
                     maxLines = 2,
@@ -346,7 +357,7 @@ private fun HeroInfo(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                PlayButton(title = if (hasVod) "播放" else "搜索播放", subtitle = playSubtitle(state, isMovie), onClick = onPlay)
+                PlayButton(title = if (hasVod) "播放" else "搜索播放", subtitle = playSubtitle(state, isMovie), onClick = onPlay, focusRequester = playFocusRequester)
                 if (canShowEpisodes) GlassAction(Icons.Rounded.ViewList, "选集", onEpisodes)
                 actions.forEach { action -> GlassAction(action.icon, action.label) { onAction(action) } }
             }
@@ -419,23 +430,28 @@ private fun MetaDot() {
 
 /** 按下缩放回弹 */
 private fun Modifier.pressable(shape: Shape, onClick: () -> Unit): Modifier = composed {
+    val isTv = LocalTvMode.current
+    val indication = LocalIndication.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.94f else 1f, spring(dampingRatio = 0.55f, stiffness = 520f), label = "press")
     this
         .graphicsLayer { scaleX = scale; scaleY = scale }
         .clip(shape)
-        .clickable(interactionSource = source, indication = null, onClick = onClick)
+        .clickable(interactionSource = source, indication = if (isTv) indication else null, onClick = onClick)
 }
 
 private val ActionHeight = 46.dp
 
 @Composable
-private fun PlayButton(title: String, subtitle: String?, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(ActionHeight / 2)
+private fun PlayButton(title: String, subtitle: String?, onClick: () -> Unit, focusRequester: FocusRequester? = null) {
+    val isTv = LocalTvMode.current
+    val height = if (isTv) 40.dp else ActionHeight
+    val shape = RoundedCornerShape(height / 2)
     Row(
         Modifier
-            .height(ActionHeight)
+            .height(height)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .pressable(shape, onClick)
             .background(Color.White)
             .padding(start = 16.dp, end = 22.dp),
@@ -454,10 +470,11 @@ private fun PlayButton(title: String, subtitle: String?, onClick: () -> Unit) {
 /** 次级操作：磨砂玻璃胶囊（图标 + 文字横排），和主按钮等高，一行排开 */
 @Composable
 private fun GlassAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(ActionHeight / 2)
+    val height = if (LocalTvMode.current) 40.dp else ActionHeight
+    val shape = RoundedCornerShape(height / 2)
     Row(
         Modifier
-            .height(ActionHeight)
+            .height(height)
             .pressable(shape, onClick)
             .background(Color.White.copy(alpha = 0.16f))
             .drawWithContent {

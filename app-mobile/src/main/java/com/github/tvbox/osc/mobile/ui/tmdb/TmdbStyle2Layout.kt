@@ -28,13 +28,16 @@ internal data class Style2LayoutMetrics(
     val episodeSidePadding: Dp,
     val dialogMaxWidth: Dp,
     val lightboxMaxWidth: Dp,
+    val tv: Boolean = false,
 ) {
     fun episodeCardWidth(availableWidth: Dp, landscape: Boolean): Dp =
-        if (landscape) (availableWidth * .24f).coerceIn(200.dp, 288.dp)
+        if (tv) (availableWidth * .18f).coerceIn(160.dp, 220.dp)
+        else if (landscape) (availableWidth * .24f).coerceIn(200.dp, 288.dp)
         else (availableWidth * .42f).coerceIn(148.dp, 240.dp)
 
     fun episodeCardGap(availableWidth: Dp, landscape: Boolean): Dp =
-        if (landscape) (availableWidth * .02f).coerceIn(16.dp, 24.dp)
+        if (tv) 12.dp
+        else if (landscape) (availableWidth * .02f).coerceIn(16.dp, 24.dp)
         else (availableWidth * .065f).coerceIn(14.dp, 24.dp)
 
     fun portraitLogoMaxWidth(infoWidth: Dp): Dp =
@@ -45,6 +48,7 @@ internal fun tmdbStyle2LayoutMetrics(
     screenWidth: Dp,
     screenHeight: Dp,
     landscape: Boolean,
+    tv: Boolean = false,
 ): Style2LayoutMetrics {
     val widePortrait = !landscape && screenWidth >= 560.dp
     val tabletPortraitMargin = (screenWidth * .04f).coerceIn(24.dp, 36.dp)
@@ -58,16 +62,19 @@ internal fun tmdbStyle2LayoutMetrics(
         portraitIndicatorTopPadding = portraitHeroTop * .80f,
         portraitIndicatorEndPadding = if (widePortrait) tabletPortraitMargin else screenWidth * .0725f,
         navGutter = when {
+            tv -> 32.dp
             landscape -> landscapeGutter
             screenWidth >= 520.dp -> tabletPortraitMargin
             else -> 20.dp
         },
         bodySidePadding = when {
+            tv -> 32.dp
             landscape -> landscapeGutter
             screenWidth >= 520.dp -> tabletPortraitMargin
             else -> 16.dp
         },
         episodeSidePadding = when {
+            tv -> 32.dp
             landscape -> landscapeGutter
             screenWidth >= 520.dp -> tabletPortraitMargin
             else -> 12.dp
@@ -82,6 +89,7 @@ internal fun tmdbStyle2LayoutMetrics(
             screenWidth >= 600.dp -> 720.dp
             else -> 430.dp
         },
+        tv = tv,
     )
 }
 

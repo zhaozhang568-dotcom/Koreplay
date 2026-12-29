@@ -70,6 +70,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.graphicsLayer
@@ -122,6 +125,7 @@ import com.github.tvbox.osc.mobile.tmdb.TmdbStore
 import com.github.tvbox.osc.mobile.ui.detail.PanLinkBadge
 import com.github.tvbox.osc.mobile.ui.detail.PanLinkBadgeStyle
 import com.github.tvbox.osc.mobile.ui.image.rememberPicModel
+import com.github.tvbox.osc.mobile.ui.tv.LocalTvMode
 import com.github.tvbox.osc.mobile.ui.image.rememberPicModelFade
 import com.github.tvbox.osc.mobile.ui.trailer.ImdbTrailerPreview
 import com.github.tvbox.osc.mobile.ui.trailer.rememberPreviewTrailer
@@ -137,6 +141,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -191,7 +196,9 @@ internal fun TmdbStyle2Page(
     val layoutDirection = LocalLayoutDirection.current
     val screenWidth = config.screenWidthDp.dp
     val screenHeight = config.screenHeightDp.dp
-    val metrics = tmdbStyle2LayoutMetrics(screenWidth, screenHeight, landscape)
+    val isTv = LocalTvMode.current
+    val playFocusRequester = remember { FocusRequester() }
+    val metrics = tmdbStyle2LayoutMetrics(screenWidth, screenHeight, landscape, isTv)
     val contentInsets = tmdbStyle2ContentInsets(landscape)
     val state by vm.state.collectAsStateWithLifecycle()
     val bottoms by vm.bottomColors.collectAsStateWithLifecycle()
@@ -321,7 +328,7 @@ internal fun TmdbStyle2Page(
     } }
     val slide = slides.getOrNull(heroIndex)
     val heroUrl = slide?.let { TmdbApi.getImageUrl(it.path, if (it.poster) "w780" else "w1280") }.orEmpty()
-    val heroHeight = if (landscape) tmdbStyle2LandscapeHeroHeight(screenHeight) else metrics.portraitHeroTopPadding
+    val heroHeight = if (landscape) (if (isTv) screenHeight * .68f else tmdbStyle2LandscapeHeroHeight(screenHeight)) else metrics.portraitHeroTopPadding
     val viewportWidth = metrics.contentLimit
     val measuredHeroHeight = with(density) { heroViewportHeightPx.toDp() }.takeIf { it > 0.dp } ?: (heroHeight + if (landscape) 0.dp else 280.dp)
     val backdropBleed = if (landscape) (screenHeight * .20f).coerceIn(96.dp, 144.dp) else 0.dp
@@ -368,6 +375,10 @@ internal fun TmdbStyle2Page(
         }
     }
     LaunchedEffect(tmdbId, isMovie) { heroListState.scrollToItem(0); scroll.scrollTo(0) }
+    // TV 遥控初始焦点直接落播放键，不让右上角预告/收藏先抢焦点。
+    LaunchedEffect(isTv, state.loading, state.error, tmdbId, isMovie) {
+        if (isTv && !state.loading && state.error.isEmpty()) { delay(120); runCatching { playFocusRequester.requestFocus() } }
+    }
     LaunchedEffect(galleryHero) { if (galleryHero != null) heroListState.scrollToItem(0) }
     LaunchedEffect(heroUrl) { previewHasFrame = false }
     BackHandler(overlayOpen) { when { picker != null -> picker = null; galleryOpen -> galleryOpen = false; synopsisOpen -> synopsisOpen = false; personOpen > 0 -> personOpen = 0 } }
@@ -446,6 +457,7 @@ internal fun TmdbStyle2Page(
                 // owns dragging. Alpha hides only its artwork, without removing input.
                 if (slides.isNotEmpty()) LazyRow(state = heroListState,
                     modifier = Modifier.fillMaxSize().testTag("tmdb-style2-hero-pager")
+                        .then(if (isTv) Modifier.focusProperties { canFocus = false } else Modifier)
                         .graphicsLayer { alpha = artworkAlpha },
                     flingBehavior = rememberSnapFlingBehavior(heroListState)) {
                     itemsIndexed(slides, key = { _, item -> item.path }) { _, item ->
@@ -495,7 +507,7 @@ internal fun TmdbStyle2Page(
                         val safeLeft = with(density) { safeInsets.getLeft(density, layoutDirection).toDp() }
                         val safeRight = with(density) { safeInsets.getRight(density, layoutDirection).toDp() }
                         val compact = landscape && screenHeight < 420.dp
-                        val infoWidth = (width * .4f).coerceIn(400.dp, 520.dp)
+                        val infoWidth = if (isTv) (width * .36f).coerceIn(320.dp, 430.dp) else (width * .4f).coerceIn(400.dp, 520.dp)
                         val infoAlignment = if (landscape) Alignment.Start else Alignment.CenterHorizontally
                         val infoTextAlignment = if (landscape) TextAlign.Start else TextAlign.Center
                         val secondary = buildList {
@@ -508,7 +520,7 @@ internal fun TmdbStyle2Page(
                             add(Style2HeroAction(Style2RefreshGlyph, if (landscape) "切换剧照" else "切换海报", cycleArtwork))
                         }
                         val heroActions: @Composable () -> Unit = {
-                            Style2HeroActions(secondary, if (landscape && vodRef == null) "搜索播放" else "播放", onPlay, landscape, if (compact) 8.dp else 12.dp)
+                            Style2HeroActions(secondary, if (landscape && vodRef == null) "搜索播放" else "播放", onPlay, landscape, if (compact) 8.dp else 12.dp, if (isTv) playFocusRequester else null, isTv)
                         }
                         Box(Modifier.matchParentSize()) {
                             if (!landscape) heroBackdrop(Modifier.fillMaxSize(), width)
@@ -517,7 +529,7 @@ internal fun TmdbStyle2Page(
                                 verticalArrangement = Arrangement.spacedBy(5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 if (slides.size > 1) Column(Modifier.width(22.dp).heightIn(min = 38.dp).clip(RoundedCornerShape(12.dp))
                                     .background(Color.White.copy(alpha = .14f)).border(1.dp, Color.White.copy(alpha = .32f), RoundedCornerShape(12.dp))
-                                    .clickable { scope.launch { heroListState.animateScrollToItem((heroIndex + 1) % slides.size) } }.padding(vertical = 6.dp),
+                                    .then(if (isTv) Modifier else Modifier.clickable { scope.launch { heroListState.animateScrollToItem((heroIndex + 1) % slides.size) } }).padding(vertical = 6.dp),
                                     verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
                                     repeat(minOf(slides.size, 3)) { index -> Box(Modifier.size(if (heroIndex % minOf(slides.size, 3) == index) 8.dp else 4.dp).clip(CircleShape)
                                         .background(if (heroIndex % minOf(slides.size, 3) == index) Color.White else Color.White.copy(alpha = .55f))) }
@@ -536,14 +548,14 @@ internal fun TmdbStyle2Page(
                             else Modifier.align(Alignment.TopCenter).widthIn(max = metrics.portraitHeroInfoMaxWidth).fillMaxWidth()
                                 .padding(top = metrics.portraitHeroTopPadding).padding(horizontal = if (metrics.widePortrait) metrics.bodySidePadding else 12.dp)
                         Column(infoModifier, horizontalAlignment = infoAlignment) {
-                            val logoHeight = if (compact) 60.dp else 84.dp
+                            val logoHeight = if (isTv) 56.dp else if (compact) 60.dp else 84.dp
                             Box(Modifier.fillMaxWidth().height(logoHeight), if (landscape) Alignment.BottomStart else Alignment.BottomCenter) {
                                 if (logoUrl.isNotBlank()) AsyncImage(model = rememberPicModel(logoUrl), contentDescription = "查看" + state.title + "标题标志",
                                     contentScale = ContentScale.Fit, alignment = if (landscape) Alignment.BottomStart else Alignment.BottomCenter,
-                                    modifier = Modifier.width(if (landscape) minOf(infoWidth * .78f, 300.dp) else metrics.portraitLogoMaxWidth(portraitInfoWidth)).height(logoHeight)
-                                        .clickable { logoPath?.let { logoPreviewRequest = tmdbId to it } })
+                                    modifier = Modifier.width(if (landscape) minOf(infoWidth * .78f, if (isTv) 220.dp else 300.dp) else metrics.portraitLogoMaxWidth(portraitInfoWidth)).height(logoHeight)
+                                        .then(if (isTv) Modifier else Modifier.clickable { logoPath?.let { logoPreviewRequest = tmdbId to it } }))
                                 else Text(state.title, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 34.5.sp,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = infoTextAlignment, modifier = Modifier.fillMaxWidth().clickable { synopsisOpen = true })
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = infoTextAlignment, modifier = Modifier.fillMaxWidth().then(if (isTv) Modifier else Modifier.clickable { synopsisOpen = true }))
                             }
                             val countryCode = rawMedia?.optJSONArray("origin_country")?.optString(0)?.takeIf(String::isNotBlank)
                                 ?: rawMedia?.optJSONArray("production_countries")?.optJSONObject(0)?.optString("iso_3166_1").orEmpty()
@@ -568,7 +580,7 @@ internal fun TmdbStyle2Page(
                                 modifier = Modifier.padding(top = if (compact) 5.dp else 7.dp).height(16.dp))
                             Text(overview, color = Color.White.copy(alpha = .92f), fontSize = 12.5.sp, lineHeight = 20.sp,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth()
-                                    .padding(top = if (compact) 6.dp else 10.dp).height(40.dp).clickable { synopsisOpen = true })
+                                    .padding(top = if (compact) 6.dp else 10.dp).height(if (isTv) 34.dp else 40.dp).then(if (isTv) Modifier else Modifier.clickable { synopsisOpen = true }))
                             val heroRatings = remember(ratings, state.vote, tmdbId) {
                                 if (ratings.length() == 1 && ratings.optJSONObject(0)?.optString("source") == "douban" &&
                                     tmdbId > 0 && (state.vote ?: 0.0) > 0.0
@@ -597,7 +609,7 @@ internal fun TmdbStyle2Page(
                         },
                         onOverlayChange = { galleryOpen = it }, logoPreviewRequest = logoPreviewRequest,
                         onLogoPreviewConsumed = { logoPreviewRequest = null },
-                        pickerKind = picker?.kind, onPickerChange = { picker = it },
+                        pickerKind = picker?.kind, onPickerChange = { picker = it }, tv = isTv,
                     )
                 }
             }
@@ -633,23 +645,25 @@ internal fun TmdbStyle2Page(
 }
 
 @Composable
-private fun Style2HeroActions(actions: List<Style2HeroAction>, playLabel: String, onPlay: () -> Unit, landscape: Boolean, margin: Dp) {
+private fun Style2HeroActions(actions: List<Style2HeroAction>, playLabel: String, onPlay: () -> Unit, landscape: Boolean, margin: Dp, playFocusRequester: FocusRequester? = null, tv: Boolean = false) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = margin)) {
         val secondaryWidth = minOf((actions.size * 39).dp, (maxWidth - 100.dp).coerceAtLeast(40.dp))
-        val playWidth = (maxWidth - secondaryWidth - 12.dp).coerceIn(88.dp, 180.dp)
+        val playWidth = (maxWidth - secondaryWidth - 12.dp).coerceIn(88.dp, if (tv) 150.dp else 180.dp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = if (landscape) Arrangement.Start else Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.width(playWidth).height(44.dp).clip(CircleShape).background(Color.White.copy(alpha = .125f))
-                .border(1.dp, Color.White.copy(alpha = .125f), CircleShape).clickable(onClick = onPlay),
+            Row(Modifier.width(playWidth).height(if (tv) 40.dp else 44.dp).clip(CircleShape).background(Color.White.copy(alpha = .125f))
+                .border(1.dp, Color.White.copy(alpha = .125f), CircleShape)
+                .then(if (playFocusRequester != null) Modifier.focusRequester(playFocusRequester) else Modifier)
+                .clickable(onClick = onPlay),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Style2PlayGlyph, null, tint = Color.White.copy(alpha = .95f), modifier = Modifier.size(18.dp))
                 Text(playLabel, color = Color.White.copy(alpha = .95f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
             if (actions.isNotEmpty()) {
                 Spacer(Modifier.width(12.dp))
-                Row(Modifier.width(secondaryWidth).height(44.dp).clip(CircleShape).background(Color.White.copy(alpha = .125f))
+                Row(Modifier.width(secondaryWidth).height(if (tv) 40.dp else 44.dp).clip(CircleShape).background(Color.White.copy(alpha = .125f))
                     .border(1.dp, Color.White.copy(alpha = .125f), CircleShape).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     actions.forEachIndexed { index, action ->
-                        Box(Modifier.width(39.dp).height(44.dp).clickable(onClick = action.onClick), Alignment.Center) {
+                        Box(Modifier.width(39.dp).height(if (tv) 40.dp else 44.dp).clickable(onClick = action.onClick), Alignment.Center) {
                             if (index > 0) Box(Modifier.align(Alignment.CenterStart).width(1.dp).height(17.dp).background(Color.White.copy(alpha = .11f)))
                             Icon(action.icon, action.label, tint = Color.White.copy(alpha = .95f), modifier = Modifier.size(18.dp))
                         }
@@ -702,7 +716,7 @@ private fun Style2DetailBody(
     onOpenPerson: (Int) -> Unit, onOpenItem: (Int, Boolean) -> Unit, onTrailer: (ImdbTrailer) -> Unit,
     onSetArtwork: (String, Boolean) -> Unit, onToggleLogoLock: (String, Boolean) -> Unit,
     onOverlayChange: (Boolean) -> Unit, logoPreviewRequest: Pair<Int, String>?, onLogoPreviewConsumed: () -> Unit,
-    pickerKind: String?, onPickerChange: (Style2PickerRequest?) -> Unit,
+    pickerKind: String?, onPickerChange: (Style2PickerRequest?) -> Unit, tv: Boolean = false,
 ) {
     val contentLimit = metrics.contentLimit
     val side = metrics.bodySidePadding
@@ -756,7 +770,7 @@ private fun Style2DetailBody(
                 ?: style2JsonText(media, "poster_path") ?: state.posterPath
             LazyRow(contentPadding = PaddingValues(start = side, end = side, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(trailers, key = { it.videoId }) { trailer ->
-                    Style2BodyTrailerCard(trailer, fallback, if (landscape) (screenWidth * .26f).coerceIn(228.dp, 288.dp) else 254.dp) { onTrailer(trailer) }
+                    Style2BodyTrailerCard(trailer, fallback, if (tv) (screenWidth * .20f).coerceIn(180.dp, 230.dp) else if (landscape) (screenWidth * .26f).coerceIn(228.dp, 288.dp) else 254.dp) { onTrailer(trailer) }
                 }
             }
         }
@@ -770,7 +784,7 @@ private fun Style2DetailBody(
             Style2BodyHeading("相似作品", side, top = if (studio == null) 28.dp else 8.dp)
             LazyRow(contentPadding = PaddingValues(start = side, end = side, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(if (landscape) 20.dp else 16.dp)) {
                 items(similar, key = { it.id }) { item ->
-                    Style2BodySimilarCard(item, landscape, if (landscape) (screenWidth * .30f).coerceIn(260.dp, 360.dp) else 292.dp) {
+                    Style2BodySimilarCard(item, landscape, if (tv) (screenWidth * .23f).coerceIn(210.dp, 280.dp) else if (landscape) (screenWidth * .30f).coerceIn(260.dp, 360.dp) else 292.dp) {
                         onOpenItem(item.id, item.mediaType?.let { it == "movie" } ?: isMovie)
                     }
                 }

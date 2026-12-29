@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -42,6 +43,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -73,6 +76,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -118,8 +122,11 @@ import com.github.tvbox.osc.mobile.ui.adaptive.windowLayout
 import com.github.tvbox.osc.mobile.ui.image.rememberPicModel
 import com.github.tvbox.osc.mobile.ui.settings.SettingsFormDialog
 import com.github.tvbox.osc.mobile.ui.settings.SettingsTint
+import com.github.tvbox.osc.mobile.ui.tv.LocalTvMode
+import com.github.tvbox.osc.mobile.ui.tv.TvFocusIndication
 import com.github.tvbox.osc.mobile.ui.wallpaper.BaseThemeOverlay
 import java.text.Collator
+import kotlinx.coroutines.delay
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
@@ -146,6 +153,20 @@ import kotlin.math.sign
  */
 
 // ================================================================ 入口
+
+/** TV 焦点链的请求器集合：历史/收藏共用同一套版式，显式方向链都挂在这里。 */
+private class CinemaFocus {
+    val back = FocusRequester()
+    val search = FocusRequester()
+    val manage = FocusRequester()
+    val heroPrimary = FocusRequester()
+    val heroDelete = FocusRequester()
+    val heroPoster = FocusRequester()
+    val shelfFirst = FocusRequester()
+    val toolbarFirst = FocusRequester()
+    val wallFirst = FocusRequester()
+}
+
 
 @Composable
 internal fun CinemaHistoryScreen(vm: LibraryViewModel, onBack: () -> Unit, onOpenHistory: (HistoryItem) -> Unit) {
@@ -184,6 +205,10 @@ internal fun CinemaHistoryScreen(vm: LibraryViewModel, onBack: () -> Unit, onOpe
         if (heroVisible && !heroShown) gridState.scrollToItem(0)
         heroShown = heroVisible
     }
+    val isTv = LocalTvMode.current
+    val focus = remember { CinemaFocus() }
+    val shelfVisible = !searching && filter == HistoryFilter.All && watching.size >= 2
+    val heroDownMod = if (shelfVisible) Modifier.focusProperties { down = focus.shelfFirst } else Modifier
     val toggle: (HistoryItem) -> Unit = { val k = it.key; selected = if (k in selected) selected - k else selected + k }
     val startEdit: (HistoryItem) -> Unit = {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -226,6 +251,9 @@ internal fun CinemaHistoryScreen(vm: LibraryViewModel, onBack: () -> Unit, onOpe
             val key = selected.singleOrNull()
             posterTarget = all.firstOrNull { it.key == key }
         },
+        focus = focus,
+        topDown = if (heroVisible) focus.heroPrimary else focus.wallFirst,
+        initialFocus = if (heroVisible) focus.heroPrimary else focus.wallFirst,
         empty = {
             Column(
                 modifier = Modifier.horizontalSafePadding().padding(horizontal = 24.dp).verticalScroll(rememberScrollState()),
@@ -252,15 +280,26 @@ internal fun CinemaHistoryScreen(vm: LibraryViewModel, onBack: () -> Unit, onOpe
                         gridState = gridState,
                         pool = pool,
                         index = heroAt,
-                        autoPlay = !editing,
+                        autoPlay = !editing && !isTv,
                         onIndex = { heroIndex = it },
                         keyOf = { it.key },
                         picOf = { it.coverPic },
                         nameOf = { it.vodInfo.name },
                         onOpenFront = { if (!editing) onOpenHistory(it) },
                         modifier = Modifier.bleed(m.gutter),
+                        posterModifier = Modifier.focusRequester(focus.heroPoster).focusProperties {
+                            left = focus.heroDelete; up = focus.manage
+                        }.then(heroDownMod),
                     ) { item ->
-                        HistoryHeroInfo(item, m, onPlay = { onOpenHistory(item) }, onDelete = { pendingDelete = listOf(item) })
+                        HistoryHeroInfo(
+                            item, m, onPlay = { onOpenHistory(item) }, onDelete = { pendingDelete = listOf(item) },
+                            primaryModifier = if (m.portrait) Modifier else Modifier.focusRequester(focus.heroPrimary).focusProperties {
+                                right = focus.heroDelete; up = focus.back
+                            }.then(heroDownMod),
+                            deleteModifier = if (m.portrait) Modifier else Modifier.focusRequester(focus.heroDelete).focusProperties {
+                                left = focus.heroPrimary; right = focus.heroPoster; up = focus.search
+                            }.then(heroDownMod),
+                        )
                     }
                 }
             }
@@ -273,8 +312,12 @@ internal fun CinemaHistoryScreen(vm: LibraryViewModel, onBack: () -> Unit, onOpe
                             contentPadding = PaddingValues(start = m.gutter, end = m.gutter, top = 2.dp, bottom = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(if (m.compact) 14.dp else 18.dp),
                         ) {
-                            items(watching, key = { "u:" + it.key }) { item ->
-                                UpNextCard(item, m.compact, onClick = { if (editing) toggle(item) else onOpenHistory(item) })
+                            itemsIndexed(watching, key = { _, it -> "u:" + it.key }) { idx, item ->
+                                UpNextCard(
+                                    item, m.compact, onClick = { if (editing) toggle(item) else onOpenHistory(item) },
+                                    modifier = (if (idx == 0) Modifier.focusRequester(focus.shelfFirst) else Modifier)
+                                        .focusProperties { up = focus.heroPrimary },
+                                )
                             }
                         }
                     }
@@ -291,7 +334,13 @@ internal fun CinemaHistoryScreen(vm: LibraryViewModel, onBack: () -> Unit, onOpe
                     )
                 }
                 LibraryToolbar(m, top = if (heroVisible) 8.dp else 4.dp, stats = stats, showCompactStats = true) {
-                    SegmentRow(HistoryFilter.entries.map { it to "${it.label}  ${all.count(it.accept)}" }, filter, { filter = it })
+                    SegmentRow(
+                        HistoryFilter.entries.map { it to "${it.label}  ${all.count(it.accept)}" }, filter, { filter = it },
+                        firstModifier = Modifier.focusRequester(focus.toolbarFirst),
+                        itemModifier = Modifier.focusProperties {
+                            up = if (shelfVisible) focus.shelfFirst else focus.heroPrimary
+                        },
+                    )
                 }
             }
             if (visible.isEmpty()) {
@@ -299,11 +348,11 @@ internal fun CinemaHistoryScreen(vm: LibraryViewModel, onBack: () -> Unit, onOpe
                     NoResults(if (searching) "没有找到「${query.trim()}」" else "这个筛选下没有记录")
                 }
             }
-            sections.forEach { section ->
+            sections.forEachIndexed { sectionIdx, section ->
                 item(key = "h:" + section.label, span = FullSpan, contentType = "header") {
                     SectionHeader(section.label, section.hint, "${section.items.size} 部")
                 }
-                items(section.items, key = { "r:" + it.key }, contentType = { "poster" }) { item ->
+                itemsIndexed(section.items, key = { _, it -> "r:" + it.key }, contentType = { _, _ -> "poster" }) { itemIdx, item ->
                     val finished = item.hasProgress && !item.inProgress
                     PosterCard(
                         pic = item.coverPic,
@@ -314,7 +363,9 @@ internal fun CinemaHistoryScreen(vm: LibraryViewModel, onBack: () -> Unit, onOpe
                         selected = item.key in selected,
                         onClick = { if (editing) toggle(item) else onOpenHistory(item) },
                         onLongClick = { if (editing) toggle(item) else startEdit(item) },
-                        modifier = Modifier.animateItem(),
+                        modifier = Modifier.animateItem().then(
+                            if (sectionIdx == 0 && itemIdx == 0) Modifier.focusRequester(focus.wallFirst) else Modifier
+                        ),
                     ) {
                         if (finished) {
                             GlassBadge("已看完", Icons.Rounded.Check, Modifier.align(Alignment.TopStart).padding(8.dp))
@@ -425,6 +476,10 @@ internal fun CinemaFavoriteScreen(vm: LibraryViewModel, onBack: () -> Unit, onOp
         if (heroVisible && !heroShown) gridState.scrollToItem(0)
         heroShown = heroVisible
     }
+    val isTv = LocalTvMode.current
+    val focus = remember { CinemaFocus() }
+    val shelfVisible = !searching && sources.size >= 2
+    val heroDownMod = if (shelfVisible) Modifier.focusProperties { down = focus.shelfFirst } else Modifier
     val open: (FavoriteItem) -> Unit = { onOpenItem(it.vodItem) }
     val toggle: (FavoriteItem) -> Unit = { val k = it.key; selected = if (k in selected) selected - k else selected + k }
     val startEdit: (FavoriteItem) -> Unit = {
@@ -467,6 +522,9 @@ internal fun CinemaFavoriteScreen(vm: LibraryViewModel, onBack: () -> Unit, onOp
             val key = selected.singleOrNull()
             posterTarget = all.firstOrNull { it.key == key }
         },
+        focus = focus,
+        topDown = if (shelfVisible) focus.shelfFirst else focus.heroPoster,
+        initialFocus = if (shelfVisible) focus.shelfFirst else focus.heroPoster,
         empty = { CinemaEmpty(Icons.Rounded.FavoriteBorder, "还没有收藏", "在详情页点按爱心，\n喜欢的影片会收进这面海报墙") },
     ) { m ->
         LazyVerticalGrid(
@@ -484,15 +542,26 @@ internal fun CinemaFavoriteScreen(vm: LibraryViewModel, onBack: () -> Unit, onOp
                         gridState = gridState,
                         pool = pool,
                         index = heroAt,
-                        autoPlay = !editing,
+                        autoPlay = !editing && !isTv,
                         onIndex = { heroIndex = it },
                         keyOf = { it.key },
                         picOf = { it.pic },
                         nameOf = { it.name },
                         onOpenFront = { if (!editing) open(it) },
                         modifier = Modifier.bleed(m.gutter),
+                        posterModifier = Modifier.focusRequester(focus.heroPoster).focusProperties {
+                            left = focus.heroDelete; up = focus.manage
+                        }.then(heroDownMod),
                     ) { item ->
-                        FavoriteHeroInfo(item, all.size, m, onOpen = { open(item) }, onDelete = { pendingDelete = listOf(item) })
+                        FavoriteHeroInfo(
+                            item, all.size, m, onOpen = { open(item) }, onDelete = { pendingDelete = listOf(item) },
+                            primaryModifier = if (m.portrait) Modifier else Modifier.focusRequester(focus.heroPrimary).focusProperties {
+                                right = focus.heroDelete; up = focus.back
+                            }.then(heroDownMod),
+                            deleteModifier = if (m.portrait) Modifier else Modifier.focusRequester(focus.heroDelete).focusProperties {
+                                left = focus.heroPrimary; right = focus.heroPoster; up = focus.search
+                            }.then(heroDownMod),
+                        )
                     }
                 }
             }
@@ -506,10 +575,17 @@ internal fun CinemaFavoriteScreen(vm: LibraryViewModel, onBack: () -> Unit, onOp
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             item(key = "all") {
-                                CollectionCard("全部收藏", all.size, all.take(3).map { it.pic to it.name }, source == null, m.compact) { source = null }
+                                CollectionCard(
+                                    "全部收藏", all.size, all.take(3).map { it.pic to it.name }, source == null, m.compact,
+                                    modifier = Modifier.focusRequester(focus.shelfFirst)
+                                        .focusProperties { up = focus.heroPrimary },
+                                ) { source = null }
                             }
                             items(sources, key = { "s:" + it.name }) { g ->
-                                CollectionCard(g.name, g.items.size, g.items.take(3).map { it.pic to it.name }, source == g.name, m.compact) {
+                                CollectionCard(
+                                    g.name, g.items.size, g.items.take(3).map { it.pic to it.name }, source == g.name, m.compact,
+                                    modifier = Modifier.focusProperties { up = focus.heroPrimary },
+                                ) {
                                     source = if (source == g.name) null else g.name
                                 }
                             }
@@ -527,7 +603,13 @@ internal fun CinemaFavoriteScreen(vm: LibraryViewModel, onBack: () -> Unit, onOp
                     )
                 }
                 LibraryToolbar(m, top = if (heroVisible) 8.dp else 4.dp, stats = stats) {
-                    SegmentRow(listOf(false to "最近添加", true to "按名称"), byName, { byName = it })
+                    SegmentRow(
+                        listOf(false to "最近添加", true to "按名称"), byName, { byName = it },
+                        firstModifier = Modifier.focusRequester(focus.toolbarFirst),
+                        itemModifier = Modifier.focusProperties {
+                            up = if (shelfVisible) focus.shelfFirst else focus.heroPrimary
+                        },
+                    )
                     source?.let { s ->
                         Spacer(Modifier.width(12.dp))
                         ClosableChip(s) { source = null }
@@ -539,13 +621,13 @@ internal fun CinemaFavoriteScreen(vm: LibraryViewModel, onBack: () -> Unit, onOp
                     NoResults(if (searching) "没有找到「${query.trim()}」" else "这个站源下没有收藏")
                 }
             }
-            sections.forEach { section ->
+            sections.forEachIndexed { sectionIdx, section ->
                 if (section.label.isNotEmpty()) {
                     item(key = "h:" + section.label, span = FullSpan, contentType = "header") {
                         SectionHeader(section.label, section.hint, "${section.items.size} 部")
                     }
                 }
-                items(section.items, key = { it.key }, contentType = { "poster" }) { item ->
+                itemsIndexed(section.items, key = { _, it -> it.key }, contentType = { _, _ -> "poster" }) { itemIdx, item ->
                     // 「新」只标最近加的三部（且在三天内），全是新的时不满屏都是角标
                     val fresh = item.key in freshKeys
                     PosterCard(
@@ -557,7 +639,9 @@ internal fun CinemaFavoriteScreen(vm: LibraryViewModel, onBack: () -> Unit, onOp
                         selected = item.key in selected,
                         onClick = { if (editing) toggle(item) else open(item) },
                         onLongClick = { if (editing) toggle(item) else startEdit(item) },
-                        modifier = Modifier.animateItem(),
+                        modifier = Modifier.animateItem().then(
+                            if (sectionIdx == 0 && itemIdx == 0) Modifier.focusRequester(focus.wallFirst) else Modifier
+                        ),
                     ) {
                         if (fresh && !editing) AccentBadge("新", Modifier.align(Alignment.TopStart).padding(8.dp))
                     }
@@ -654,9 +738,21 @@ private fun CinemaScaffold(
     onSelectAll: () -> Unit,
     onDeleteSelected: () -> Unit,
     onChangeCover: (() -> Unit)? = null,
+    focus: CinemaFocus,
+    topDown: FocusRequester,
+    initialFocus: FocusRequester,
     empty: @Composable () -> Unit,
     content: @Composable (CinemaMetrics) -> Unit,
 ) {
+    val isTv = LocalTvMode.current
+    // TV 打开页面焦点直接落到主操作/第一张卡，数据晚到就重试几轮
+    LaunchedEffect(isTv, isEmpty, initialFocus) {
+        if (!isTv || isEmpty) return@LaunchedEffect
+        repeat(12) {
+            delay(150)
+            if (runCatching { initialFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+        }
+    }
     // 整页自己画底：壁纸开着也用原主题配色，海报氛围底才有统一的底色可压
     BaseThemeOverlay {
         val scheme = MaterialTheme.colorScheme
@@ -736,6 +832,8 @@ private fun CinemaScaffold(
                 onBack = onBack,
                 onToggleEdit = onToggleEdit,
                 onClearAll = onClearAll,
+                focus = focus,
+                topDown = topDown,
             )
             SelectionDock(
                 visible = editing && !isEmpty,
@@ -852,6 +950,8 @@ private fun BoxScope.CinemaTopBar(
     onBack: () -> Unit,
     onToggleEdit: () -> Unit,
     onClearAll: () -> Unit,
+    focus: CinemaFocus,
+    topDown: FocusRequester,
 ) {
     val scheme = MaterialTheme.colorScheme
     val bg = scheme.background
@@ -879,7 +979,10 @@ private fun BoxScope.CinemaTopBar(
                 .padding(start = gutter - 6.dp, end = gutter - 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "返回", onBack)
+            GlassIconButton(
+                Icons.AutoMirrored.Rounded.ArrowBack, "返回", onBack,
+                modifier = Modifier.focusRequester(focus.back).focusProperties { down = topDown },
+            )
             Spacer(Modifier.width(14.dp))
             var searchOpen by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
             val searchWidth by animateDpAsState(
@@ -890,9 +993,15 @@ private fun BoxScope.CinemaTopBar(
             // 竖屏屏宽不够：搜索展开时收起标题，输入框占满中间
             val searchFills = portrait && searchOpen && showTools && !editing
             if (searchFills) {
-                SearchPill(query, onQuery, searchHint, true, { searchOpen = it }, Modifier.weight(1f))
+                SearchPill(
+                    query, onQuery, searchHint, true, { searchOpen = it },
+                    Modifier.weight(1f).focusRequester(focus.search).focusProperties { down = topDown },
+                )
                 Spacer(Modifier.width(10.dp))
-                TextPill("管理", onToggleEdit, PillStyle.Glass)
+                TextPill(
+                    "管理", onToggleEdit, PillStyle.Glass,
+                    modifier = Modifier.focusRequester(focus.manage).focusProperties { down = topDown },
+                )
             } else {
                 Column(Modifier.weight(1f)) {
                     Text(title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = scheme.onBackground, letterSpacing = (-0.3).sp, maxLines = 1)
@@ -912,13 +1021,26 @@ private fun BoxScope.CinemaTopBar(
                     ) { edit ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (edit) {
-                                TextPill("清空全部", onClearAll, PillStyle.DangerGhost)
+                                TextPill(
+                                    "清空全部", onClearAll, PillStyle.DangerGhost,
+                                    modifier = Modifier.focusProperties { down = topDown },
+                                )
                                 Spacer(Modifier.width(10.dp))
-                                TextPill("完成", onToggleEdit, PillStyle.Filled)
+                                TextPill(
+                                    "完成", onToggleEdit, PillStyle.Filled,
+                                    modifier = Modifier.focusRequester(focus.manage).focusProperties { down = topDown },
+                                )
                             } else {
-                                SearchPill(query, onQuery, searchHint, searchOpen, { searchOpen = it }, Modifier.width(searchWidth))
+                                SearchPill(
+                                    query, onQuery, searchHint, searchOpen, { searchOpen = it },
+                                    Modifier.width(searchWidth).focusRequester(focus.search)
+                                        .focusProperties { down = topDown },
+                                )
                                 Spacer(Modifier.width(10.dp))
-                                TextPill("管理", onToggleEdit, PillStyle.Glass)
+                                TextPill(
+                    "管理", onToggleEdit, PillStyle.Glass,
+                    modifier = Modifier.focusRequester(focus.manage).focusProperties { down = topDown },
+                )
                             }
                         }
                     }
@@ -987,6 +1109,7 @@ private fun <T> CinemaHero(
     nameOf: (T) -> String?,
     onOpenFront: (T) -> Unit,
     modifier: Modifier = Modifier,
+    posterModifier: Modifier = Modifier,
     info: @Composable (T) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -1008,9 +1131,9 @@ private fun <T> CinemaHero(
     val n = pool.size
     val swipe = modifier.heroSwipe { d -> if (n > 1) latestOnIndex(((index + d) % n + n) % n) }
     if (m.portrait) {
-        PortraitHero(m, gridState, pool, index, progress, onIndex, keyOf, picOf, nameOf, onOpenFront, swipe, info)
+        PortraitHero(m, gridState, pool, index, progress, onIndex, keyOf, picOf, nameOf, onOpenFront, swipe, posterModifier, info)
     } else {
-        LandscapeHero(m, gridState, heroH, heroPx, pool, index, progress, onIndex, keyOf, picOf, nameOf, onOpenFront, swipe, info)
+        LandscapeHero(m, gridState, heroH, heroPx, pool, index, progress, onIndex, keyOf, picOf, nameOf, onOpenFront, swipe, posterModifier, info)
     }
 }
 
@@ -1029,6 +1152,7 @@ private fun <T> LandscapeHero(
     nameOf: (T) -> String?,
     onOpenFront: (T) -> Unit,
     modifier: Modifier,
+    posterModifier: Modifier,
     info: @Composable (T) -> Unit,
 ) {
     val posterH = m.posterHeight
@@ -1068,7 +1192,7 @@ private fun <T> LandscapeHero(
                     }
                 }
             }
-            PosterStack(pool, index, keyOf, picOf, nameOf, posterH, reflection, onSelect = onIndex, onOpenFront = onOpenFront)
+            PosterStack(pool, index, keyOf, picOf, nameOf, posterH, reflection, onSelect = onIndex, onOpenFront = onOpenFront, frontModifier = posterModifier)
         }
     }
 }
@@ -1090,6 +1214,7 @@ private fun <T> PortraitHero(
     nameOf: (T) -> String?,
     onOpenFront: (T) -> Unit,
     modifier: Modifier,
+    posterModifier: Modifier,
     info: @Composable (T) -> Unit,
 ) {
     var heroPx by remember { mutableIntStateOf(1) }
@@ -1121,6 +1246,7 @@ private fun <T> PortraitHero(
                 reflection = m.posterHeight * 0.12f,
                 onSelect = onIndex,
                 onOpenFront = onOpenFront,
+                frontModifier = posterModifier,
             )
             Spacer(Modifier.height(10.dp))
             // Adjacent slides may have different title lengths, metadata and progress rows.
@@ -1174,6 +1300,7 @@ private fun <T> CoverFlow(
     reflection: Dp,
     onSelect: (Int) -> Unit,
     onOpenFront: (T) -> Unit,
+    frontModifier: Modifier = Modifier,
 ) {
     val n = pool.size
     val w = posterHeight * (2f / 3f)
@@ -1209,7 +1336,8 @@ private fun <T> CoverFlow(
                         pos = pos,
                         flow = true,
                         onClick = { if (signed == 0) onOpenFront(item) else onSelect(i) },
-                        modifier = Modifier.zIndex(-abs(p)),
+                        tvFocusable = signed == 0,
+                        modifier = Modifier.zIndex(-abs(p)).then(if (signed == 0) frontModifier else Modifier),
                     )
                 }
             }
@@ -1218,7 +1346,7 @@ private fun <T> CoverFlow(
 }
 
 @Composable
-private fun HistoryHeroInfo(item: HistoryItem, m: CinemaMetrics, onPlay: () -> Unit, onDelete: () -> Unit) {
+private fun HistoryHeroInfo(item: HistoryItem, m: CinemaMetrics, onPlay: () -> Unit, onDelete: () -> Unit, primaryModifier: Modifier = Modifier, deleteModifier: Modifier = Modifier) {
     if (m.portrait) {
         HistoryHeroInfoPortrait(item, m, onPlay, onDelete)
         return
@@ -1256,15 +1384,15 @@ private fun HistoryHeroInfo(item: HistoryItem, m: CinemaMetrics, onPlay: () -> U
         }
         Spacer(Modifier.height(if (m.compact) 12.dp else 22.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            HeroPrimaryButton(Icons.Rounded.PlayArrow, if (item.inProgress) "继续播放" else "再看一遍", onPlay, m.compact)
+            HeroPrimaryButton(Icons.Rounded.PlayArrow, if (item.inProgress) "继续播放" else "再看一遍", onPlay, m.compact, modifier = primaryModifier)
             Spacer(Modifier.width(12.dp))
-            GlassIconButton(Icons.Rounded.DeleteOutline, "删除这条记录", onDelete, size = if (m.compact) 44.dp else 54.dp)
+            GlassIconButton(Icons.Rounded.DeleteOutline, "删除这条记录", onDelete, size = if (m.compact) 44.dp else 54.dp, modifier = deleteModifier)
         }
     }
 }
 
 @Composable
-private fun FavoriteHeroInfo(item: FavoriteItem, total: Int, m: CinemaMetrics, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun FavoriteHeroInfo(item: FavoriteItem, total: Int, m: CinemaMetrics, onOpen: () -> Unit, onDelete: () -> Unit, primaryModifier: Modifier = Modifier, deleteModifier: Modifier = Modifier) {
     if (m.portrait) {
         FavoriteHeroInfoPortrait(item, total, m, onOpen, onDelete)
         return
@@ -1292,9 +1420,9 @@ private fun FavoriteHeroInfo(item: FavoriteItem, total: Int, m: CinemaMetrics, o
         }
         Spacer(Modifier.height(if (m.compact) 12.dp else 26.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            HeroPrimaryButton(Icons.Rounded.PlayArrow, "查看详情", onOpen, m.compact)
+            HeroPrimaryButton(Icons.Rounded.PlayArrow, "查看详情", onOpen, m.compact, modifier = primaryModifier)
             Spacer(Modifier.width(12.dp))
-            GlassIconButton(Icons.Rounded.Favorite, "取消收藏", onDelete, size = if (m.compact) 44.dp else 54.dp, tint = HeartRed)
+            GlassIconButton(Icons.Rounded.Favorite, "取消收藏", onDelete, size = if (m.compact) 44.dp else 54.dp, tint = HeartRed, modifier = deleteModifier)
         }
     }
 }
@@ -1455,6 +1583,7 @@ private fun HeroProgress(item: HistoryItem, compact: Boolean) {
 @Composable
 private fun HeroDots(count: Int, index: Int, progress: Animatable<Float, AnimationVector1D>, onSelect: (Int) -> Unit) {
     val on = MaterialTheme.colorScheme.onBackground
+    val isTv = LocalTvMode.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         repeat(count) { i ->
             val active = i == index
@@ -1462,6 +1591,7 @@ private fun HeroDots(count: Int, index: Int, progress: Animatable<Float, Animati
             Box(
                 Modifier
                     .clip(CircleShape)
+                    .then(if (isTv) Modifier.focusProperties { canFocus = false } else Modifier)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(i) }
                     .padding(horizontal = 3.dp, vertical = 10.dp),
             ) {
@@ -1511,6 +1641,7 @@ private fun <T> PosterStack(
     reflection: Dp,
     onSelect: (Int) -> Unit,
     onOpenFront: (T) -> Unit,
+    frontModifier: Modifier = Modifier,
 ) {
     val n = pool.size
     val w = posterHeight * (2f / 3f)
@@ -1543,7 +1674,8 @@ private fun <T> PosterStack(
                         reflection = reflection,
                         pos = pos,
                         onClick = { if (slot == 0) onOpenFront(item) else onSelect(i) },
-                        modifier = Modifier.zIndex(-p),
+                        tvFocusable = slot == 0,
+                        modifier = Modifier.zIndex(-p).then(if (slot == 0) frontModifier else Modifier),
                     )
                 }
             }
@@ -1562,11 +1694,14 @@ private fun StackPoster(
     onClick: () -> Unit,
     modifier: Modifier,
     flow: Boolean = false,
+    tvFocusable: Boolean = true,
 ) {
     val lerp: (Float, Int) -> Float = { p, k ->
         if (flow) flowLerp(p, FlowTables[k]) else stackLerp(p, StackTables[k])
     }
     val density = LocalDensity.current
+    val isTv = LocalTvMode.current
+    val accent = MaterialTheme.colorScheme.primary
     val wPx = with(density) { width.toPx() }
     val shape = RoundedCornerShape(if (height > 280.dp) 22.dp else 16.dp)
     val pivotY = (height / (height + reflection + 8.dp)) * 0.5f
@@ -1583,7 +1718,12 @@ private fun StackPoster(
                 cameraDistance = 18f * density.density
                 transformOrigin = TransformOrigin(0.5f, pivotY)
             }
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+            .then(if (isTv && !tvFocusable) Modifier.focusProperties { canFocus = false } else Modifier)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = if (isTv) TvFocusIndication(accent) else null,
+                onClick = onClick,
+            ),
     ) {
         Box(
             Modifier
@@ -1644,23 +1784,30 @@ private fun PosterReflection(pic: String?, name: String?, width: Dp, posterHeigh
 
 /** 「继续观看」宽卡：模糊海报做底，左边清晰海报，右边片名、看到哪、剩余时长、进度 */
 @Composable
-private fun UpNextCard(item: HistoryItem, compact: Boolean, onClick: () -> Unit) {
+private fun UpNextCard(item: HistoryItem, compact: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val accent = MaterialTheme.colorScheme.primary
     val width = if (compact) 280.dp else 344.dp
     val shape = RoundedCornerShape(20.dp)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val isTv = LocalTvMode.current
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, tween(140), label = "upNextPress")
     val pic = item.coverPic
     Box(
-        Modifier
+        modifier
             .width(width)
             .aspectRatio(16f / 9f)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .shadow(18.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.42f))
             .clip(shape)
             .background(Color(0xFF16171C))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .then(if (isTv && focused) Modifier.border(3.dp, accent, shape) else Modifier)
+            .clickable(
+                interactionSource = interaction,
+                indication = if (isTv) TvFocusIndication(accent) else null,
+                onClick = onClick,
+            ),
     ) {
         if (!pic.isNullOrBlank()) {
             AsyncImage(
@@ -1720,7 +1867,7 @@ private fun UpNextCard(item: HistoryItem, compact: Boolean, onClick: () -> Unit)
 
 /** 站源合集卡：三张海报扇形叠放 + 站源名 + 部数，选中时描边染成强调色 */
 @Composable
-private fun CollectionCard(title: String, count: Int, pics: List<Pair<String?, String?>>, selected: Boolean, compact: Boolean, onClick: () -> Unit) {
+private fun CollectionCard(title: String, count: Int, pics: List<Pair<String?, String?>>, selected: Boolean, compact: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val accent = scheme.primary
     val shape = RoundedCornerShape(22.dp)
@@ -1728,7 +1875,7 @@ private fun CollectionCard(title: String, count: Int, pics: List<Pair<String?, S
     val bg by animateColorAsState(if (selected) accent.copy(alpha = 0.16f) else scheme.surfaceContainer.copy(alpha = 0.58f), tween(240), label = "colBg")
     val ring by animateColorAsState(if (selected) accent.copy(alpha = 0.85f) else glassEdge(), tween(240), label = "colRing")
     Row(
-        Modifier
+        modifier
             .height(h)
             .widthIn(min = if (compact) 196.dp else 228.dp)
             .clip(shape)
@@ -1803,6 +1950,8 @@ private fun PosterCard(
     val accent = scheme.primary
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val isTv = LocalTvMode.current
     val scale by animateFloatAsState(
         when {
             pressed -> 0.95f
@@ -1812,10 +1961,14 @@ private fun PosterCard(
         tween(180, easing = FastOutSlowInEasing),
         label = "posterScale",
     )
-    val ring by animateColorAsState(if (selected && editing) accent else Color.White.copy(alpha = 0.10f), tween(200), label = "posterRing")
+    val ring by animateColorAsState(if (isTv && focused) accent else if (selected && editing) accent else Color.White.copy(alpha = 0.10f), tween(200), label = "posterRing")
     val shape = RoundedCornerShape(14.dp)
     Column(
-        modifier.combinedClickable(interactionSource = interaction, indication = null, onClick = onClick, onLongClick = onLongClick),
+        modifier.combinedClickable(
+            interactionSource = interaction,
+            indication = if (isTv) TvFocusIndication(accent) else null,
+            onClick = onClick, onLongClick = onLongClick,
+        ),
     ) {
         Box(
             Modifier
@@ -1824,7 +1977,7 @@ private fun PosterCard(
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .shadow(12.dp, shape, ambientColor = Color.Black.copy(alpha = 0.20f), spotColor = Color.Black.copy(alpha = 0.34f))
                 .clip(shape)
-                .border(if (selected && editing) 3.dp else 0.5.dp, ring, shape),
+                .border(if ((selected && editing) || (isTv && focused)) 3.dp else 0.5.dp, ring, shape),
         ) {
             PosterImage(pic, name, Modifier.fillMaxSize())
             overlay()
@@ -2108,8 +2261,10 @@ private fun PosterImage(pic: String?, name: String?, modifier: Modifier) {
 @Composable
 private fun HeroPrimaryButton(icon: ImageVector, text: String, onClick: () -> Unit, compact: Boolean, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
+    val isTv = LocalTvMode.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val focused by interaction.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, tween(120), label = "heroBtn")
     Row(
         modifier
@@ -2118,7 +2273,12 @@ private fun HeroPrimaryButton(icon: ImageVector, text: String, onClick: () -> Un
             .shadow(18.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.35f))
             .clip(CircleShape)
             .background(scheme.onBackground)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .then(if (isTv && focused) Modifier.border(3.dp, scheme.primary, CircleShape) else Modifier)
+            .clickable(
+                interactionSource = interaction,
+                indication = if (isTv) TvFocusIndication(scheme.primary) else null,
+                onClick = onClick,
+            )
             .padding(start = if (compact) 18.dp else 24.dp, end = if (compact) 22.dp else 30.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -2130,10 +2290,10 @@ private fun HeroPrimaryButton(icon: ImageVector, text: String, onClick: () -> Un
 }
 
 @Composable
-private fun GlassIconButton(icon: ImageVector, description: String, onClick: () -> Unit, size: Dp = 44.dp, tint: Color = Color.Unspecified) {
+private fun GlassIconButton(icon: ImageVector, description: String, onClick: () -> Unit, size: Dp = 44.dp, tint: Color = Color.Unspecified, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Box(
-        Modifier
+        modifier
             .size(size)
             .clip(CircleShape)
             .background(scheme.surfaceContainer.copy(alpha = 0.66f))
@@ -2148,7 +2308,7 @@ private fun GlassIconButton(icon: ImageVector, description: String, onClick: () 
 private enum class PillStyle { Glass, Filled, Danger, DangerGhost }
 
 @Composable
-private fun TextPill(text: String, onClick: () -> Unit, style: PillStyle, enabled: Boolean = true) {
+private fun TextPill(text: String, onClick: () -> Unit, style: PillStyle, enabled: Boolean = true, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val (bg, fg) = when (style) {
         PillStyle.Glass -> scheme.surfaceContainer.copy(alpha = 0.66f) to scheme.onSurface
@@ -2157,7 +2317,7 @@ private fun TextPill(text: String, onClick: () -> Unit, style: PillStyle, enable
         PillStyle.DangerGhost -> SettingsTint.Red.copy(alpha = 0.12f) to SettingsTint.Red
     }
     Box(
-        Modifier
+        modifier
             .height(44.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
             .clip(CircleShape)
@@ -2230,7 +2390,7 @@ private fun SearchPill(
 }
 
 @Composable
-private fun <T> SegmentRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+private fun <T> SegmentRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, firstModifier: Modifier = Modifier, itemModifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier
@@ -2239,7 +2399,7 @@ private fun <T> SegmentRow(options: List<Pair<T, String>>, selected: T, onSelect
             .border(1.dp, glassEdge(), CircleShape)
             .padding(4.dp),
     ) {
-        options.forEach { (value, label) ->
+        options.forEachIndexed { idx, (value, label) ->
             val on = value == selected
             val bg by animateColorAsState(if (on) scheme.onBackground else Color.Transparent, tween(220), label = "seg")
             val fg by animateColorAsState(if (on) scheme.background else scheme.onSurfaceVariant, tween(220), label = "segFg")
@@ -2249,7 +2409,7 @@ private fun <T> SegmentRow(options: List<Pair<T, String>>, selected: T, onSelect
                 fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                 color = fg,
                 maxLines = 1,
-                modifier = Modifier
+                modifier = (if (idx == 0) firstModifier else Modifier).then(itemModifier)
                     .clip(CircleShape)
                     .background(bg)
                     .clickable { onSelect(value) }

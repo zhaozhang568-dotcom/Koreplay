@@ -64,7 +64,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -847,8 +851,14 @@ internal fun PeekCarousel(e: RfwElement, modifier: Modifier) {
                 if (tvCarouselFocused) {
                     Box(Modifier.fillMaxSize().padding(6.dp).border(3.dp, Color(0xFF4FA7FF), RoundedCornerShape(16.dp)))
                 }
+                val tvCarouselRequester = remember { FocusRequester() }
+                DisposableEffect(tvCarouselRequester) {
+                    onDispose { RfwTvFocus.unregister(tvCarouselRequester) }
+                }
                 Box(
                     Modifier.align(Alignment.Center).size(width = 220.dp, height = 120.dp)
+                        .focusRequester(tvCarouselRequester)
+                        .onGloballyPositioned { RfwTvFocus.register(tvCarouselRequester, it.boundsInRoot()) }
                         .onFocusChanged { tvCarouselFocused = it.isFocused }
                         .focusable()
                         .onPreviewKeyEvent { event ->
@@ -865,6 +875,8 @@ internal fun PeekCarousel(e: RfwElement, modifier: Modifier) {
                                 Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                                     onOpen.value(actual(pager.currentPage)); true
                                 }
+                                Key.DirectionDown, Key.DirectionUp ->
+                                    RfwTvFocus.move(tvCarouselRequester, event.key)
                                 else -> false
                             }
                         },

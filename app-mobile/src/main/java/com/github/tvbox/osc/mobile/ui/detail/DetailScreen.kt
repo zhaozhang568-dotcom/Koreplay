@@ -293,8 +293,10 @@ fun DetailScreen(
     val immersive = ambientUrls.isNotEmpty() && !wallpaperActive
     // 背景 12s 轮换，图标按当前这张取色
     var ambientIndex by remember(ambientUrls) { mutableIntStateOf(0) }
-    LaunchedEffect(ambientUrls) {
-        if (ambientUrls.size <= 1) return@LaunchedEffect
+    val ambientTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    LaunchedEffect(ambientUrls, ambientTv) {
+        // TV 背景静止不轮换：全屏模糊层轮换在盒子上容易掉帧，选集区看起来抖
+        if (ambientTv || ambientUrls.size <= 1) return@LaunchedEffect
         while (true) {
             kotlinx.coroutines.delay(12_000L)
             ambientIndex = (ambientIndex + 1) % ambientUrls.size
@@ -1392,6 +1394,9 @@ private fun IntroTab(
     val gate = remember(pageState) { DetailScrollGate(pageState) }
     val baseInlineHeight = inlineEpisodeHeight()
     val landscapeWindow = com.github.tvbox.osc.mobile.ui.adaptive.windowLayout().landscape
+    // TV 横屏分栏：左栏已有正在播信息，右栏只留线路+选集且不做外层滚动，
+    // 只让选集网格自己滚，避免外层滚动与网格焦点定位互相拉扯抖动。
+    val tvLandscape = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current && landscapeWindow
     val rawEpisodes = state.currentSource?.episodes.orEmpty()
     val hasTmdb = remember(state.episodeMeta) { state.hasTmdbEpisodeText }
     val mode = state.episodeDisplayMode.visible(hasTmdb)
@@ -1418,13 +1423,13 @@ private fun IntroTab(
         Layout(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(pageState, overscrollEffect = null)
+                .then(if (tvLandscape) Modifier else Modifier.verticalScroll(pageState, overscrollEffect = null))
                 .onGloballyPositioned(gate::setContent),
             content = {
                 // 简介卡 + VPM 插槽列：插槽高度计入外层滚动范围，
                 // 无模块时各落点零高度，布局与原来一致。
                 Column(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth()) {
+                    if (!tvLandscape) Box(Modifier.fillMaxWidth()) {
                         if (modern) state.effectiveInfo?.let { info ->
                             ModernIntroCard(
                                 info = info,
@@ -1574,14 +1579,16 @@ private fun IntroTab(
                                 columns = if (compact) GridCells.Adaptive(82.dp) else GridCells.Fixed(1),
                                 modifier = Modifier.fillMaxSize().testTag("detailEpisodeViewport").onGloballyPositioned {
                                     // 详情页可裁掉网格下半截，定位时只计入实际露出的高度。
-                                    visibleGridHeight = it.boundsInWindow().height.toInt()
+                                    // 高度没明显变化不更新，避免滚动中反复重组选集区。
+                                    val h = it.boundsInWindow().height.toInt()
+                                    if (kotlin.math.abs(h - visibleGridHeight) > 8) visibleGridHeight = h
                                 },
                                 overscrollEffect = null,
                                 contentPadding = PaddingValues(
                                     start = 16.dp,
                                     end = 16.dp,
                                     top = 4.dp,
-                                    bottom = (inlineHeight - episodeCellHeight - 8.dp).coerceAtLeast(0.dp),
+                                    bottom = if (tvLandscape) 8.dp else (inlineHeight - episodeCellHeight - 8.dp).coerceAtLeast(0.dp),
                                 ),
                                 horizontalArrangement = Arrangement.spacedBy(EpisodeSpacing),
                                 verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 6.dp),
@@ -3024,6 +3031,7 @@ private fun detailMeta(state: DetailUiState): String {
  */
 @Composable
 private fun AmbientBackground(url: String) {
+    val ambientTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     Box(Modifier.fillMaxSize()) {
         Crossfade(
             targetState = url,
@@ -3043,7 +3051,7 @@ private fun AmbientBackground(url: String) {
                         .fillMaxSize()
                         .alpha(0.28f),
                 )
-                AsyncImage(
+                if (!ambientTv) AsyncImage(
                     model = rememberPicModel(current),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,

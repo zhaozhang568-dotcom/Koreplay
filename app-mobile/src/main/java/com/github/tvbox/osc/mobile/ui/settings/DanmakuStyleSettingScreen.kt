@@ -2,6 +2,7 @@ package com.github.tvbox.osc.mobile.ui.settings
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,8 +13,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -60,20 +63,22 @@ fun DanmakuStyleSettingScreen(onBack: () -> Unit) {
                 DanmakuEffectsSettings(showReset = true)
             }
         }
-        DanmakuShellGroup()
-        LogvarSourceManager()
+        var logvarRefresh by remember { mutableStateOf(0) }
+        DanmakuShellGroup(onScanDone = { logvarRefresh++ })
+        LogvarSourceManager(refreshKey = logvarRefresh)
     }
 }
 
 /** 影视车弹幕地址：离开页面时自动保存，「测试连接」前也先保存 */
 @Composable
-private fun DanmakuShellGroup() {
+private fun DanmakuShellGroup(onScanDone: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
     var value by rememberSaveable { mutableStateOf(DanmakuServiceConfig.danmakuShellBaseFilled) }
     var testing by remember { mutableStateOf(false) }
-    var scanOpen by remember { mutableStateOf(false) }
+    var scanChoiceOpen by remember { mutableStateOf(false) }
+    var scanMode by remember { mutableStateOf<String?>(null) }
     val isTv = LocalTvMode.current
     val latest by rememberUpdatedState(value)
 
@@ -88,7 +93,7 @@ private fun DanmakuShellGroup() {
     }
     DisposableEffect(Unit) { onDispose { save() } }
 
-    SettingsGroup("影视车弹幕", footer = "弹幕降级链（播放自动加载与手动搜索一致）：① 此处填写的影视车弹幕地址（支持 LogVar，未填过预置本地 Node.js 自建 http://127.0.0.1:9321）→ ② 接口自带弹幕地址 → ③ 下方新建「LogVar 弹幕地址」列表的第一个。前一处连不上、超时或没结果就自动试下一处，没部署本地项目也不会没弹幕；三处都没有则不启用弹幕服务。") {
+    SettingsGroup("影视车弹幕", footer = "弹幕降级链（播放自动加载与手动搜索一致）：① 此处填写的壳子弹幕地址（不预置，没填就是空）→ ② 接口自带弹幕地址 → ③ 下方「LogVar 弹幕地址」列表的第一个。前一处连不上、超时或没结果就自动试下一处；三处都没有则不启用弹幕服务。电视上点扫码输入先选壳子弹幕地址或 LogVar 地址，再用手机扫码填地址推送。") {
         SettingsRow(
             title = "影视车弹幕地址",
             subtitle = "降级链①影视车填的 → ②接口自带 → ③下方新建第一个，连不上自动试下一处",
@@ -111,7 +116,7 @@ private fun DanmakuShellGroup() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (isTv) {
-                    SettingsTopAction("扫码输入", onClick = { scanOpen = true })
+                    SettingsTopAction("扫码输入", onClick = { scanChoiceOpen = true })
                     Spacer(Modifier.width(12.dp))
                 }
                 if (testing) {
@@ -133,10 +138,38 @@ private fun DanmakuShellGroup() {
             }
         }
     }
-    if (scanOpen) {
-        TvQrSyncDialog(isTv = true, initialMode = "danmaku", onDismiss = {
-            scanOpen = false
-            value = DanmakuServiceConfig.danmakuShellBaseFilled
+    if (scanChoiceOpen) {
+        AlertDialog(
+            onDismissRequest = { scanChoiceOpen = false },
+            title = { Text("扫码输入弹幕地址") },
+            text = {
+                Column {
+                    SettingsRow(
+                        title = "壳子弹幕地址",
+                        subtitle = "手机扫码填地址，保存到上方影视车弹幕地址框",
+                        divider = false,
+                        onClick = { scanChoiceOpen = false; scanMode = "danmaku_shell" },
+                    )
+                    SettingsRow(
+                        title = "LogVar地址",
+                        subtitle = "手机扫码填地址，保存到下方 LogVar 列表第一个",
+                        divider = false,
+                        onClick = { scanChoiceOpen = false; scanMode = "danmaku_logvar" },
+                    )
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { scanChoiceOpen = false }) { Text("取消") }
+            },
+        )
+    }
+    scanMode?.let { mode ->
+        TvQrSyncDialog(isTv = true, initialMode = mode, onDismiss = {
+            scanMode = null
+            // 壳子推送回填上方地址框；LogVar 推送靠 onScanDone 刷新下方列表
+            if (mode == "danmaku_shell") value = DanmakuServiceConfig.danmakuShellBaseFilled
+            onScanDone()
         })
     }
 }

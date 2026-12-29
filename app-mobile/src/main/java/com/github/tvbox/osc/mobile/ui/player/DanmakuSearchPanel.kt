@@ -557,12 +557,21 @@ internal fun DanmakuSearchSheet(
         episodes = null
         scope.launch {
             try {
-                val results = coroutineScope {
+                var results = coroutineScope {
                     apis.map { api ->
                         async {
                             runCatching { DanmakuSearchApi.search(api, word) }.getOrDefault(emptyList())
                         }
                     }.awaitAll().flatten()
+                }
+                // 降级链：选中的源搜不到（本地预置没部署连不上/空结果）时，
+                // 按优先级依次试还没试过的源，直到有结果，不让死地址压住后面
+                if (results.isEmpty()) {
+                    for (api in apiSources.filter { it.id !in selectedApiIds }) {
+                        results = runCatching { DanmakuSearchApi.search(api, word) }
+                            .getOrDefault(emptyList())
+                        if (results.isNotEmpty()) break
+                    }
                 }
                 allResults = results
                 availableSources = results.map { it.source }.distinct().sorted()

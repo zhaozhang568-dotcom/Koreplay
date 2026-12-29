@@ -598,20 +598,39 @@ fun ShortDramaPlayer(
                 return@onPreviewKeyEvent false
             }
             when (event.key) {
+                // 舞台聚焦时：上下切集（含全屏）、左右快退快进、确认暂停并亮控件；
+                // 焦点在按钮上时方向键归按钮区移动，不抢。
                 Key.DirectionDown -> {
-                    if (fullscreen) false else {
+                    if (!tvStageFocused) false else {
                         if (currentIndex + 1 < episodes.size) scope.launch { pager.animateScrollToPage(currentIndex + 1) }
                         true
                     }
                 }
                 Key.DirectionUp -> {
-                    if (fullscreen) false else {
+                    if (!tvStageFocused) false else {
                         if (currentIndex > 0) scope.launch { pager.animateScrollToPage(currentIndex - 1) }
                         true
                     }
                 }
+                Key.DirectionLeft -> {
+                    if (!tvStageFocused) false else {
+                        decoder?.let { it.seek((it.position - 10_000L).coerceAtLeast(0L)) }
+                        controls = true
+                        true
+                    }
+                }
+                Key.DirectionRight -> {
+                    if (!tvStageFocused) false else {
+                        decoder?.let { d ->
+                            val target = d.position + 10_000L
+                            d.seek(if (d.duration > 0) target.coerceAtMost(d.duration) else target)
+                        }
+                        controls = true
+                        true
+                    }
+                }
                 Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                    if (tvStageFocused) { controls = !controls; true } else false
+                    if (tvStageFocused) { decoder?.toggle(); controls = true; true } else false
                 }
                 else -> false
             }
@@ -807,9 +826,10 @@ fun ShortDramaPlayer(
                 )
             }
         }
-        // TV 舞台常驻焦点靶：控件隐藏后焦点落在这里，描边提示当前选中画面
+        // TV 舞台常驻焦点靶：控件隐藏后焦点落在这里。全屏不画整屏描边
+        // （画面干净，靠控件出现提示）；非全屏聚焦才描边提示选中画面。
         if (isTvPlayer && !feedMode && panel.isEmpty()) {
-            if (tvStageFocused) Box(Modifier.fillMaxSize().border(3.dp, DramaRed, RoundedCornerShape(12.dp)))
+            if (tvStageFocused && !fullscreen) Box(Modifier.fillMaxSize().border(3.dp, DramaRed, RoundedCornerShape(12.dp)))
             Box(
                 Modifier.align(Alignment.Center).size(width = 180.dp, height = 100.dp)
                     .focusRequester(tvStageRequester)

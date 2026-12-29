@@ -6,8 +6,8 @@ on:
       target:
         description: '适用端：all=手机电视通用，tv=只提醒电视，mobile=只提醒手机'
         type: choice
-        options: [all, tv, mobile]
-        default: all
+        options: [mobile]
+        default: mobile
 
 permissions:
   contents: write

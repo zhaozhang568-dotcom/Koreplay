@@ -1,9 +1,14 @@
 package com.github.tvbox.osc.mobile.ui.home.rfw
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
@@ -15,11 +20,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
@@ -430,8 +443,28 @@ private fun RfwGesture(e: RfwElement, modifier: Modifier) {
     val tap = rememberUpdatedState(onTap)
     val long = rememberUpdatedState(onLong)
     val dbl = rememberUpdatedState(onDouble)
+    // TV 大屏作业：主题里每个可点元素都是遥控焦点，确认=点击，菜单键=长按，聚焦描边
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    var tvFocused by remember { mutableStateOf(false) }
+    val tvModifier = if (!isTv || ignore || (onTap == null && onLong == null)) Modifier
+    else Modifier
+        .onFocusChanged { tvFocused = it.isFocused }
+        .then(if (tvFocused) Modifier.border(3.dp, Color(0xFF4FA7FF), RoundedCornerShape(12.dp)) else Modifier)
+        .focusable()
+        .onPreviewKeyEvent { event ->
+            if (!tvFocused || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (event.key) {
+                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                    tap.value?.let(dispatch.value); true
+                }
+                Key.Menu -> {
+                    long.value?.let(dispatch.value); true
+                }
+                else -> false
+            }
+        }
     val gestureModifier = if (ignore || (onTap == null && onLong == null && onDouble == null)) modifier
-    else modifier.pointerInput(onTap != null, onLong != null, onDouble != null) {
+    else modifier.then(tvModifier).pointerInput(onTap != null, onLong != null, onDouble != null) {
         detectTapGestures(
             onTap = if (onTap != null) { _: Offset -> tap.value?.let(dispatch.value) } else null,
             onLongPress = if (onLong != null) { _: Offset ->

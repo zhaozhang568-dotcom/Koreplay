@@ -66,12 +66,12 @@ import com.github.tvbox.osc.util.DanmuHelper
 import com.github.tvbox.osc.util.PlayerHelper
 
 /** 设置页入口副标题：渲染 · 内核 · 自动画中画 */
-fun playbackSubtitle(): String = buildList {
+fun playbackSubtitle(tvMode: Boolean = false): String = buildList {
     if (PlaybackPrefs.cinema) add("影院界面")
     add(PlayerHelper.getRenderName(PlaybackPrefs.render))
     add(when (PlaybackPrefs.engine) { 1 -> "IJK"; 3 -> "MPV"; else -> "EXO" })
-    if (PlaybackPrefs.autoPip) add("自动画中画")
-    if (PlaybackPrefs.backgroundPlay) add("后台播放")
+    if (!tvMode && PlaybackPrefs.autoPip) add("自动画中画")
+    if (!tvMode && PlaybackPrefs.backgroundPlay) add("后台播放")
 }.joinToString(" · ")
 
 /** 持久化开关：写 Hawk 的同时驱动界面重组 */
@@ -119,6 +119,8 @@ private val PrecacheLevelHints = listOf(
 fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {}) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
+    // TV 版播放设置只留电视用得上的：后台/画中画/小窗/手势等手机功能整组隐藏，手机不变
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     var resetKey by remember { mutableIntStateOf(0) }
     var showReset by remember { mutableStateOf(false) }
 
@@ -307,12 +309,14 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                     Slider(value = lutIntensity.value, onValueChange = { lutIntensity.set(it) }, valueRange = 0f..1f)
                 }
             }
-            SettingsBlock(title = "导入 .cube LUT", divider = false) {
-                TextButton(onClick = { lutImporter.launch(arrayOf("*/*")) }) { Text("选择 .cube 文件导入") }
+            if (!tvMode) {
+                SettingsBlock(title = "导入 .cube LUT", divider = false) {
+                    TextButton(onClick = { lutImporter.launch(arrayOf("*/*")) }) { Text("选择 .cube 文件导入") }
+                }
             }
         }
 
-        SettingsGroup(
+        if (!tvMode) SettingsGroup(
             "站内小窗",
             footer = "只控制 App 内的跨页面小窗，不影响系统画中画。关闭后按返回直接结束播放，正在显示的小窗会立即关闭。",
         ) {
@@ -327,7 +331,7 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
             )
         }
 
-        SettingsGroup("画中画") {
+        if (!tvMode) SettingsGroup("画中画") {
             if (!pipSupported || !pipAllowed) {
                 SettingsBlock {
                     if (!pipSupported) {
@@ -367,7 +371,7 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
             )
         }
 
-        SettingsGroup("后台与音频") {
+        if (!tvMode) SettingsGroup("后台与音频") {
             SettingsSwitchRow(
                 title = "后台播放",
                 icon = Icons.Rounded.Headphones,
@@ -524,7 +528,7 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                     onCheckedChange = nextPrecache::set,
                 )
                 if (nextPrecache.value && exoPrecacheReady) {
-                    SettingsBlock(title = "预缓存网络", hint = "默认仅在 Wi-Fi 下预缓存，避免消耗移动流量") {
+                    if (!tvMode) SettingsBlock(title = "预缓存网络", hint = "默认仅在 Wi-Fi 下预缓存，避免消耗移动流量") {
                         SettingsChoices(
                             listOf(true to "仅 Wi-Fi", false to "Wi-Fi 和移动网络"),
                             nextPrecacheWifiOnly.value,
@@ -566,6 +570,7 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                 checked = rememberSpeed.value,
                 onCheckedChange = rememberSpeed::set,
             )
+            if (!tvMode) {
             SettingsSwitchRow(
                 title = "起播自动全屏",
                 subtitle = "点开新的一集，出画面后直接进入全屏",
@@ -585,6 +590,7 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                 checked = cellularHint.value,
                 onCheckedChange = cellularHint::set,
             )
+            }
             SettingsSwitchRow(
                 title = "弹幕提示",
                 icon = Icons.Rounded.Subtitles,
@@ -623,13 +629,20 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
             )
         }
 
-        SettingsGroup("手势与操作") {
-            SettingsBlock(title = "双击画面") {
-                SettingsChoices(listOf(0 to "播放 / 暂停", 1 to "两侧快退快进"), doubleTap.value, { doubleTap.set(it) })
+        SettingsGroup(if (tvMode) "快进快退" else "手势与操作") {
+            if (!tvMode) {
+                SettingsBlock(title = "双击画面") {
+                    SettingsChoices(listOf(0 to "播放 / 暂停", 1 to "两侧快退快进"), doubleTap.value, { doubleTap.set(it) })
+                }
             }
-            SettingsBlock(title = "快进快退步长", hint = "播放按钮两侧和双击两侧共用") {
+            SettingsBlock(
+                title = "快进快退步长",
+                hint = if (tvMode) "遥控快进快退共用" else "播放按钮两侧和双击两侧共用",
+                divider = tvMode.not(),
+            ) {
                 SettingsChoices(SeekChoices.map { it.value to it.label }, seekStep.value, { seekStep.set(it) })
             }
+            if (!tvMode) {
             SettingsBlock(title = "长按倍速", hint = "按住画面临时加速，松手恢复") {
                 SettingsChoices(LongPressChoices.map { it.value to it.label }, longPress.value, { longPress.set(it) })
             }
@@ -648,6 +661,7 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                 onCheckedChange = gestureLevel::set,
                 divider = false,
             )
+            }
         }
     }
 
@@ -658,7 +672,7 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                 onDismissRequest = { showReset = false },
                 containerColor = scheme.surface,
                 title = { Text("恢复默认播放设置", color = scheme.onSurface) },
-                text = { Text("渲染方式、内核、画中画、手势等选项都会恢复默认。", color = scheme.onSurfaceVariant) },
+                text = { Text(if (tvMode) "渲染方式、内核等选项都会恢复默认。" else "渲染方式、内核、画中画、手势等选项都会恢复默认。", color = scheme.onSurfaceVariant) },
                 confirmButton = {
                     TextButton(onClick = {
                         showReset = false

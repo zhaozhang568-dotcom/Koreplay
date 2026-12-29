@@ -105,6 +105,8 @@ import com.github.tvbox.osc.mobile.data.live.LiveEpgProgram
 import com.github.tvbox.osc.mobile.data.live.LiveNotice
 import com.github.tvbox.osc.mobile.data.live.LiveUiState
 import com.github.tvbox.osc.mobile.ui.player.rememberPlayerBrightness
+import com.github.tvbox.osc.mobile.ui.tv.TvFocusIndication
+import com.github.tvbox.osc.mobile.ui.tv.rememberIsTv
 import kotlinx.coroutines.delay
 import xyz.doikki.videoplayer.player.VideoView
 import java.text.SimpleDateFormat
@@ -159,7 +161,9 @@ fun LivePlayerView(
     var seekPreview by remember { mutableFloatStateOf(-1f) }
     var interact by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
+    val isTv = rememberIsTv()
 
+    LaunchedEffect(isTv) { if (isTv) controls = true }
     LaunchedEffect(fullscreen) {
         controls = true
         if (!fullscreen) {
@@ -168,7 +172,7 @@ fun LivePlayerView(
         }
     }
     LaunchedEffect(controls, interact, panel, seekPreview, player.playing) {
-        if (controls && panel == FullPanel.None && seekPreview < 0f && player.playing) {
+        if (!isTv && controls && panel == FullPanel.None && seekPreview < 0f && player.playing) {
             delay(if (fullscreen) 3500 else 4500)
             controls = false
         }
@@ -190,7 +194,16 @@ fun LivePlayerView(
         )
     val hasTimeline = player.duration > 1000
 
-    Box(modifier.background(Color.Black)) {
+    Box(
+        modifier
+            .background(Color.Black)
+            .then(
+                if (isTv && !fullscreen && !pip) Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = TvFocusIndication(Color.White),
+                ) { actions.toggleFullscreen() } else Modifier,
+            ),
+    ) {
         AndroidView(
             factory = {
                 (player.host.parent as? ViewGroup)?.removeView(player.host)

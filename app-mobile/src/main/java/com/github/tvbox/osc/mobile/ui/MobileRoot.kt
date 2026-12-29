@@ -314,6 +314,9 @@ internal suspend fun HistoryItem.inlineResumeRoute(item: VodItem): TmdbRoute.Det
 fun MobileRoot() {
     val hazeState = rememberHazeState()
     val context = LocalContext.current
+    // TV 版去掉跨区域小屏播放：电视上离开详情页直接结束播放，不再缩成小窗；手机端保持原开关。
+    val crossAreaMiniEnabled = PlaybackPrefs.crossAreaMini &&
+        !com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     val activity = remember(context) { context.findActivity() }
     // 保活首次播放弹通知权限请求需要当前 Activity（调用方只有 applicationContext）
     DisposableEffect(activity) {
@@ -448,13 +451,13 @@ fun MobileRoot() {
     // 关闭「跨区域小窗」时：内联页还在前台就恢复完整内联播放器；
     // 已离开 TMDB 页则按原行为结束这个会话并释放。
     LaunchedEffect(
-        PlaybackPrefs.crossAreaMini,
+        crossAreaMiniEnabled,
         tmdbInline.session,
         tmdbInline.owner?.binding,
         tmdbInline.showInline,
         tmdbStack,
     ) {
-        if (!PlaybackPrefs.crossAreaMini && tmdbInline.session != null) {
+        if (!crossAreaMiniEnabled && tmdbInline.session != null) {
             val top = tmdbStack.lastOrNull() as? TmdbRoute.Detail
             val ownerBinding = tmdbInline.owner?.binding
             val ownerOnTop = top != null && ownerBinding != null &&
@@ -537,7 +540,7 @@ fun MobileRoot() {
     val openingItem by detailVm.openingItem.collectAsStateWithLifecycle()
     val pendingDownload by detailVm.pendingDownload.collectAsStateWithLifecycle()
     val leaveDetail: () -> Unit = {
-        val keepMini = PlaybackPrefs.crossAreaMini && globalPlayer.isActiveForMini()
+        val keepMini = crossAreaMiniEnabled && globalPlayer.isActiveForMini()
         navForward = false
         detailVm.close(keepPlayback = keepMini)
         if (!keepMini) globalPlayer.close()
@@ -556,8 +559,8 @@ fun MobileRoot() {
             tmdbInline.close()
         }
     }
-    LaunchedEffect(PlaybackPrefs.crossAreaMini, page, globalPlayer.session) {
-        if (!PlaybackPrefs.crossAreaMini && page != Page.Detail && globalPlayer.session != null) {
+    LaunchedEffect(crossAreaMiniEnabled, page, globalPlayer.session) {
+        if (!crossAreaMiniEnabled && page != Page.Detail && globalPlayer.session != null) {
             globalPlayer.close()
             detailVm.close(keepPlayback = false)
         }
@@ -2775,7 +2778,7 @@ fun MobileRoot() {
                 activeBackgroundMini.pause()
             }
         }
-        if (PlaybackPrefs.crossAreaMini && miniSession != null &&
+        if (crossAreaMiniEnabled && miniSession != null &&
             vpmMiniLayout?.visible != false
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -3435,6 +3438,9 @@ internal fun TmdbDetailWithPlay(
     onSkipTmdb: (TmdbVodRef) -> Unit,
 ) {
     val binding = TmdbPlaybackBinding.from(route.tmdbId, route.isMovie, route.vodRef)
+    // TV 版去掉跨区域小屏播放（与 MobileRoot 一致）：内联播放返回直接停，不收成小窗。
+    val crossAreaMiniEnabled = PlaybackPrefs.crossAreaMini &&
+        !com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     val vm: TmdbDetailViewModel = viewModel(key = binding.viewModelKey)
     // Read both states during composition even before the inline binding is ready.
     // Conditional delegated reads otherwise miss the asynchronous source-list update.
@@ -3518,7 +3524,7 @@ internal fun TmdbDetailWithPlay(
                 localSession?.release()
             } else {
                 val current = globalTmdbInline.sessionFor(binding)
-                val keep = PlaybackPrefs.crossAreaMini && globalTmdbInline.isActiveForMini()
+                val keep = crossAreaMiniEnabled && globalTmdbInline.isActiveForMini()
                 globalTmdbInline.releaseOnPageExit(current, keep)
             }
         }
@@ -3815,7 +3821,7 @@ internal fun TmdbDetailWithPlay(
                     onInlineEpisodeClick = {
                         // 本片小窗显示时点页内「选集」，先展开完整内联播放器再开面板。
                         if (globalTmdbInline != null &&
-                            PlaybackPrefs.crossAreaMini &&
+                            crossAreaMiniEnabled &&
                             globalTmdbInline.isActiveForMini() &&
                             globalTmdbInline.owner?.binding == binding &&
                             !globalTmdbInline.showInline
@@ -3832,7 +3838,7 @@ internal fun TmdbDetailWithPlay(
         val playerSource = inline.sources.getOrNull(inline.sourceIndex)
         val playerStarted = session != null && session.playState != xyz.doikki.videoplayer.player.VideoView.STATE_IDLE
         val inlinePlayerShown = globalTmdbInline == null ||
-            !PlaybackPrefs.crossAreaMini ||
+            !crossAreaMiniEnabled ||
             globalTmdbInline.showInline
         val panelMetadata = if (playerStarted && !route.isMovie && playerSource != null && hasCurrentInlineBinding()) {
             rememberPlayerPanelMetadata(
@@ -3865,7 +3871,7 @@ internal fun TmdbDetailWithPlay(
                     onBack = {
                         if (inlineFullscreen) {
                             inlineFullscreen = false
-                        } else if (globalTmdbInline != null && PlaybackPrefs.crossAreaMini) {
+                        } else if (globalTmdbInline != null && crossAreaMiniEnabled) {
                             globalTmdbInline.showInline = false
                         } else {
                             session.stopForSwitch()

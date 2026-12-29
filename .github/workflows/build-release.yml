@@ -72,7 +72,9 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew ':app-mobile:assembleUniversalRelease' --no-daemon --max-workers=2 "-PpythonExe=$(command -v python3)" "-PpyWheelDir=$GITHUB_WORKSPACE/build/pywheels" "-PupdateBuild=$GITHUB_RUN_NUMBER" 2>&1 | tee build-release.log
+          TV_FLAG=""
+          if [ "${{ inputs.target }}" = "tv" ]; then TV_FLAG="-PtvPackage=true"; fi
+          ./gradlew ':app-mobile:assembleUniversalRelease' --no-daemon --max-workers=2 "-PpythonExe=$(command -v python3)" "-PpyWheelDir=$GITHUB_WORKSPACE/build/pywheels" "-PupdateBuild=$GITHUB_RUN_NUMBER" $TV_FLAG 2>&1 | tee build-release.log
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
@@ -91,12 +93,12 @@ jobs:
           TARGET: ${{ inputs.target }}
         run: |
           APK=$(find app-mobile/build/outputs/apk -name '*.apk' | head -n 1)
-          cp "$APK" "yingshiche-release-${GITHUB_RUN_NUMBER}.apk"
+          OUT="yingshiche-release-${GITHUB_RUN_NUMBER}.apk"; if [ "$TARGET" = "tv" ]; then OUT="yingshiche-tv-release-${GITHUB_RUN_NUMBER}.apk"; fi; cp "$APK" "$OUT"
           VERSION=$(grep -m1 -E "versionName '[0-9]+\.[0-9]+\.[0-9]+'" app-mobile/build.gradle | sed -E "s/.*versionName '([0-9.]+)'.*/\1/")
           case "$TARGET" in
             tv) LABEL="电视端" ;;
             mobile) LABEL="手机端" ;;
             *) TARGET=all; LABEL="手机和电视通用" ;;
           esac
-          gh release create "release-${GITHUB_RUN_NUMBER}" "yingshiche-release-${GITHUB_RUN_NUMBER}.apk" --title "影视车正式版 $VERSION（构建 ${GITHUB_RUN_NUMBER}）" --notes "版本 $VERSION，构建 ${GITHUB_RUN_NUMBER}，适用：$LABEL。update-target: $TARGET
+          gh release create "release-${GITHUB_RUN_NUMBER}" "$OUT" --title "影视车正式版 $VERSION（构建 ${GITHUB_RUN_NUMBER}）" --notes "版本 $VERSION，构建 ${GITHUB_RUN_NUMBER}，适用：$LABEL。update-target: $TARGET
           应用内在线更新下载此包覆盖安装；同版本号的构建不会重复提醒。"

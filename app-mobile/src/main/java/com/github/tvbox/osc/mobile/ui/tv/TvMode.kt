@@ -1,11 +1,8 @@
 package com.github.tvbox.osc.mobile.ui.tv
 
 import android.app.Activity
-import android.app.UiModeManager
 import android.content.Context
 import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
-import android.content.res.Configuration
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.InteractionSource
@@ -33,11 +30,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * TV 模式判定与手动开关。
+ * TV 模式判定：手机包与 TV 包直接分版，不再提供模式切换。
  *
- * 优先级：设置里手动指定 > 系统电视特征（UiModeManager 电视模式 / leanback 特性）
- * > 屏幕尺寸兜底。不用横竖屏判断：手机横放、平板横放都不该被当成电视，
- * 电视盒子也可能在启动瞬间报竖屏尺寸。
+ * 只有 TV 单独包（包名 .tv 后缀，debug 为 .tv.debug）才是 TV 界面；
+ * 手机包装到电视/盒子上也保持手机界面，不按系统特征或屏幕尺寸自动切换。
  */
 enum class TvSetting(val label: String) {
     AUTO("自动"),
@@ -52,11 +48,8 @@ object TvMode {
     /** 设置变化计数：改完立刻重组，不用重启应用。 */
     val revision = MutableStateFlow(0)
 
-    fun setting(context: Context): TvSetting {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_SETTING, TvSetting.AUTO.name)
-        return TvSetting.entries.firstOrNull { it.name == raw } ?: TvSetting.AUTO
-    }
+    fun setting(context: Context): TvSetting =
+        if (isTv(context)) TvSetting.ON else TvSetting.OFF
 
     fun setSetting(context: Context, setting: TvSetting) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -66,52 +59,19 @@ object TvMode {
         revision.value += 1
     }
 
-    /** 设置页点按循环：自动 -> 开启 -> 关闭 -> 自动。 */
-    fun cycle(context: Context): TvSetting {
-        val next = when (setting(context)) {
-            TvSetting.AUTO -> TvSetting.ON
-            TvSetting.ON -> TvSetting.OFF
-            TvSetting.OFF -> TvSetting.AUTO
-        }
-        setSetting(context, next)
-        return next
-    }
+    /** 已分版：不再切换，保留接口兼容旧调用。 */
+    fun cycle(context: Context): TvSetting = if (isTv(context)) TvSetting.ON else TvSetting.OFF
 
-    fun isTv(context: Context): Boolean = when (setting(context)) {
-        TvSetting.ON -> true
-        TvSetting.OFF -> false
-        TvSetting.AUTO -> detect(context)
-    }
+    fun isTv(context: Context): Boolean =
+        context.packageName == "com.yingshiche.mobile.tv" ||
+            context.packageName.startsWith("com.yingshiche.mobile.tv.")
 
-    /** 自动识别：电视模式 / leanback 特性优先，最后才看屏幕尺寸。 */
-    fun detect(context: Context): Boolean {
-        // TV 单独包（包名 .tv 后缀）默认就是电视界面。
-        if (context.packageName.endsWith(".tv")) return true
-        val uiMode = (context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)
-            ?.currentModeType
-        if (uiMode == Configuration.UI_MODE_TYPE_TELEVISION) return true
-        val pm = context.packageManager
-        if (pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
-            pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK_ONLY)
-        ) {
-            return true
-        }
-        // 尺寸兜底：1080p 电视/盒子常见 960x540dp；最小边和宽都够大才算，
-        // 避免把普通手机横放误判成电视（平板误判可在设置里手动关闭）。
-        val config = context.resources.configuration
-        return config.smallestScreenWidthDp >= 540 && config.screenWidthDp >= 960
-    }
+    /** 分版判定：只认 TV 单独包。 */
+    fun detect(context: Context): Boolean = isTv(context)
 
     /** 设置页副标题：当前选择 + 自动识别结果。 */
-    fun describe(context: Context): String = when (setting(context)) {
-        TvSetting.ON -> "开启（顶部导航 · 遥控焦点）"
-        TvSetting.OFF -> "关闭（手机界面）"
-        TvSetting.AUTO -> if (detect(context)) {
-            "自动（已识别为电视）"
-        } else {
-            "自动（未识别为电视）"
-        }
-    }
+    fun describe(context: Context): String =
+        if (isTv(context)) "开启（TV 单独包）" else "关闭（手机包）"
 
     /** TV 下锁横屏（允许传感器翻转 180 度）；非 TV 不动原有方向逻辑。 */
     fun applyOrientation(activity: Activity) {

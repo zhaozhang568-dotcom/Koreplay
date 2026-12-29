@@ -50,7 +50,7 @@ fun DanmakuStyleSettingScreen(onBack: () -> Unit) {
     ) {
         SettingsGroup {
             SettingsBlock(divider = false) {
-                DanmakuStyleEditor(state, showReset = false)
+                DanmakuStyleEditor(state, showReset = false, autoFocusSelectedFont = true)
             }
         }
         SettingsGroup("特效弹幕", footer = "特效就是普通的滚动弹幕，只是多了层皮肤：轨道、字号、速度和透明度都跟其他弹幕一致，按条数抽取。徽章用详情页已经缓存的演员头像。") {

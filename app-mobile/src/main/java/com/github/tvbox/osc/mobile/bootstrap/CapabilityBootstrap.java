@@ -28,7 +28,9 @@ import java.util.*;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
+import java.util.zip.Deflater;
 import java.util.zip.ZipOutputStream;
+import java.security.DigestOutputStream;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
@@ -627,10 +629,11 @@ public final class CapabilityBootstrap {
                 Base64.decode(plugin.getString("iv"), Base64.DEFAULT), sealed, aad, staged.getAbsolutePath(),
                 manifestBytes, signature);
         if (written == null) throw new SecurityException("Plugin payload verification failed");
-        if (!hash(staged).equals(plugin.getString("plainSha256"))) {
-            staged.delete();
-            throw new SecurityException("Invalid decrypted capability");
-        }
+        // No second hash of the whole plaintext: the GCM tag verified inside native under a key
+        // bound to plainSha256 already proves these bytes, and everything split out of the bundle
+        // is checked again (native libraries against the signed manifest, code/assets digests are
+        // recorded in the cache meta and re-verified on every later launch). Re-reading tens of
+        // megabytes per plugin here was a large slice of first-launch time on TV boxes.
         return staged;
     }
 
@@ -644,8 +647,12 @@ public final class CapabilityBootstrap {
         // An unreadable library is treated like a modified one and rewritten from the plugin.
         try { intact = target.isFile() && hash(target).equals(expected); } catch (IOException unreadable) { intact = false; }
         if (!intact) {
-            atomicWrite(target, content);
-            if (!hash(target).equals(expected)) throw new SecurityException("Invalid native dependency");
+            // Digest is computed while the bytes stream to disk, so the freshly written
+            // library does not have to be read back whole just to prove it landed intact.
+            if (!atomicWriteDigest(target, content).equals(expected)) {
+                target.delete();
+                throw new SecurityException("Invalid native dependency");
+            }
         }
     }
 
@@ -922,15 +929,17 @@ public final class CapabilityBootstrap {
         StringBuilder meta = new StringBuilder();
         long hashStarted = android.os.SystemClock.elapsedRealtime();
         long hashedBytes = 0;
+        // Pack digests were computed while writing (see PackWriter), so the packs are not
+        // read back whole here; later launches still re-verify them against this meta.
         if (hasCode) {
             hashedBytes += codePack.length();
-            meta.append(metaLine("code", codePack, hash(codePack)));
+            meta.append(metaLine("code", codePack, code.sha256()));
         } else {
             codePack.delete();
         }
         if (hasAssets) {
             hashedBytes += assetPack.length();
-            meta.append(metaLine("assets", assetPack, hash(assetPack)));
+            meta.append(metaLine("assets", assetPack, assets.sha256()));
         } else {
             assetPack.delete();
         }
@@ -980,6 +989,7 @@ public final class CapabilityBootstrap {
         private final File target;
         private FileOutputStream file;
         private CountingStream counter;
+        private MessageDigest digest;
         private ZipOutputStream zip;
         private int entries;
 
@@ -988,11 +998,26 @@ public final class CapabilityBootstrap {
         private ZipOutputStream open() throws IOException {
             if (zip == null) {
                 file = new FileOutputStream(target);
-                counter = new CountingStream(new BufferedOutputStream(file, 1 << 16));
+                try {
+                    digest = MessageDigest.getInstance("SHA-256");
+                } catch (Exception unavailable) {
+                    throw new IOException("SHA-256 unavailable", unavailable);
+                }
+                // Digest sits under the zip writer so the finished pack's hash is known the
+                // moment it is written, without reading it back from slow TV storage.
+                counter = new CountingStream(new DigestOutputStream(
+                        new BufferedOutputStream(file, 1 << 18), digest));
                 zip = new ZipOutputStream(counter);
+                // Assets/resources only need to be packed, not squeezed: fastest deflate keeps
+                // first-launch cache building off the critical path on weak TV CPUs. Stored
+                // dex entries are unaffected.
+                zip.setLevel(Deflater.BEST_SPEED);
             }
             return zip;
         }
+
+        /** Digest of everything written; only valid after {@link #commit()}. */
+        String sha256() { return hex(digest.digest()); }
 
         void stored(String name, byte[] content) throws IOException {
             ZipOutputStream output = open();
@@ -1029,12 +1054,14 @@ public final class CapabilityBootstrap {
             entries++;
         }
 
-        /** Finishes and syncs the pack; returns whether it holds anything. */
+        /** Finishes the pack; returns whether it holds anything. */
         boolean commit() throws IOException {
             if (zip == null) return false;
             zip.finish();
             zip.flush();
-            file.getFD().sync();
+            // No fsync: the cache stamp + per-file digests are re-verified on the next launch,
+            // so a torn write after power loss is detected and rebuilt instead of trusted.
+            // Syncing every pack on TV eMMC was seconds of first-launch time.
             return entries > 0;
         }
 
@@ -1075,19 +1102,23 @@ public final class CapabilityBootstrap {
                     fileName2.startsWith(id + "-") && fileName2.endsWith(".unsigned.zip"));
             if (unsigned != null && unsigned.length > 0) continue;
             File target = new File(dir, fileName);
-            byte[] embedded;
-            try (InputStream stream = apk.getInputStream(entry)) { embedded = readAll(stream); }
             if (target.isFile()) {
-                if (target.length() == embedded.length
-                        && hash(target).equals(hex(sha(embedded)))) continue;
+                // Stream both sides: holding a whole plugin (tens of MB for node/python) in
+                // memory just to compare or copy it churned the small TV heap on first launch.
+                if (entry.getSize() >= 0 && target.length() == entry.getSize()) {
+                    String embeddedHash;
+                    try (InputStream stream = apk.getInputStream(entry)) { embeddedHash = digest(stream); }
+                    if (hash(target).equals(embeddedHash)) continue;
+                }
                 // Never downgrade a newer package the user installed from the market back to the
                 // embedded copy; that would resurrect the "upgrade available" prompt every launch.
                 int[] installedVersion = pluginVersion(target);
-                int[] embeddedVersion = pluginVersion(embedded);
+                int[] embeddedVersion;
+                try (InputStream stream = apk.getInputStream(entry)) { embeddedVersion = pluginVersion(stream); }
                 if (installedVersion != null && embeddedVersion != null
                         && compareVersions(installedVersion, embeddedVersion) > 0) continue;
             }
-            atomicWrite(target, new ByteArrayInputStream(embedded));
+            try (InputStream stream = apk.getInputStream(entry)) { atomicWrite(target, stream); }
         }
     }
 
@@ -1105,8 +1136,8 @@ public final class CapabilityBootstrap {
         }
     }
 
-    private static int[] pluginVersion(byte[] packageBytes) {
-        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(packageBytes))) {
+    private static int[] pluginVersion(InputStream packageStream) {
+        try (ZipInputStream zip = new ZipInputStream(packageStream)) {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
                 if ("plugin.json".equals(entry.getName())) {
@@ -1136,16 +1167,37 @@ public final class CapabilityBootstrap {
         }
         return 0;
     }
-    private static void atomicWrite(File target, InputStream stream) throws IOException {        File temporary = File.createTempFile("install-", ".tmp", target.getParentFile());
+    private static void atomicWrite(File target, InputStream stream) throws IOException {
+        atomicWriteDigest(target, stream);
+    }
+
+    /**
+     * Writes via a temp file + rename and returns the SHA-256 of what was written, computed
+     * while streaming so callers need not read the file back to verify it. Deliberately no
+     * fsync: every file written through here is integrity-checked before it is trusted
+     * (embedded plugins are hash-compared, native libraries checked against the signed
+     * manifest, cache packs against the stamped meta), so a torn write after power loss is
+     * detected and rebuilt on the next launch. Syncing each of the dozens of first-launch
+     * files on TV eMMC cost seconds before the first frame.
+     */
+    private static String atomicWriteDigest(File target, InputStream stream) throws IOException {
+        File temporary = File.createTempFile("install-", ".tmp", target.getParentFile());
         try {
-            try (FileOutputStream output = new FileOutputStream(temporary)) {
-                byte[] buffer = new byte[65536];
+            MessageDigest digest;
+            try {
+                digest = MessageDigest.getInstance("SHA-256");
+            } catch (Exception unavailable) {
+                throw new IOException("SHA-256 unavailable", unavailable);
+            }
+            try (OutputStream output = new DigestOutputStream(
+                    new BufferedOutputStream(new FileOutputStream(temporary), 1 << 18), digest)) {
+                byte[] buffer = new byte[1 << 18];
                 int count;
                 while ((count = stream.read(buffer)) != -1) output.write(buffer, 0, count);
-                output.getFD().sync();
             }
             if (!temporary.setReadOnly()) throw new IOException("Cannot seal capability file");
             if (!temporary.renameTo(target)) throw new IOException("Cannot commit capability file");
+            return hex(digest.digest());
         } finally { if (temporary.exists()) temporary.delete(); }
     }
 
@@ -1162,7 +1214,7 @@ public final class CapabilityBootstrap {
     private static String hash(File file) throws Exception { try (InputStream stream = new FileInputStream(file)) { return digest(stream); } }
     private static String digest(InputStream stream) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        byte[] buffer = new byte[65536]; int count;
+        byte[] buffer = new byte[1 << 18]; int count;
         while ((count = stream.read(buffer)) != -1) digest.update(buffer, 0, count);
         return hex(digest.digest());
     }

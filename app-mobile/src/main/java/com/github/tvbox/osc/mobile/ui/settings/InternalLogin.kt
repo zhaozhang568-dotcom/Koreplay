@@ -2,15 +2,19 @@ package com.github.tvbox.osc.mobile.ui.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +60,7 @@ import com.github.tvbox.osc.util.HistoryHelper
 import com.orhanobut.hawk.Hawk
 import java.net.URLEncoder
 import java.security.MessageDigest
+import kotlinx.coroutines.delay
 
 /** 内部专用登录：填账号即进，保存后生成登录链接，并在接口配置里生成「影视车」接口设为当前使用，不做服务器校验。 */
 object InternalAuth {
@@ -206,18 +214,29 @@ private fun LoginForm(
         unfocusedLeadingIconColor = CinemaMuted,
     )
     val fieldShape = RoundedCornerShape(16.dp)
+    val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    val userFocus = remember { FocusRequester() }
+    LaunchedEffect(tvMode) {
+        if (tvMode) {
+            // TV 打开登录框焦点先落在用户名，遥控器不用先找焦点。
+            delay(300)
+            runCatching { userFocus.requestFocus() }
+        }
+    }
 
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(CinemaBg)
             .statusBarsPadding()
             .navigationBarsPadding()
             .horizontalSafePadding(),
+        contentAlignment = Alignment.Center,
     ) {
         // 顶部装饰光晕
         Box(
             Modifier
+                .align(Alignment.TopStart)
                 .size(340.dp)
                 .offset(x = (-90).dp, y = (-140).dp)
                 .clip(RoundedCornerShape(percent = 50))
@@ -231,29 +250,44 @@ private fun LoginForm(
                 .clip(RoundedCornerShape(percent = 50))
                 .background(Brush.radialGradient(listOf(CinemaRed.copy(alpha = 0.18f), Color.Transparent))),
         )
+        // TV：登录框是居中小窗口卡片，宽随屏自适应（约屏宽 44%，上限 460dp），
+        // 不再拉满整屏；手机保持原全屏表单。
+        val tvCardWidth = (maxWidth * 0.44f).coerceIn(320.dp, 460.dp)
+            .coerceAtMost((maxWidth - 64.dp).coerceAtLeast(280.dp))
         Column(
-            Modifier
-                .readableWidth()
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.Center,
+            if (tvMode) {
+                Modifier
+                    .width(tvCardWidth)
+                    .heightIn(max = (maxHeight - 48.dp).coerceAtLeast(320.dp))
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(CinemaCard.copy(alpha = 0.94f))
+                    .border(1.dp, CinemaLine, RoundedCornerShape(28.dp))
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 32.dp, vertical = 26.dp)
+            } else {
+                Modifier
+                    .readableWidth()
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 20.dp)
+            },
+            verticalArrangement = if (tvMode) Arrangement.Top else Arrangement.Center,
         ) {
             // 品牌区
             Box(
                 Modifier
-                    .size(64.dp)
+                    .size(if (tvMode) 52.dp else 64.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(Brush.linearGradient(listOf(CinemaGold, CinemaRed))),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Movie, null, tint = Color.White, modifier = Modifier.size(34.dp))
+                Icon(Icons.Rounded.Movie, null, tint = Color.White, modifier = Modifier.size(if (tvMode) 28.dp else 34.dp))
             }
-            Spacer(Modifier.height(20.dp))
-            Text("影视车内部专用", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = CinemaText)
+            Spacer(Modifier.height(if (tvMode) 14.dp else 20.dp))
+            Text("影视车内部专用", fontSize = if (tvMode) 26.sp else 30.sp, fontWeight = FontWeight.Bold, color = CinemaText)
             Spacer(Modifier.height(8.dp))
             Text("好戏开场 · 请登录后使用", fontSize = 15.sp, color = CinemaMuted)
-            Spacer(Modifier.height(36.dp))
+            Spacer(Modifier.height(if (tvMode) 22.dp else 36.dp))
 
             OutlinedTextField(
                 value = user,
@@ -263,7 +297,7 @@ private fun LoginForm(
                 singleLine = true,
                 shape = fieldShape,
                 colors = fieldColors,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(userFocus),
             )
             Spacer(Modifier.height(14.dp))
             OutlinedTextField(
@@ -294,7 +328,7 @@ private fun LoginForm(
                 Spacer(Modifier.height(14.dp))
                 Text(error!!, fontSize = 13.sp, color = Color(0xFFFF8F86))
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(if (tvMode) 20.dp else 28.dp))
             Button(
                 onClick = {
                     when {

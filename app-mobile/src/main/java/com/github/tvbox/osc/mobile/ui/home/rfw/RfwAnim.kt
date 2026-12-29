@@ -78,6 +78,15 @@ private class Implicit<T>(initial: T) {
  */
 @Composable
 internal fun <T : Any> implicit(target: T?, durationMs: Int?, easingName: String?, lerp: (T, T, Float) -> T): T? {
+    return implicitState(target, durationMs, easingName, lerp).invoke()
+}
+
+/**
+ * 与 [implicit] 相同的补间状态，但返回一个 lambda，调用方可在绘制阶段（drawBehind / graphicsLayer）
+ * 读取当前插值，避免每次颜色/渐变过渡在组合阶段以 120Hz 重组整棵子树。
+ */
+@Composable
+internal fun <T : Any> implicitState(target: T?, durationMs: Int?, easingName: String?, lerp: (T, T, Float) -> T): () -> T? {
     val defaults = LocalRfwAnimation.current
     val duration = durationMs ?: defaults.durationMs
     val easing = rfwCurve(easingName) ?: defaults.easing
@@ -85,17 +94,16 @@ internal fun <T : Any> implicit(target: T?, durationMs: Int?, easingName: String
     if (target == null || holder.to == null) {
         holder.from = target
         holder.to = target
-        return target
-    }
-    if (holder.to != target) {
+        holder.pending = false
+    } else if (holder.to != target) {
         val t = holder.progress.value
         val current = if (t >= 1f) holder.to!! else lerp(holder.from!!, holder.to!!, easing.transform(t))
         holder.from = current
         holder.to = target
         holder.pending = duration > 0
     }
-    LaunchedEffect(target) {
-        if (holder.from != holder.to && duration > 0) {
+    LaunchedEffect(target, duration) {
+        if (holder.from != null && holder.to != null && holder.from != holder.to && duration > 0) {
             holder.progress.snapTo(0f)
             holder.pending = false
             holder.progress.animateTo(1f, tween(duration, easing = LinearEasing))
@@ -104,10 +112,21 @@ internal fun <T : Any> implicit(target: T?, durationMs: Int?, easingName: String
             holder.progress.snapTo(1f)
         }
     }
-    if (holder.pending) return holder.from
-    val t = holder.progress.value
-    if (t >= 1f || holder.from == holder.to) return holder.to
-    return lerp(holder.from!!, holder.to!!, easing.transform(t))
+    return remember(holder, easing, lerp) {
+        {
+            val from = holder.from
+            val to = holder.to
+            when {
+                to == null || from == null -> to
+                holder.pending -> from
+                from == to -> to
+                else -> {
+                    val t = holder.progress.value
+                    if (t >= 1f) to else lerp(from, to, easing.transform(t))
+                }
+            }
+        }
+    }
 }
 
 internal val floatLerp: (Float, Float, Float) -> Float = { a, b, t -> lerpF(a, b, t) }

@@ -254,7 +254,6 @@ private fun RfwContainer(e: RfwElement, modifier: Modifier) {
     val padding = implicit(RfwArgs.edgeInsets(e.args["padding"]), duration, curve) { a, b, t -> a.lerp(b, t) }
     // AnimatedContainer：decoration ?? (color != null ? BoxDecoration(color) : null)
     val rawDecoration = RfwArgs.decoration(e.args["decoration"]) ?: RfwArgs.color(e.args["color"])?.let { RDecoration(color = it) }
-    val decoration = implicit(rawDecoration, duration, curve) { a, b, t -> a.lerp(b, t) }
     val foreground = RfwArgs.decoration(e.args["foregroundDecoration"])
     val width = e.double("width")?.toFloat()
     val height = e.double("height")?.toFloat()
@@ -265,6 +264,11 @@ private fun RfwContainer(e: RfwElement, modifier: Modifier) {
     val constraints = implicit(rawConstraints, duration, curve) { a, b, t -> a.lerp(b, t) }
     val margin = implicit(RfwArgs.edgeInsets(e.args["margin"]), duration, curve) { a, b, t -> a.lerp(b, t) }
     val clip = e.string("clipBehavior")?.takeIf { it != "none" }
+    // 纯背景色/渐变/描边颜色过渡时仅在绘制阶段读插值，避免每次切换主题色以 120Hz 重组整棵子树；
+    // 只有需要依赖圆角裁剪或动态边框内边距时才走组合阶段插值。
+    val decorationState = implicitState(rawDecoration, duration, curve) { a, b, t -> a.lerp(b, t) }
+    val needsLayoutDecoration = clip != null || rawDecoration?.border != null
+    val layoutDecoration = if (needsLayoutDecoration) decorationState() else rawDecoration
     val child = e.child()
 
     val layers = ArrayList<Wrapper>(6)
@@ -283,19 +287,21 @@ private fun RfwContainer(e: RfwElement, modifier: Modifier) {
         layers += { m, c -> FAlign(alignment, modifier = m, content = c) }
     }
     // 2. padding + decoration.padding（边框宽度）
-    val decorationPadding = decoration?.padding?.takeUnless { it.isZero }
+    val decorationPadding = layoutDecoration?.padding?.takeUnless { it.isZero }
     val effectivePadding = when {
         padding != null && decorationPadding != null -> padding + decorationPadding
         else -> padding ?: decorationPadding
     }
     if (effectivePadding != null) layers += { m, c -> FPadding(effectivePadding, m, c) }
     // 3. clip / decoration / foregroundDecoration
-    if (clip != null || decoration != null || foreground != null) {
+    if (clip != null || rawDecoration != null || foreground != null) {
         layers += { m, c ->
             var mod = m
-            if (decoration != null) mod = mod.rfwDecoration(decoration)
-            if (clip != null && decoration != null) {
-                mod = mod.clip(if (decoration.circle) CircleShape else RfwRRectShape(decoration.corners ?: RCorners.Zero))
+            if (rawDecoration != null) {
+                mod = if (needsLayoutDecoration) mod.rfwDecoration(layoutDecoration) else mod.rfwDecoration(decorationState)
+            }
+            if (clip != null && layoutDecoration != null) {
+                mod = mod.clip(if (layoutDecoration.circle) CircleShape else RfwRRectShape(layoutDecoration.corners ?: RCorners.Zero))
             }
             if (foreground != null) mod = mod.rfwDecoration(foreground, foreground = true)
             FProxy(mod, c)

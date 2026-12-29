@@ -49,6 +49,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
@@ -115,6 +119,8 @@ fun ShortDramaPlayer(
     onPlaybackStarted: () -> Unit = {},
     onReadyForPreload: (Boolean) -> Unit = {},
     onOpenLink: (VodLinkSpan) -> Unit = {},
+    tvPanelFocus: FocusRequester? = null,
+    tvStageFocus: FocusRequester? = null,
     resolvePlay: suspend (String, String, String) -> DramaPlay = ShortDramaRepository::play,
 ) {
     val context = LocalContext.current
@@ -566,6 +572,7 @@ fun ShortDramaPlayer(
             onOpenPlayer = { onOpenPlayer(detail, 0) },
             onPlayEpisode = { onOpenPlayer(detail, it) },
             onOpenLink = onOpenLink,
+            tvPanelFocus = tvPanelFocus, tvStageFocus = tvStageFocus,
         )
     } else
     Box(Modifier.fillMaxSize().background(Color.Black)
@@ -1034,7 +1041,11 @@ private fun DramaFeedLandscape(
     onOpenPlayer: () -> Unit,
     onPlayEpisode: (Int) -> Unit,
     onOpenLink: (VodLinkSpan) -> Unit,
+    tvPanelFocus: FocusRequester? = null,
+    tvStageFocus: FocusRequester? = null,
 ) {
+    var watchFocused by remember { mutableStateOf(false) }
+    var allFocused by remember { mutableStateOf(false) }
     val railInset = com.github.tvbox.osc.mobile.ui.adaptive.LocalNavRailInset.current
     // 整块裁剪：推荐流是竖向翻页，相邻两部的内容不能画出自己的格子
     Row(Modifier.fillMaxSize().clipToBounds().background(Color.Black)) {
@@ -1073,6 +1084,7 @@ private fun DramaFeedLandscape(
                 .width(380.dp)
                 .fillMaxHeight()
                 .background(Color(0xFF0E0F12))
+                .then(if (tvStageFocus != null) Modifier.focusProperties { left = tvStageFocus } else Modifier)
                 .dramaTouchBlocker()
                 .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.End + WindowInsetsSides.Vertical))
                 .statusBarsPadding()
@@ -1117,8 +1129,11 @@ private fun DramaFeedLandscape(
                     Spacer(Modifier.height(22.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("选集", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text("全部 ${list.size} 集", color = Color.White.copy(.55f), fontSize = 12.5.sp,
-                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onEpisodes).padding(horizontal = 6.dp, vertical = 4.dp))
+                        Text("全部 ${list.size} 集", color = if (allFocused) Color.White else Color.White.copy(.55f), fontSize = 12.5.sp,
+                            modifier = Modifier.onFocusChanged { allFocused = it.isFocused }.clip(RoundedCornerShape(8.dp))
+                                .background(if (allFocused) Color.White.copy(.16f) else Color.Transparent)
+                                .border(if (allFocused) 2.5.dp else 0.dp, if (allFocused) DramaRed else Color.Transparent, RoundedCornerShape(8.dp))
+                                .clickable(onClick = onEpisodes).padding(horizontal = 6.dp, vertical = 4.dp))
                         Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp), tint = Color.White.copy(.55f))
                     }
                     Spacer(Modifier.height(10.dp))
@@ -1127,10 +1142,7 @@ private fun DramaFeedLandscape(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             chunk.forEachIndexed { col, _ ->
                                 val index = row * 6 + col
-                                Box(Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(9.dp)).background(Color.White.copy(.08f))
-                                    .clickable { onPlayEpisode(index) }, contentAlignment = Alignment.Center) {
-                                    Text("${index + 1}", color = Color.White.copy(.9f), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                                }
+                                DramaEpisodeChip(index, Modifier.weight(1f)) { onPlayEpisode(index) }
                             }
                             repeat(6 - chunk.size) { Spacer(Modifier.weight(1f)) }
                         }
@@ -1144,7 +1156,11 @@ private fun DramaFeedLandscape(
                 if (episodes > 1) DramaPanelAction(Icons.Rounded.VideoLibrary, "选集", Color.White, Modifier.weight(1f), onEpisodes)
             }
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp)).background(Brush.horizontalGradient(DramaGradient))
+            Row(Modifier.fillMaxWidth().height(48.dp)
+                .then(if (tvPanelFocus != null) Modifier.focusRequester(tvPanelFocus) else Modifier)
+                .onFocusChanged { watchFocused = it.isFocused }
+                .clip(RoundedCornerShape(12.dp)).background(Brush.horizontalGradient(DramaGradient))
+                .border(if (watchFocused) 3.dp else 0.dp, if (watchFocused) Color.White else Color.Transparent, RoundedCornerShape(12.dp))
                 .clickable(onClick = onOpenPlayer).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center) {
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp), tint = Color.White)
@@ -1157,9 +1173,23 @@ private fun DramaFeedLandscape(
 }
 
 @Composable
+private fun DramaEpisodeChip(index: Int, modifier: Modifier, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Box(modifier.height(38.dp).onFocusChanged { focused = it.isFocused }
+        .clip(RoundedCornerShape(9.dp)).background(if (focused) Color.White.copy(.2f) else Color.White.copy(.08f))
+        .border(if (focused) 2.5.dp else 0.dp, if (focused) DramaRed else Color.Transparent, RoundedCornerShape(9.dp))
+        .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Text("${index + 1}", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
 private fun DramaPanelAction(icon: ImageVector, label: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
-    Row(modifier.height(44.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(.08f))
-        .border(.5.dp, Color.White.copy(.1f), RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+    var focused by remember { mutableStateOf(false) }
+    Row(modifier.height(44.dp).onFocusChanged { focused = it.isFocused }
+        .clip(RoundedCornerShape(12.dp)).background(if (focused) Color.White.copy(.18f) else Color.White.copy(.08f))
+        .border(if (focused) 2.5.dp else .5.dp, if (focused) DramaRed else Color.White.copy(.1f), RoundedCornerShape(12.dp))
+        .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         Icon(icon, null, Modifier.size(19.dp), tint = tint)
         Spacer(Modifier.width(6.dp))

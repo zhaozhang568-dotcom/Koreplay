@@ -43,10 +43,9 @@ internal class SourceBackups(private val directory: File, private val catalog: S
         check(crc.value == entry.crc)
     }
 
-    fun backupAndClear(records: List<LocalScriptSourceStore.Record>) {
-        val files = if (directory.exists()) checkNotNull(directory.listFiles()).filterNot { it == root } else emptyList()
+    /** 只自动备份，不删除托管目录里的 .py/.js 等文件；删登记由调用方处理，刷新可重新登记注入。 */
+    fun backupOnly(records: List<LocalScriptSourceStore.Record>) {
         save(records)
-        files.forEach { check(it.deleteRecursively()) }
     }
 
     fun save(records: List<LocalScriptSourceStore.Record>, index: Int = -1) {
@@ -107,7 +106,8 @@ internal class SourceBackups(private val directory: File, private val catalog: S
                         (record.apiUrl != null && it.apiUrl == record.apiUrl) ||
                         (record.path.isNotEmpty() && it.path == record.path) }
                     if (existing != null) {
-                        check(existing == record)
+                        // 同 key/路径的登记以备份为准更新元数据，不因名称/ext 等不同整单失败
+                        merged[merged.indexOf(existing)] = record
                     } else if (snapshot.index < 0) merged.add(record)
                     else merged.add(snapshot.index.coerceAtMost(merged.size), record)
                 }
@@ -118,7 +118,9 @@ internal class SourceBackups(private val directory: File, private val catalog: S
                     check(target.canonicalFile == File(directory.canonicalFile, path))
                     check(!target.startsWith(root) && target != File(directory, catalog))
                     if (target.exists()) {
-                        check(target.isFile && target.length() == entry.size)
+                        // 同名文件已是用户后来放的新版本时保留现文件、跳过这一份，
+                        // 其余登记和文件照常恢复，不整单失败回滚
+                        if (!target.isFile || target.length() != entry.size) return@forEach
                         val crc = CRC32()
                         target.inputStream().use { input ->
                             val bytes = ByteArray(32768)
@@ -128,7 +130,7 @@ internal class SourceBackups(private val directory: File, private val catalog: S
                                 crc.update(bytes, 0, n)
                             }
                         }
-                        check(crc.value == entry.crc)
+                        if (crc.value != entry.crc) return@forEach
                     } else {
                         target.parentFile?.mkdirs()
                         check(target.createNewFile())

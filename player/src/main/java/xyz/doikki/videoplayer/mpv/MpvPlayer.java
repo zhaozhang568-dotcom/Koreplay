@@ -76,6 +76,104 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
     private final java.util.ArrayDeque<String> mRecentWarn = new java.util.ArrayDeque<>();
     private int mVideoWidth;
     private int mVideoHeight;
+    // 画面冻住降级阶梯（有声音、帧号不动）：0 copy gpu（原默认，4K 直链验收过）
+    // -> 1 直出 gpu -> 2 embed 直出 Surface -> 3 软解 gpu。成功阶梯持久化，
+    // 下次起播直接用，不再每集先冻一遍。
+    private volatile int mStage = -1;
+    private long mWatchLastFrame = -1;
+    private long mWatchLastPos = -1;
+    private int mFreezeCount;
+    private final Runnable mFreezeWatchdog = new Runnable() {
+        @Override public void run() {
+            if (mReleased || mMpv == null) return;
+            try {
+                Boolean pausedCache = mMpv.getPropertyBoolean("paused-for-cache");
+                if (!mPrepared || mSeekPending || !isPlaying() || Boolean.TRUE.equals(pausedCache)) {
+                    mWatchLastFrame = -1; mWatchLastPos = -1; mFreezeCount = 0;
+                } else {
+                    Long frame = mMpv.getPropertyLong("estimated-frame-number");
+                    long pos = getCurrentPosition();
+                    if (frame != null && mWatchLastFrame >= 0
+                            && frame <= mWatchLastFrame && pos - mWatchLastPos > 1500) {
+                        mFreezeCount++;
+                    } else {
+                        mFreezeCount = 0;
+                    }
+                    if (frame != null) mWatchLastFrame = frame;
+                    mWatchLastPos = pos;
+                    if (mFreezeCount >= 2) {
+                        mFreezeCount = 0; mWatchLastFrame = -1; mWatchLastPos = -1;
+                        if (stage() < 3) {
+                            applyDegradeStage(stage() + 1);
+                            return; // 重载后 FILE_LOADED 重新起看门狗
+                        }
+                        PlaybackEventLog.log("MPV 画面冻住，降级阶梯已用完");
+                        return;
+                    }
+                }
+            } catch (Throwable ignored) {}
+            mMain.postDelayed(this, 2500);
+        }
+    };
+
+    private int stage() {
+        if (mStage < 0) {
+            try {
+                mStage = Math.max(0, Math.min(3,
+                        mAppContext.getSharedPreferences("ysc_mpv", Context.MODE_PRIVATE)
+                                .getInt("stage_mobile", 0)));
+            } catch (Throwable t) { mStage = 0; }
+        }
+        return mStage;
+    }
+
+    private static String voForStage(int stage) {
+        return stage == 2 ? "mediacodec_embed" : "gpu";
+    }
+
+    private static String hwdecForStage(int stage) {
+        switch (stage) {
+            case 1: return "mediacodec";
+            case 2: return "mediacodec";
+            case 3: return "no";
+            default: return "mediacodec-copy,mediacodec";
+        }
+    }
+
+    /** 画面冻住时换 vo/hwdec 组合带进度重载；先摘 CPU 滤镜防回读继续冻。 */
+    private void applyDegradeStage(int newStage) {
+        mStage = Math.max(0, Math.min(3, newStage));
+        try {
+            mAppContext.getSharedPreferences("ysc_mpv", Context.MODE_PRIVATE)
+                    .edit().putInt("stage_mobile", mStage).apply();
+        } catch (Throwable ignored) {}
+        if (mMpv == null || TextUtils.isEmpty(mPath)) return;
+        long pos = getCurrentPosition();
+        PlaybackEventLog.log("MPV 画面冻住，降级到阶梯 " + mStage
+                + " vo=" + voForStage(mStage) + " hwdec=" + hwdecForStage(mStage));
+        try { mMpv.command(new String[]{"vf", "remove", "@lut"}); } catch (Throwable ignored) {}
+        try { mMpv.detachSurface(); } catch (Throwable ignored) {}
+        mMpv.setPropertyString("vo", voForStage(mStage));
+        mMpv.setPropertyString("hwdec", hwdecForStage(mStage));
+        mMpv.setPropertyString("framedrop", "decoder+vo");
+        if (mSurface != null && mSurface.isValid()) {
+            try { mMpv.attachSurface(mSurface); } catch (Throwable ignored) {}
+        }
+        if (pos > 0 && !isLive()) {
+            mMpv.setPropertyString("start", String.valueOf(pos / 1000.0));
+        }
+        mPrepared = false;
+        mHwFallbackTried = mStage >= 3;
+        mMpv.setPropertyBoolean("pause", false);
+        mMpv.command(new String[]{"loadfile",
+                mPlayPath != null ? mPlayPath : mPath, "replace"});
+    }
+
+    private void startFreezeWatchdog() {
+        mMain.removeCallbacks(mFreezeWatchdog);
+        mWatchLastFrame = -1; mWatchLastPos = -1; mFreezeCount = 0;
+        mMain.postDelayed(mFreezeWatchdog, 2500);
+    }
 
     public MpvPlayer(Context context) {
         mAppContext = context.getApplicationContext();
@@ -159,12 +257,12 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
     @Override
     public void setOptions() {
         if (mMpv == null) return;
-        mMpv.setOptionString("vo", "gpu");
+        mMpv.setOptionString("vo", voForStage(stage()));
         mMpv.setOptionString("gpu-context", "android");
         // 硬解链降级：直出失败自动换 copy 模式，再不行 mpv 内部回退软解，
         // 避免 4K HEVC 硬解初始化失败直接 END_FILE_ERROR 黑屏
         // copy优先：直出Surface seek flush后间歇黑屏有声(3840直链)，copy经vo重绘更稳
-        mMpv.setOptionString("hwdec", "mediacodec-copy,mediacodec");
+        mMpv.setOptionString("hwdec", hwdecForStage(stage()));
         mMpv.setOptionString("hwdec-codecs", "all");
         mMpv.setOptionString("scale", "bilinear");
         mMpv.setOptionString("cscale", "bilinear");
@@ -174,7 +272,8 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         mMpv.setOptionString("sigmoid-upscaling", "no");
         mMpv.setOptionString("deband", "no");
         mMpv.setOptionString("video-sync", "audio");
-        mMpv.setOptionString("framedrop", "vo");
+        // decoder+vo：解码跟不上时丢迟帧追声音，只丢 vo 会冻帧有声
+        mMpv.setOptionString("framedrop", "decoder+vo");
         mMpv.setOptionString("idle", "yes");
         mMpv.setOptionString("keep-open", "no");
         mMpv.setOptionString("cache", "yes");
@@ -400,6 +499,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
 
     @Override
     public void reset() {
+        mMain.removeCallbacks(mFreezeWatchdog);
         stopRelay();
         if (mMpv != null) mMpv.command(new String[]{"stop"});
         mPrepared = false;
@@ -458,6 +558,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
 
     @Override
     public void release() {
+        mMain.removeCallbacks(mFreezeWatchdog);
         stopRelay();
         mReleased = true;
         mPrepared = false;
@@ -564,6 +665,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
             mPrepared = true;
             markStartPositionApplied();
             PlaybackEventLog.log("MPV 起播就绪");
+            startFreezeWatchdog();
             post(() -> {
                 if (mPlayerEventListener != null) mPlayerEventListener.onPrepared();
             });
@@ -571,7 +673,9 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
             if (mSeekPending) {
                 mSeekPending = false;
                 // seek后重绑Surface强制vo重绘，治间歇黑屏有声
-                if (mMpv != null && mSurface != null && mSurface.isValid()) {
+                // 直出/embed 阶梯 detach/attach 会把 vo 打冻，只 copy/软解阶梯重绑
+                if (mMpv != null && mSurface != null && mSurface.isValid()
+                        && (stage() == 0 || stage() == 3)) {
                     try { mMpv.detachSurface(); mMpv.attachSurface(mSurface); } catch (Throwable ignored) {}
                 }
             }

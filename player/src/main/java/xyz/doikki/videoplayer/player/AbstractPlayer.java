@@ -164,6 +164,10 @@ public abstract class AbstractPlayer {
      */
     public abstract void setSurface(Surface surface);
 
+    /** 渲染层尺寸变化通知（MPV 用来设 android-surface-size），默认忽略。 */
+    public void setSurfaceSize(int width, int height) {
+    }
+
     /**
      * 设置渲染视频的View,主要用于SurfaceView
      */

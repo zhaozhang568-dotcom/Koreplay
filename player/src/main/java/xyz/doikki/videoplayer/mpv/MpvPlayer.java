@@ -76,43 +76,86 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
     private final java.util.ArrayDeque<String> mRecentWarn = new java.util.ArrayDeque<>();
     private int mVideoWidth;
     private int mVideoHeight;
-    // 画面冻住降级阶梯（有声音、帧号不动）：0 copy gpu（原默认，4K 直链验收过）
-    // -> 1 直出 gpu -> 2 embed 直出 Surface -> 3 软解 gpu。成功阶梯持久化，
-    // 下次起播直接用，不再每集先冻一遍。
+    // 画面冻住降级阶梯（有声音、画面不动）：0 copy gpu（原默认，4K 直链验收过）
+    // -> 1 直出 gpu -> 2 embed 直出 Surface -> 3 软解 gpu。
+    // 判定不能用 estimated-frame-number：它由 fps 与时间戳估算，声音在走它就涨，
+    // vo/解码冻住也测不出来（run117 新聊斋 3840x1920 仍冻就是这个原因）。
+    // 改用真实信号：avsync 偏离、estimated-vf-fps 塌陷、vo/解码丢帧激增，
+    // 任一持续两个采样周期（约 3 秒）判定冻帧。降级阶梯先不持久化，
+    // 健康播放两个周期后才存，避免把没验证的阶梯（尤其软解）钉死给下一集。
     private volatile int mStage = -1;
-    private long mWatchLastFrame = -1;
+    private volatile boolean mStageProven = true;
     private long mWatchLastPos = -1;
+    private long mWatchLastDrop = -1;
     private int mFreezeCount;
+    private int mHealthyCount;
+    private long mSeekPendingSince;
+    private boolean mSoftStageRecovered;
     private final Runnable mFreezeWatchdog = new Runnable() {
         @Override public void run() {
             if (mReleased || mMpv == null) return;
             try {
+                // seek 后 PLAYBACK_RESTART 迟迟不来（冻帧时可能不来）不能
+                // 永久挡住看门狗：超过 5 秒视为 seek 已结束，恢复判定。
+                if (mSeekPending && mSeekPendingSince > 0
+                        && System.currentTimeMillis() - mSeekPendingSince > 5000) {
+                    mSeekPending = false;
+                }
                 Boolean pausedCache = mMpv.getPropertyBoolean("paused-for-cache");
                 if (!mPrepared || mSeekPending || !isPlaying() || Boolean.TRUE.equals(pausedCache)) {
-                    mWatchLastFrame = -1; mWatchLastPos = -1; mFreezeCount = 0;
+                    mWatchLastPos = -1; mWatchLastDrop = -1; mFreezeCount = 0;
                 } else {
-                    Long frame = mMpv.getPropertyLong("estimated-frame-number");
                     long pos = getCurrentPosition();
-                    if (frame != null && mWatchLastFrame >= 0
-                            && frame <= mWatchLastFrame && pos - mWatchLastPos > 1500) {
-                        mFreezeCount++;
+                    Double avsync = mMpv.getPropertyDouble("avsync");
+                    Double vfFps = mMpv.getPropertyDouble("estimated-vf-fps");
+                    Long voDrop = mMpv.getPropertyLong("frame-drop-count");
+                    Long decDrop = mMpv.getPropertyLong("decoder-frame-drop-count");
+                    long drop = (voDrop == null ? 0 : voDrop) + (decDrop == null ? 0 : decDrop);
+                    boolean frozen = false;
+                    if (mWatchLastPos >= 0 && pos - mWatchLastPos > 1000) {
+                        long dropDelta = mWatchLastDrop >= 0 ? drop - mWatchLastDrop : 0;
+                        frozen = (avsync != null && Math.abs(avsync) >= 1.0)
+                                || (vfFps != null && vfFps > 0 && vfFps < 2.0)
+                                || dropDelta >= 24;
+                        if (frozen) {
+                            PlaybackEventLog.log("MPV 疑似冻帧 avsync=" + avsync
+                                    + " vfFps=" + vfFps + " dropDelta=" + dropDelta
+                                    + " stage=" + stage());
+                        }
+                    }
+                    mWatchLastPos = pos;
+                    mWatchLastDrop = drop;
+                    if (frozen) {
+                        mHealthyCount = 0;
+                        if (++mFreezeCount >= 2) {
+                            mFreezeCount = 0; mWatchLastPos = -1; mWatchLastDrop = -1;
+                            if (stage() < 3) {
+                                applyDegradeStage(stage() + 1);
+                                return; // 重载后 FILE_LOADED 重新起看门狗
+                            }
+                            // 阶梯用完仍冻：清掉持久化阶梯，下一集从直出重试，
+                            // 不让软解阶梯把后续所有播放钉死。
+                            PlaybackEventLog.log("MPV 画面冻住，降级阶梯已用完");
+                            try {
+                                mAppContext.getSharedPreferences("ysc_mpv", Context.MODE_PRIVATE)
+                                        .edit().putInt("stage_mobile", 1).apply();
+                            } catch (Throwable ignored) {}
+                            // 不 return 停表：继续采样，画面恢复/换集后还能判定
+                        }
                     } else {
                         mFreezeCount = 0;
-                    }
-                    if (frame != null) mWatchLastFrame = frame;
-                    mWatchLastPos = pos;
-                    if (mFreezeCount >= 2) {
-                        mFreezeCount = 0; mWatchLastFrame = -1; mWatchLastPos = -1;
-                        if (stage() < 3) {
-                            applyDegradeStage(stage() + 1);
-                            return; // 重载后 FILE_LOADED 重新起看门狗
+                        if (!mStageProven && ++mHealthyCount >= 2) {
+                            mStageProven = true;
+                            try {
+                                mAppContext.getSharedPreferences("ysc_mpv", Context.MODE_PRIVATE)
+                                        .edit().putInt("stage_mobile", stage()).apply();
+                            } catch (Throwable ignored) {}
+                            PlaybackEventLog.log("MPV 降级阶梯 " + stage() + " 验证可播，已记住");
                         }
-                        PlaybackEventLog.log("MPV 画面冻住，降级阶梯已用完");
-                        return;
                     }
                 }
             } catch (Throwable ignored) {}
-            mMain.postDelayed(this, 2500);
+            mMain.postDelayed(this, 1500);
         }
     };
 
@@ -143,10 +186,8 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
     /** 画面冻住时换 vo/hwdec 组合带进度重载；先摘 CPU 滤镜防回读继续冻。 */
     private void applyDegradeStage(int newStage) {
         mStage = Math.max(0, Math.min(3, newStage));
-        try {
-            mAppContext.getSharedPreferences("ysc_mpv", Context.MODE_PRIVATE)
-                    .edit().putInt("stage_mobile", mStage).apply();
-        } catch (Throwable ignored) {}
+        mStageProven = false;
+        mHealthyCount = 0;
         if (mMpv == null || TextUtils.isEmpty(mPath)) return;
         long pos = getCurrentPosition();
         PlaybackEventLog.log("MPV 画面冻住，降级到阶梯 " + mStage
@@ -154,6 +195,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         try { mMpv.command(new String[]{"vf", "remove", "@lut"}); } catch (Throwable ignored) {}
         try { mMpv.detachSurface(); } catch (Throwable ignored) {}
         mMpv.setPropertyString("vo", voForStage(mStage));
+        mMpv.setPropertyString("gpu-dumb-mode", "yes");
         mMpv.setPropertyString("hwdec", hwdecForStage(mStage));
         mMpv.setPropertyString("framedrop", "decoder+vo");
         if (mSurface != null && mSurface.isValid()) {
@@ -167,12 +209,16 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         mMpv.setPropertyBoolean("pause", false);
         mMpv.command(new String[]{"loadfile",
                 mPlayPath != null ? mPlayPath : mPath, "replace"});
+        // FILE_LOADED 正常会重启看门狗；重载卡住没走到时靠这个兜底续上，
+        // 不能让看门狗随一次失败的降级永久停掉。
+        mMain.removeCallbacks(mFreezeWatchdog);
+        mMain.postDelayed(mFreezeWatchdog, 6000);
     }
 
     private void startFreezeWatchdog() {
         mMain.removeCallbacks(mFreezeWatchdog);
-        mWatchLastFrame = -1; mWatchLastPos = -1; mFreezeCount = 0;
-        mMain.postDelayed(mFreezeWatchdog, 2500);
+        mWatchLastPos = -1; mWatchLastDrop = -1; mFreezeCount = 0; mHealthyCount = 0;
+        mMain.postDelayed(mFreezeWatchdog, 1500);
     }
 
     public MpvPlayer(Context context) {
@@ -259,6 +305,11 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         if (mMpv == null) return;
         mMpv.setOptionString("vo", voForStage(stage()));
         mMpv.setOptionString("gpu-context", "android");
+        mMpv.setOptionString("opengl-es", "yes");
+        // 关高级 GPU 特性只做基本缩放合成（与电视端一致）：本端缩放/去带/
+        // 下采样修正本来就全关，dumb 模式不损失画质，只降 vo 负载，
+        // 防 3840x1920 这类大画面 copy 回读+GPU 重绘带不动冻帧。
+        mMpv.setOptionString("gpu-dumb-mode", "yes");
         // 硬解链降级：直出失败自动换 copy 模式，再不行 mpv 内部回退软解，
         // 避免 4K HEVC 硬解初始化失败直接 END_FILE_ERROR 黑屏
         // copy优先：直出Surface seek flush后间歇黑屏有声(3840直链)，copy经vo重绘更稳
@@ -304,6 +355,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         PlaybackEventLog.clear();
         PlaybackEventLog.log("设置播放源（MPV 内核）");
         stopRelay();
+        mSoftStageRecovered = false;
         mPath = path;
         mPlayPath = path;
         mPrepared = false;
@@ -553,6 +605,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
     public void seekTo(long time) {
         if (mMpv == null) return;
         mSeekPending = true;
+        mSeekPendingSince = System.currentTimeMillis();
         mMpv.command(new String[]{"seek", String.valueOf(Math.max(0, time) / 1000.0), "absolute+exact"});
     }
 
@@ -604,9 +657,16 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
 
     @Override
     public void setSurface(Surface surface) {
+        Surface old = mSurface;
         mSurface = surface;
         if (mMpv == null) return;
         if (surface != null && surface.isValid()) {
+            // 起播 loadfile 常赶在 Surface 创建前，attach 晚到时 copy/软解
+            // 先 detach 再 attach 强制 vo 重绘，防首帧冻住有声；
+            // 直出/embed detach/attach 会打冻，只做普通 attach。
+            if (mPrepared && old != surface && (stage() == 0 || stage() == 3)) {
+                try { mMpv.detachSurface(); } catch (Throwable ignored) {}
+            }
             mMpv.attachSurface(surface);
         } else {
             mMpv.detachSurface();
@@ -783,6 +843,14 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         final int width = mVideoWidth;
         final int height = mVideoHeight;
         if (width <= 0 || height <= 0) return;
+        // 持久化阶梯若已是软解，大画面（3840x1920 级）软解必然冻帧：
+        // 每集只救一次，跳回直出硬解重新验证，不被旧阶梯钉死。
+        if (stage() == 3 && !mSoftStageRecovered && mPrepared
+                && (long) width * height > 4_000_000L) {
+            mSoftStageRecovered = true;
+            PlaybackEventLog.log("MPV 软解阶梯遇大画面 " + width + "x" + height + "，跳回直出硬解");
+            applyDegradeStage(1);
+        }
         post(() -> {
             if (mPlayerEventListener != null) mPlayerEventListener.onVideoSizeChanged(width, height);
         });

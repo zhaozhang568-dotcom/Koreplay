@@ -98,6 +98,7 @@ public class SurfaceRenderView extends SurfaceView implements IRenderView, Surfa
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         if (mMediaPlayer != null) {
+            mMediaPlayer.setSurfaceSize(width, height);
             mMediaPlayer.setDisplay(holder);
         }
     }

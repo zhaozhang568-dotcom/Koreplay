@@ -288,8 +288,7 @@ internal fun PlayerSheets(
         PlayerSheet.Engine -> PlayerPanel(
             title = "播放与解码", anchorTop = sheetAnchorTop, visible = visible, onDismiss = onDismiss,
         ) {
-            // 三个内核都列：切到 MPV 后也能从这里直接切回 EXO/IJK，选中态如实显示
-            PlayerHelper.getPlayersInfo().filterKeys { it == 1 || it == 2 || it == 3 }.forEach { (type, name) ->
+            PlayerHelper.getPlayersInfo().filterKeys { it == 1 || it == 2 }.forEach { (type, name) ->
                 PanelRow(name, selected = session.engine == type) { session.updateEngine(type) }
             }
             if (session.engine == 2) {

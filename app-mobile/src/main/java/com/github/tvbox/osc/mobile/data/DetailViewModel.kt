@@ -1214,7 +1214,7 @@ class DetailViewModel : ViewModel() {
     }
 
     private fun autoSwitchSourceOnFailureInner(failed: PlayRequest, position: Long, failedEpisodeIndex: Int): Boolean {
-        if (!PlaybackPrefs.autoSwitchSource) return false
+        if (!PlaybackPrefs.autoFallback) return false
         if (failed.isLive || failed.audioOnly) return false
         val current = _state.value
         val info = current.info ?: return false

@@ -186,10 +186,27 @@ public class DefaultConfig {
     }
 
     public static String checkReplaceProxy(String urlOri) {
+        if (urlOri == null) return null;
         if (urlOri.startsWith("proxy://"))
             return urlOri.replace("proxy://", ControlManager.get().getAddress(true) + "proxy?");
+        // 聚合解析/JAR 有时会把别的壳的本地代理端口写死进播放地址
+        // （如 http://127.0.0.1:12360/proxy?do=tencent&kind=m3u8...），
+        // 本壳代理在 RemoteServer.serverPort（默认 9978），写死端口没人监听，
+        // MPV/EXO 都连不上（error=-13、预取 ConnectException）。
+        // 只认本机 /proxy 端点：换成本壳实际地址，参数原样保留，
+        // 由 RemoteServer.handleProxy -> ApiConfig.proxyLocal 处理 do= 参数。
+        // 本机其它服务（弹幕/Node 等不同路径）不碰。
+        java.util.regex.Matcher m = LOCAL_PROXY.matcher(urlOri);
+        if (m.matches()) {
+            String addr = ControlManager.get().getAddress(true);
+            if (addr != null && !addr.isEmpty())
+                return addr + "proxy" + (m.group(1) == null ? "" : m.group(1));
+        }
         return urlOri;
     }
+
+    private static final Pattern LOCAL_PROXY = Pattern.compile(
+            "(?i)https?://(?:127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?/proxy(\\?.*)?");
 
     private static final List<String> NO_AD_KEYWORDS = Arrays.asList(
             "tx", "youku", "qq","qiyi", "letv", "leshi","sohu", "mgtv", "bilibili", "imgo","优酷", "芒果", "腾讯", "奇艺"

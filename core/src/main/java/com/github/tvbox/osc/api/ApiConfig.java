@@ -2349,13 +2349,22 @@ public class ApiConfig {
         return removed;
     }
 
-    /** 删站源时清注入快照与排除名单（本地脚本文件由删除入口直接删，重新放回还能自动注入）。 */
+    /** 删站源时清注入快照与排除名单，并摘掉运行时表里的注入副本（当前接口自带同 key 源不受影响）。 */
     public synchronized void clearInjectedSource(String key) {
         if (key == null || key.isEmpty()) return;
+        SourceBean snapshot = injectedSource(key);
         List<SourceBean> list = injectedSources();
         if (list.removeIf(bean -> key.equals(bean.getKey()))) saveInjectedSources(list);
         java.util.Set<String> excluded = injectedExcludedKeys();
         if (excluded.remove(key)) saveInjectedExcludedKeys(excluded);
+        SourceBean existing = sourceBeanList.get(key);
+        if (existing != null && snapshot != null
+                && (existing.getName().startsWith("[本地]")
+                    || snapshotLocalPath(existing.getApi()).equals(snapshot.getApi()))) {
+            sourceBeanList.remove(key);
+            searchSourceBeanList = new ArrayList<>();
+            if (mHomeSource != null && key.equals(mHomeSource.getKey())) mHomeSource = null;
+        }
     }
 
     public synchronized boolean removeInjectedSource(String key) {

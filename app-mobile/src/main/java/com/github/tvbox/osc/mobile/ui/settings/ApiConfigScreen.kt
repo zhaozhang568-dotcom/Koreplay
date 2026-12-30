@@ -526,7 +526,7 @@ fun ApiConfigScreen(
             val scheme = MaterialTheme.colorScheme
             val aggregate = LocalScriptSourceStore.isAggregate(line.url)
             val message = if (aggregate) {
-                "将先自动备份，再移除接口并删除全部自定义站源和托管文件。“备份”文件夹会保留，可在接口配置中恢复。"
+                "将先自动备份，再移除接口并清除全部自定义站源登记；托管目录里的 .py/.js 文件会保留，刷新本地站源或恢复备份即可重新登记注入。"
             } else {
                 "确定要删除接口“${line.name}”吗？"
             }

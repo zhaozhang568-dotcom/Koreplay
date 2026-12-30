@@ -23,6 +23,7 @@ object ChangelogData {
     }
 
     val entries: List<Entry> = listOf(
+        Entry("切MPV闪退深修", "2026-12-30", "修复：手机端一切换 MPV 就闪退的问题。MPV 内核组件归位、旧的解码方式记录重置，切内核不再闪退。", target = ChangelogTarget.MOBILE),
         Entry("切MPV闪退修复", "2026-12-30", "修复：手机端一切换 MPV 就闪退的问题。已去掉手机端 MPV 控件改动，恢复原来的内核切换方式。", target = ChangelogTarget.MOBILE),
         Entry("版本升1.7.8", "2026-12-30", "版本提升：手机版版本号由1.7.7提升至1.7.8，在线更新可识别新版；本版含扫码推送 APK 和压缩包文件到电视。", target = ChangelogTarget.MOBILE),
         Entry("扫码推送文件到电视", "2026-12-30", "更新：扫码推送新增推送文件，在扫码推送里选「推送文件」就能把手机上的 APK 或压缩包（zip、rar、7z 等，最大 2GB）推到电视，推送时显示进度。", target = ChangelogTarget.MOBILE),

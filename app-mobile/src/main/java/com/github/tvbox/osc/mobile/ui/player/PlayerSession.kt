@@ -748,8 +748,8 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
             toast("Emby 音轨已切 EXO FFmpeg 软解（不改默认内核）")
         }
         val capability = if (engine == 1) "ijk" else "media3"
-        if (engine != 3 && !com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability(capability)) {
-            message = "尚未安装 ${if (engine == 1) "IJK" else "Exo"} 插件，请到设置的插件管理中自行安装。"
+        if (!com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability(capability)) {
+            message = "尚未安装 ${when (engine) { 1 -> "IJK"; 3 -> "MPV"; else -> "Exo" }} 插件，请到设置的插件管理中自行安装。"
             Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
             return
         }
@@ -1234,6 +1234,13 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
      */
     fun updateEngine(type: Int) {
         if (type == engine) return
+        // MPV 的 libmpv/libplayer 在 media3 插件里，插件没挂上时切过去直接闪退：
+        // 先查能力，缺失就停在当前内核提示，不写默认内核设置。
+        val capability = if (type == 1) "ijk" else "media3"
+        if (!com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability(capability)) {
+            toast("尚未安装 ${when (type) { 1 -> "IJK"; 3 -> "MPV"; else -> "Exo" }} 插件，请到设置的插件管理中自行安装")
+            return
+        }
         engine = type
         triedEngines.clear()
         audioDecode = PlaybackPrefs.audioDecode

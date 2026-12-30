@@ -23,6 +23,7 @@ object ChangelogData {
     }
 
     val entries: List<Entry> = listOf(
+        Entry("删站源保留本地脚本修复", "2026-12-30", "修复：删除全部自定义站源会把本地 .py/.js 脚本一并删掉、红果等本地源注入失效的问题。现在只清登记并自动备份，脚本文件保留，刷新本地站源或恢复备份就能重新登记注入。", target = ChangelogTarget.MOBILE),
         Entry("切MPV呼不出控件修复", "2026-12-30", "修复：播放中切换到 MPV 后点屏幕呼不出控件、必须返回再进入的问题。现在切完内核控件直接亮出来，关掉设置面板后也不会立刻消失，播放页内点按就能呼出播放/暂停、进度、返回和切回 EXO 等控件，全屏和详情内嵌都一样。", target = ChangelogTarget.MOBILE),
         Entry("版本升1.7.7", "2026-12-30", "版本提升：手机版版本号由1.7.6提升至1.7.7，在线更新可识别新版；本版含 MPV 大画面冻帧修复。", target = ChangelogTarget.MOBILE),
         Entry("MPV大画面冻帧修复", "2026-12-30", "修复：MPV 播放 3840 大画面有声音画面仍卡住不动的问题，现在能真正测出冻帧并自动换解码方式带进度续播，换好后下次直接用能播的那种。", target = ChangelogTarget.MOBILE),

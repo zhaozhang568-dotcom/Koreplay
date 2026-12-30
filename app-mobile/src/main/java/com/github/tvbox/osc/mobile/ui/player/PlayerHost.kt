@@ -353,14 +353,22 @@ fun PlayerHost(
         warmDanmakuAvatars(context, tmdbCast)
     }
 
-    // 影院样式的 ⋯ 菜单打开期间不自动隐藏控件
+    // 影院样式的 ⋯ 菜单打开期间不自动隐藏控件；设置/内核等面板打开期间同样不隐藏：
+    // 切内核要先开面板再选，计时若在面板底下跑完，关面板时控件已经没了，
+    // 看起来就像切完 MPV 呼不出控件，只能返回再进。关面板后重新计时。
     var chromeMenuOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(session.playing, controls, dragging, fullscreen, locked, pip, chromeMenuOpen, tvKeyTick) {
+    LaunchedEffect(session.playing, controls, dragging, fullscreen, locked, pip, chromeMenuOpen, tvKeyTick, sheet) {
         // 暂停时也要自动隐藏
-        if (controls && !locked && dragging < 0f && !pip && !chromeMenuOpen) {
+        if (controls && !locked && dragging < 0f && !pip && !chromeMenuOpen && sheet == PlayerSheet.None) {
             delay(HIDE_DELAY)
             controls = false
         }
+    }
+    // 切内核（手动切 MPV/EXO/IJK 或失败自动换）后直接亮控件：
+    // 起播要释放重建渲染层，控件状态不能停在切换前的隐藏态，
+    // 亮出来方便确认新内核、暂停/进度/切回原内核，不用返回再进。
+    LaunchedEffect(session.engine) {
+        if (!pip) controls = true
     }
     // 锁定后的解锁入口（左栏锁键 + 左下胶囊）同控件一样自动收起，点屏幕再亮一次
     var lockUi by remember { mutableStateOf(false) }
@@ -2492,7 +2500,9 @@ private fun GestureLayer(
             .fillMaxSize()
             // 长按临时倍速：放在最前并在 Initial pass 观察/消费，
             // 触发后吃掉事件，避免和点按、拖动快进互相干扰
-            .pointerInput(enabled) {
+            // key 带内核：切内核会释放重建播放器/渲染层，手势检测器跟着重建，
+            // 不沿用切换前那套，避免切完 MPV 点按没反应呼不出控件
+            .pointerInput(enabled, session.engine) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -2542,7 +2552,7 @@ private fun GestureLayer(
                     }
                 }
             }
-            .pointerInput(enabled) {
+            .pointerInput(enabled, session.engine) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(
                     onTap = { onToggleControls() },
@@ -2563,7 +2573,7 @@ private fun GestureLayer(
                     },
                 )
             }
-            .pointerInput(enabled, fullscreen, brightness) {
+            .pointerInput(enabled, fullscreen, brightness, session.engine) {
                 if (!enabled) return@pointerInput
                 var mode = 0 // 1 进度 2 亮度 3 音量 4 全屏
                 var start = Offset.Zero

@@ -33,6 +33,11 @@ public class SurfaceRenderView extends SurfaceView implements IRenderView, Surfa
 
     {
         mMeasureHelper = new MeasureHelper();
+        // 视频 Surface 必须压在窗口内容之下：Compose 控件层（点按呼出、播放/暂停、
+        // 进度、返回、切内核）画在窗口里，Surface 若置顶会盖住控件，
+        // 切内核重建渲染层时也不能变。显式钉死，不靠默认值。
+        setZOrderOnTop(false);
+        setZOrderMediaOverlay(false);
         SurfaceHolder surfaceHolder = getHolder();
         surfaceHolder.addCallback(this);
         surfaceHolder.setFormat(PixelFormat.RGBX_8888);

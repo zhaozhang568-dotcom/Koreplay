@@ -23,6 +23,7 @@ object ChangelogData {
     }
 
     val entries: List<Entry> = listOf(
+        Entry("MPV画面卡住修复", "2026-12-30", "修复：MPV 播放有声音画面卡住不动时，现在会自动换解码方式带进度续播，换好后下次直接用能播的那种，不用手动切内核。", target = ChangelogTarget.MOBILE),
         Entry("版本升1.7.6", "2026-12-30", "版本提升：手机版版本号由1.7.5提升至1.7.6，在线更新可识别新版；本版含推荐页播出表、删站源备份恢复、字幕搜索导入、收藏改名推送匹配、设置搜索，以及本地代理播放地址修复。", target = ChangelogTarget.MOBILE),
         Entry("本地代理误换修复", "2026-12-30", "修复：本地代理地址原端口有服务在监听时不再误换成本机代理，恢复这类线路播放；只有原端口连不上时才自动换。", target = ChangelogTarget.MOBILE),
         Entry("本地代理播放地址修复", "2026-12-30", "修复：部分解析返回写死其它本地代理端口的播放地址时连不上，现在直连、解析、嗅探和清晰度切换四路都会自动换成本机代理地址。", target = ChangelogTarget.MOBILE),

@@ -23,6 +23,11 @@ object ChangelogData {
     }
 
     val entries: List<Entry> = listOf(
+        Entry("设置搜索", "2026-12-30", "更新：设置页新增搜索入口，输入设置项名称就能搜到并直接跳转定位到对应位置。", target = ChangelogTarget.MOBILE),
+        Entry("收藏改名与推送匹配", "2026-12-30", "更新：收藏页支持自定义改名，推送视频可匹配 TMDB 资料自动补片名和海报，推送弹窗也能自定义名称。", target = ChangelogTarget.MOBILE),
+        Entry("字幕搜索导入", "2026-12-30", "更新：播放器支持搜索和导入字幕。修复：字幕下载重试卡住、部分字幕解析为空。", target = ChangelogTarget.MOBILE),
+        Entry("删站源确认与备份恢复", "2026-12-30", "更新：删除自定义站源前增加二次确认并自动备份，删错了可从接口配置里恢复。", target = ChangelogTarget.MOBILE),
+        Entry("推荐页播出表", "2026-12-30", "更新：推荐页新增国外热播、即将上映，以及剧集、动漫播出表。", target = ChangelogTarget.MOBILE),
         Entry("版本升1.7.5", "2026-12-30", "版本提升：手机版版本号由1.7.4提升至1.7.5，在线更新可识别新版；本版含豆瓣荐片全站搜索、盘搜开关修复、扫码入口去重、原启动页与黑屏检测恢复、更新记录删电视端日志。", target = ChangelogTarget.MOBILE),
         Entry("豆瓣荐片全站搜索与盘搜开关", "2026-12-30", "修复：豆瓣荐片点片不搜索，荐片条目不再当文件夹下钻或进空详情，点片直接全站搜索全部可播放站源。修复：盘搜开关点不动，开关条目现在能正常开启关闭，切换后列表立即刷新显示新状态。", target = ChangelogTarget.MOBILE),
         Entry("扫码入口去重", "2026-12-30", "更新：去掉设置页顶部重复的扫码图标，扫码同步到电视只保留内容源里的设置行，同步密钥、登录账号和推送接口、直播、视频功能不变。", target = ChangelogTarget.MOBILE),

@@ -437,7 +437,7 @@ private fun SubtitleSheetContent(session: PlayerSession, onDismiss: () -> Unit) 
     }
     PanelDivider()
     val tracks = session.tracks(TrackKind.Subtitle)
-    val external = session.externalTextTracks
+    val external = listOfNotNull(session.importedSubtitle) + session.externalTextTracks
     external.forEachIndexed { index, track ->
         PanelRow(title = track.label.ifBlank { "外挂字幕 ${index + 1}" },
             selected = session.subtitleOn && track.url == session.externalSubtitleUrl) {
@@ -462,6 +462,9 @@ private fun SubtitleSheetContent(session: PlayerSession, onDismiss: () -> Unit) 
             }
             if (index != tracks.lastIndex) PanelDivider()
         }
+    }
+    androidx.compose.runtime.key(session, session.subtitleMediaVersion) {
+        SubtitleSearchSection(session, onDismiss)
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         ProSettingSlider(

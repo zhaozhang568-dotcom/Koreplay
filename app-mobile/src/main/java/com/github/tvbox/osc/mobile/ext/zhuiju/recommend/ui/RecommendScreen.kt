@@ -67,6 +67,31 @@ import com.github.tvbox.osc.mobile.ui.adaptive.tabContentPadding
 import com.github.tvbox.osc.mobile.ui.adaptive.windowLayout
 import com.github.tvbox.osc.mobile.ui.theme.SystemBarIconClaim
 import com.github.tvbox.osc.mobile.ui.theme.LocalThemeConfig
+import kotlinx.coroutines.launch
+
+private fun openMatched(item: RecommendItem, onOpenTmdbDetail: (Int, Boolean) -> Unit) {
+    val id = item.tmdbId
+    if (id != null && id > 0) {
+        onOpenTmdbDetail(id, item.isMovie)
+    } else {
+        val meta = parseItemMeta(item)
+        val doubanId = item.doubanId?.takeIf { it.isNotBlank() } ?: item.id.removePrefix("douban_")
+        val syntheticId = DoubanDetailFallbackStore.register(
+            DoubanFallbackSeed(
+                doubanId = doubanId,
+                type = item.type,
+                title = item.title,
+                year = meta.year,
+                poster = item.fullPosterPath.ifEmpty { item.fullBackdropPath },
+                rating = item.doubanRating ?: item.rating,
+                intro = item.description.orEmpty(),
+                genres = meta.genres,
+                episodesInfo = meta.episodes,
+            ),
+        )
+        onOpenTmdbDetail(syntheticId, item.isMovie)
+    }
+}
 
 /**
  * 追剧推荐页 · 原生浅/深双主题自适应 Emby 影院画廊：
@@ -91,29 +116,17 @@ fun RecommendScreen(
         setAppNavigationHidden(activeShelf != null)
     }
 
-    val openItem: (RecommendItem) -> Unit = { item ->
-        val id = item.tmdbId
-        if (id != null && id > 0) {
-            onOpenTmdbDetail(id, item.isMovie)
-        } else {
-            // 未匹配到 TMDB 时，不另起新页面，直接以豆瓣本地资料填充并打开 Koreplay 原生 TMDB 详情页
-            val meta = parseItemMeta(item)
-            val doubanId = item.doubanId?.takeIf { it.isNotBlank() } ?: item.id.removePrefix("douban_")
-            val syntheticId = DoubanDetailFallbackStore.register(
-                DoubanFallbackSeed(
-                    doubanId = doubanId,
-                    type = item.type,
-                    title = item.title,
-                    year = meta.year,
-                    poster = item.fullPosterPath.ifEmpty { item.fullBackdropPath },
-                    rating = item.doubanRating ?: item.rating,
-                    intro = item.description.orEmpty(),
-                    genres = meta.genres,
-                    episodesInfo = meta.episodes,
-                ),
-            )
-            onOpenTmdbDetail(syntheticId, item.isMovie)
+    val openScope = androidx.compose.runtime.rememberCoroutineScope()
+    val openItem: (RecommendItem) -> Unit = openItem@{ rawItem ->
+        // 动漫播出表条目点开时才匹配简介/演职，不拖列表加载
+        if (rawItem.mediaType == "bangumi") {
+            openScope.launch {
+                val matched = runCatching { RecommendCatalog.matchBangumiItem(rawItem) }.getOrDefault(rawItem)
+                openMatched(matched, onOpenTmdbDetail)
+            }
+            return@openItem
         }
+        openMatched(rawItem, onOpenTmdbDetail)
     }
 
     PrismThemeScope {

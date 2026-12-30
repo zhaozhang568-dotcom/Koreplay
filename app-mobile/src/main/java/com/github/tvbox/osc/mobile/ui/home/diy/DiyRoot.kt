@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.github.tvbox.osc.mobile.ui.home.rfw.RfwThemeStore
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import com.github.tvbox.osc.mobile.ui.settings.DiyPrioritySearchPanel
+import com.github.tvbox.osc.mobile.ui.settings.LocalSettingsSearchLocation
 
 /** DIY 页内部路由：主题库 → 主题设置 → 源码编辑 / 预览 / 优先级 */
 sealed interface DiyRoute {
@@ -45,6 +48,10 @@ fun DiyRoot(onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.runtime.LaunchedEffect(Unit) { RfwThemeStore.prewarm(context) }
     val push: (DiyRoute) -> Unit = { ThumbQueue.pause(320); stack.add(it) }
+    val searchLocation = LocalSettingsSearchLocation.current
+    LaunchedEffect(searchLocation) {
+        if (searchLocation?.section == DiyPrioritySearchPanel && stack.last() == DiyRoute.Library) push(DiyRoute.Priority)
+    }
     val pop: () -> Unit = {
         if (stack.size > 1) {
             ThumbQueue.pause(320)

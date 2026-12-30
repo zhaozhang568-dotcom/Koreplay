@@ -40,6 +40,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.github.tvbox.osc.mobile.ui.settings.settingsSearchAnchor
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -744,7 +745,8 @@ private fun GradientEditorDialog(
 private fun EditorTitle(text: String, hint: String? = null) {
     val scheme = MaterialTheme.colorScheme
     Spacer(Modifier.height(14.dp))
-    Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
+    Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface,
+        modifier = Modifier.settingsSearchAnchor(text))
     if (hint != null) Text(hint, fontSize = 11.sp, color = scheme.onSurfaceVariant)
     Spacer(Modifier.height(8.dp))
 }
@@ -761,6 +763,7 @@ private fun SwitchLine(
     Row(
         Modifier
             .fillMaxWidth()
+            .settingsSearchAnchor(title)
             .clip(RoundedCornerShape(8.dp))
             .clickable(enabled = enabled) { onChange(!checked) }
             .padding(vertical = 6.dp),

@@ -19,11 +19,12 @@ internal fun playbackHistoryInfo(
     fallbackId: String,
     fallbackName: String,
     fallbackPic: String,
+    isPushSource: Boolean = false,
 ): VodInfo = VodInfo().apply {
     setVideo(video)
     this.sourceKey = sourceKey
     id = id.orEmpty().ifBlank { fallbackId }
-    name = name.orEmpty().ifBlank { fallbackName }
+    name = resolveVodDisplayName(name, fallbackName, isPushSource)
     pic = pic.orEmpty().ifBlank { fallbackPic }
 }
 

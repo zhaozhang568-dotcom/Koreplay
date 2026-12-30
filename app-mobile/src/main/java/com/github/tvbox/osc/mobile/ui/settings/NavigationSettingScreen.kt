@@ -126,7 +126,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
 /** 底栏参数分区，主页面只列入口，具体参数在分区页里调 */
-private enum class NavSection(
+internal enum class NavSection(
     val label: String,
     val desc: String,
     val icon: ImageVector,
@@ -167,6 +167,10 @@ fun NavigationSettingScreen(items: List<NavigationItem>, onBack: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val scheme = MaterialTheme.colorScheme
     var section by rememberSaveable { mutableStateOf<NavSection?>(null) }
+    val searchLocation = LocalSettingsSearchLocation.current
+    LaunchedEffect(searchLocation) {
+        if (searchLocation != null) section = NavSection.entries.find { it.name == searchLocation.section }
+    }
     var showMenu by remember { mutableStateOf(false) }
     var saveDialog by remember { mutableStateOf(false) }
     var importDialog by remember { mutableStateOf(false) }

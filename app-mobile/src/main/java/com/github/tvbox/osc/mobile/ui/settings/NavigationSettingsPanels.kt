@@ -349,6 +349,11 @@ private fun NavPaletteStrip(resolved: NavResolvedColors, showLabels: Boolean, sh
 @Composable
 internal fun NavigationGlassPanel(c: NavigationConfig, dark: Boolean, currentDark: Boolean, onDarkChange: (Boolean) -> Unit) {
     var advanced by rememberSaveable { mutableStateOf(false) }
+    val searchLocation = LocalSettingsSearchLocation.current
+    LaunchedEffect(searchLocation) {
+        if (searchLocation?.anchor in navigationAdvancedGlassOptions) advanced = true
+        if (searchLocation?.anchor == "深色沿用浅色参数") onDarkChange(true)
+    }
     val g = if (dark) c.darkGlass ?: c.glass else c.glass
     val d = NavGlass()
     val showShadow = c.layout != NavLayout.DOCKED

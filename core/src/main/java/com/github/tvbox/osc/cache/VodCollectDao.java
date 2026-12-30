@@ -37,6 +37,12 @@ public interface VodCollectDao {
     @Query("select * from vodCollect where `sourceKey`=:sourceKey and `vodId`=:vodId")
     VodCollect getVodCollect(String sourceKey, String vodId);
 
+    @Query("UPDATE vodCollect SET name = :name WHERE id = :id")
+    int updateName(int id, String name);
+
+    @Query("UPDATE vodCollect SET name = :name, pic = :pic WHERE id = :id")
+    int updateMetadata(int id, String name, String pic);
+
     @Delete
     int delete(VodCollect record);
     

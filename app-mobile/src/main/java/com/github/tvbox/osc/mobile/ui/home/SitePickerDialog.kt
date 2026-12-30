@@ -417,11 +417,8 @@ fun SitePickerDialog(
             val isActive = target.key == activeKey
             val detail = buildString {
                 append("确定删除「${target.name}」吗？")
-                if (isLocalScript) {
-                    append("\n本地脚本文件将被直接删除，不可恢复。")
-                } else {
-                    append("\n此操作不可恢复。")
-                }
+                if (isLocalScript) append("\n本地托管的脚本文件也会一并移除。")
+                append("\n删除前会自动备份，可在接口配置中恢复。")
                 if (isActive && sites.size > 1) {
                     append("\n删除当前站源后，将自动切换到相邻站源。")
                 }
@@ -438,11 +435,15 @@ fun SitePickerDialog(
                             if (canManage) {
                                 onDelete(target.key)
                             } else {
-                                // 注入到当前接口的本地脚本：删记录+直接删文件，注入一并清
-                                LocalScriptSourceStore.deleteRecordByKey(target.key)
-                                ApiConfig.get().removeSource(target.key)
-                                removedKeys = removedKeys + target.key
-                                Toast.makeText(context, "已删除，脚本文件已直接删除", Toast.LENGTH_SHORT).show()
+                                // 注入到当前接口的本地脚本：先自动备份再删记录+文件，注入一并清；
+                                // 备份/删除失败时不移除站源、不报成功
+                                if (LocalScriptSourceStore.deleteRecordByKey(target.key)) {
+                                    ApiConfig.get().removeSource(target.key)
+                                    removedKeys = removedKeys + target.key
+                                    Toast.makeText(context, "已删除，删除前已自动备份", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "备份或删除失败，请检查存储权限和剩余空间", Toast.LENGTH_LONG).show()
+                                }
                             }
                         },
                     ) {

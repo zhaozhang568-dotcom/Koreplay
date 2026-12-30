@@ -891,7 +891,7 @@ private fun HeroActions(report: CacheReport?, busy: String?, onSmart: () -> Unit
             enabled = enabled,
             shape = RoundedCornerShape(14.dp),
             contentPadding = PaddingValues(horizontal = 12.dp),
-            modifier = Modifier.weight(1.3f).height(50.dp),
+            modifier = Modifier.weight(1.3f).height(50.dp).settingsSearchAnchor("智能清理"),
         ) {
             if (busy == "smart") {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = scheme.onPrimary)
@@ -908,7 +908,7 @@ private fun HeroActions(report: CacheReport?, busy: String?, onSmart: () -> Unit
             contentPadding = PaddingValues(horizontal = 12.dp),
             border = BorderStroke(1.dp, scheme.outlineVariant),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = accent),
-            modifier = Modifier.weight(1f).height(50.dp),
+            modifier = Modifier.weight(1f).height(50.dp).settingsSearchAnchor("自选清理"),
         ) {
             if (busy == "custom") {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = accent)
@@ -1153,7 +1153,7 @@ private fun CategoryCard(
     val scheme = MaterialTheme.colorScheme
     val look = lookOf(category.kind)
     val barColor = if (category.kind.protected) look.color.copy(alpha = 0.5f) else look.color
-    SettingsSurface(modifier) {
+    SettingsSurface(modifier.settingsSearchAnchor(look.title)) {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.alpha(if (category.kind.protected) 0.7f else 1f)) { SettingsIconTile(look.icon, look.color, 38.dp) }
@@ -1268,7 +1268,7 @@ private fun CategoryRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val look = lookOf(category.kind)
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().settingsSearchAnchor(look.title)) {
         Row(
             Modifier
                 .fillMaxWidth()

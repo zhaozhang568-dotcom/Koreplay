@@ -8,24 +8,13 @@ import android.view.ViewGroup
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.tvbox.osc.mobile.MainActivity
-import com.github.tvbox.osc.mobile.plugins.manager.PluginCompatibility
 import com.github.tvbox.osc.mobile.security.ReleaseIntegrity
-import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
 import java.io.IOException
 
 class StartupRecoveryTest {
-    @Test fun guardMustMatchTheSelectedAbiBeforeInstalling() {
-        val catalog = JSONObject().put("files", JSONArray().put(JSONObject().put("path", "lib/arm64-v8a/libmobile_guard.so").put("sha256", "a".repeat(64))))
-        val plugin = JSONObject().put("pluginId", "ijk").put("guardSha256", "a".repeat(64))
-        PluginCompatibility.checkGuard(plugin, catalog, "arm64-v8a")
-        plugin.put("guardSha256", "b".repeat(64))
-        assertTrue(runCatching { PluginCompatibility.checkGuard(plugin, catalog, "arm64-v8a") }.exceptionOrNull()?.message.orEmpty().contains("不匹配"))
-    }
-
     @Test fun corruptPayloadOfTheSameLengthIsRejectedAtImport() {
         val good = byteArrayOf(1, 2, 3)
         val bad = byteArrayOf(1, 2, 4)

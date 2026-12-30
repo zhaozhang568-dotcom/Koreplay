@@ -612,6 +612,11 @@ class DetailViewModel : ViewModel() {
                     ?: xml?.sourceKey?.takeIf { it.isNotBlank() } ?: sourceKey
                 val resolvedSourceName = if (resolvedSourceKey == sourceKey) sourceName
                     else sourceNameOf(resolvedSourceKey).ifBlank { sourceName }
+                val isPushSource = resolvedSourceKey == "push_fallback" ||
+                    sourceKey == "push_fallback" ||
+                    ApiConfig.get().getSource(resolvedSourceKey)?.isPush == true ||
+                    ApiConfig.get().getSource(sourceKey)?.isPush == true
+                val resolvedDisplayName = resolveVodDisplayName(video.name, openingItem?.name, isPushSource)
                 if (openingItem != null) {
                     recommendJob?.cancel()
                     searchJob?.cancel()
@@ -646,7 +651,11 @@ class DetailViewModel : ViewModel() {
 
                 // 收藏/历史记录用的完整 VodInfo，通过 setVideo 建立剧集表
                 historyFactory = {
-                    playbackHistoryInfo(video, resolvedSourceKey, vodId, openingItem?.name.orEmpty(), openingItem?.pic.orEmpty())
+                    playbackHistoryInfo(
+                        video, resolvedSourceKey, vodId,
+                        openingItem?.name.orEmpty(), openingItem?.pic.orEmpty(),
+                        isPushSource = isPushSource,
+                    )
                 }
                 lastVodInfo = historyFactory?.invoke()
                 val vId = video.id.orEmpty().ifEmpty { vodId }
@@ -691,9 +700,9 @@ class DetailViewModel : ViewModel() {
                     )
                     val identity = WorkIdentity(
                         tmdbId = tmdbInfo?.tmdbId?.toLong(),
-                        title = video.name.orEmpty().ifEmpty { openingItem?.name.orEmpty() },
+                        title = resolvedDisplayName,
                         year = video.year,
-                        season = seasonOf(video.name.orEmpty().ifEmpty { openingItem?.name.orEmpty() }),
+                        season = seasonOf(resolvedDisplayName),
                         movie = tmdbInfo?.isMovie == true,
                     )
                     val shared = withContext(Dispatchers.IO) { SharedHistoryStore.lookup(identity) }
@@ -729,7 +738,7 @@ class DetailViewModel : ViewModel() {
                         info = DetailInfo(
                             id = video.id.orEmpty().ifEmpty { vodId },
                             tid = video.tid.takeIf { it > 0 }?.toString().orEmpty(),
-                            name = video.name.orEmpty().ifEmpty { openingItem?.name.orEmpty() },
+                            name = resolvedDisplayName,
                             pic = video.pic.orEmpty().ifEmpty { openingItem?.pic.orEmpty() },
                             year = video.year,
                             area = video.area.orEmpty(),

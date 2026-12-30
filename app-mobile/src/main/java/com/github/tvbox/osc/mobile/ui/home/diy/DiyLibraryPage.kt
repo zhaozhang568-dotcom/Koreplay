@@ -94,6 +94,7 @@ import com.github.tvbox.osc.mobile.ui.home.rfw.RfwThemeStore
 import com.github.tvbox.osc.mobile.ui.settings.SettingsEmpty
 import com.github.tvbox.osc.mobile.ui.settings.SettingsTint
 import com.github.tvbox.osc.mobile.ui.settings.SettingsTopBar
+import com.github.tvbox.osc.mobile.ui.settings.settingsSearchAnchor
 import com.github.tvbox.osc.mobile.ui.settings.settingsAccent
 import com.github.tvbox.osc.mobile.ui.settings.settingsBorder
 import com.github.tvbox.osc.mobile.ui.settings.settingsIdleFill
@@ -179,7 +180,9 @@ fun DiyLibraryPage(
         SettingsTopBar("首页DIY", onBack) {
             IconButton(onClick = onPriority) { Icon(Icons.Rounded.SwapVert, "规则与优先级", tint = MaterialTheme.colorScheme.onSurface) }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.Add, "新建或导入", tint = MaterialTheme.colorScheme.onSurface) }
+                IconButton(onClick = { menu = true }, modifier = Modifier.settingsSearchAnchor("新建或导入")) {
+                    Icon(Icons.Rounded.Add, "新建或导入", tint = MaterialTheme.colorScheme.onSurface)
+                }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     MenuRow("新建主题", Icons.Rounded.NoteAdd) { menu = false; creating = true }
                     MenuRow("从文件导入", Icons.Rounded.FileOpen) { menu = false; importLauncher.launch(arrayOf("*/*")) }

@@ -256,7 +256,7 @@ fun SettingsFormField(
         tween(160), label = "fieldBorder",
     )
     val fill = if (focused) scheme.primary.copy(alpha = 0.05f) else scheme.onSurface.copy(alpha = 0.05f)
-    Column(modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth().settingsSearchAnchor(label)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 2.dp, bottom = 7.dp)) {
             Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = scheme.onSurface)
             if (required) Text(" *", fontSize = 13.sp, color = scheme.error)

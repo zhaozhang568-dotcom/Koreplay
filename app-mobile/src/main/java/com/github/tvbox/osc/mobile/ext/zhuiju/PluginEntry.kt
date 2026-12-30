@@ -58,6 +58,7 @@ import com.github.tvbox.osc.mobile.extension.DoubanDataSource
 import com.github.tvbox.osc.mobile.extension.ExtensionNavigator
 import com.github.tvbox.osc.mobile.extension.ExtensionPage
 import com.github.tvbox.osc.mobile.extension.ExtensionRegistry
+import com.github.tvbox.osc.mobile.extension.ExtensionSettingsSearchLink
 import com.github.tvbox.osc.mobile.extension.LocalExtensionNavigator
 import com.github.tvbox.osc.mobile.extension.MobileExtension
 import com.github.tvbox.osc.mobile.extension.NavTab
@@ -104,7 +105,10 @@ class PluginEntry : MobileExtension {
                 iconColor = SettingsTint.Amber,
                 value = { if (RecommendStore.enabled) "已启用" else "未启用" },
                 onClick = { it.openPage(ZhuijuPages.RECOMMEND_SETTING) },
-            ),
+            ).apply {
+                searchLinks = listOf("启用剧集推荐", "绑定站源", "启动时显示推荐页", "布局风格")
+                    .map { ExtensionSettingsSearchLink(it) }
+            },
         )
         registry.settingsEntry(
             SettingsEntry(
@@ -118,7 +122,11 @@ class PluginEntry : MobileExtension {
                     if (TraktAuth.isConnected) TraktAuth.user?.username?.takeIf { it.isNotBlank() } ?: "已连接 Trakt" else "未连接 Trakt"
                 },
                 onClick = { it.openPage(ZhuijuPages.SETTINGS) },
-            ),
+            ).apply {
+                searchLinks = listOf("用设备码连接", "粘贴授权链接", "立即同步", "上传本机追更", "断开连接", "Trakt 中转地址")
+                    .map { ExtensionSettingsSearchLink(it) } +
+                    ExtensionSettingsSearchLink("连接 Trakt", "追更同步 登录授权", anchor = "Trakt 账号")
+            },
         )
         registry.page(ExtensionPage(ZhuijuPages.RECOMMEND_SETTING) { onBack -> RecommendSettingScreen(onBack = onBack) })
 

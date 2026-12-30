@@ -57,6 +57,17 @@ class SettingsEntry(
     /** 右侧灰字，每次设置页重组时读取 */
     val value: () -> String? = { null },
     val onClick: (ExtensionNavigator) -> Unit,
+) {
+    /** Optional settings within this entry's page, indexed only when the extension is registered. */
+    var searchLinks: List<ExtensionSettingsSearchLink> = emptyList()
+}
+
+/** [anchor] identifies a setting on the page and [section] identifies an optional nested panel. */
+data class ExtensionSettingsSearchLink(
+    val title: String,
+    val keywords: String = "",
+    val anchor: String? = title,
+    val section: String? = null,
 )
 
 /** 扩展自己的整页，用 [ExtensionNavigator.openPage] 打开 */

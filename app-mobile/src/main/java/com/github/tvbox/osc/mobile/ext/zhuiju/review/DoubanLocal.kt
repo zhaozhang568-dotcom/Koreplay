@@ -796,6 +796,33 @@ object DoubanLocal {
         }
     }
 
+    /** 即将上映/播出（frodo /movie/coming_soon、/tv/coming_soon，subjects 数组） */
+    suspend fun comingSoon(kind: String, start: Int, count: Int): JSONObject {
+        val ep = if (kind == "movie") "movie" else "tv"
+        val st = start.coerceAtLeast(0)
+        val size = count.coerceAtLeast(1)
+        val payload = cached("coming:$ep:$st:$size", 900) {
+            val range = collectionRange(
+                "/$ep/coming_soon",
+                mapOf("sortby" to "hot"),
+                arrayKey = "subjects", start = st, count = size, type = ep,
+            )
+            val items = JSONArray()
+            val arr = range.rows
+            for (i in 0 until arr.length()) {
+                val raw = arr.optJSONObject(i) ?: continue
+                val item = normalizeHotItem(raw)
+                if (item.s("type").isEmpty()) item.put("type", ep)
+                if (item.s("year").isEmpty()) item.put("year", yearOf(raw.s("pubdate")))
+                if (item.s("id").isNotEmpty() && item.s("title").isNotEmpty()) items.put(item)
+            }
+            page(JSONObject().put("kind", ep), st, size, range.total, items, range.channel)
+                .put("hasMore", range.hasMore)
+        }
+        attachImdb(payload.a("items"))
+        return payload
+    }
+
     /** 探活：能拿到搜索建议就算通 */
     suspend fun ping(): Boolean = try {
         doubanJson("/search/suggestion", mapOf("q" to "test", "loc_id" to LOC_ID, "start" to 0, "count" to 1))

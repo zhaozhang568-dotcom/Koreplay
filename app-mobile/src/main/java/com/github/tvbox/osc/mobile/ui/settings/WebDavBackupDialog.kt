@@ -310,7 +310,10 @@ fun WebDavBackupDialog(onDismiss: () -> Unit) {
                 )
             }
 
-            SettingsFormChips { SettingsFormChip(Icons.Rounded.CloudSync, "测试连接", onClick = model::test) }
+            SettingsFormChips {
+                SettingsFormChip(Icons.Rounded.CloudSync, "测试连接", onClick = model::test,
+                    modifier = Modifier.settingsSearchAnchor("测试连接"))
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SettingsSecondaryButton(

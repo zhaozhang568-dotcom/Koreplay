@@ -50,6 +50,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +71,8 @@ import com.github.tvbox.osc.mobile.data.live.LiveConfigStore
 import com.github.tvbox.osc.mobile.ui.wallpaper.BaseThemeOverlay
 import com.github.tvbox.osc.mobile.ui.settings.SettingsBadge
 import com.github.tvbox.osc.mobile.ui.settings.ConfigSourceActions
+import com.github.tvbox.osc.mobile.ui.settings.LiveEditorSearchPanel
+import com.github.tvbox.osc.mobile.ui.settings.LocalSettingsSearchLocation
 import com.github.tvbox.osc.mobile.ui.settings.SettingsDivider
 import com.github.tvbox.osc.mobile.ui.settings.SettingsEmpty
 import com.github.tvbox.osc.mobile.ui.settings.SettingsIntro
@@ -97,6 +100,13 @@ fun LiveConfigScreen(onBack: () -> Unit, onSaved: () -> Unit) {
     val variantIndexes by LiveConfigStore.variantIndexes.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<LiveConfigEntry?>(null) }
     var showEditor by remember { mutableStateOf(false) }
+    val searchLocation = LocalSettingsSearchLocation.current
+    LaunchedEffect(searchLocation) {
+        if (searchLocation?.section == LiveEditorSearchPanel) {
+            editing = configs.find { it.id == currentId } ?: configs.firstOrNull()
+            showEditor = true
+        }
+    }
     var deleting by remember { mutableStateOf<LiveConfigEntry?>(null) }
     val expanded = remember { mutableStateOf(setOf<String>()) }
 
@@ -374,7 +384,10 @@ private fun LiveConfigEditor(
     var ua by remember { mutableStateOf(original?.ua.orEmpty()) }
     var epg by remember { mutableStateOf(original?.epg.orEmpty()) }
     var logo by remember { mutableStateOf(original?.logo.orEmpty()) }
-    var advanced by remember { mutableStateOf(original != null && (original.ua + original.epg + original.logo).isNotBlank()) }
+    val showAdvanced = LocalSettingsSearchLocation.current?.section == LiveEditorSearchPanel
+    var advanced by remember {
+        mutableStateOf(showAdvanced || original != null && (original.ua + original.epg + original.logo).isNotBlank())
+    }
     var saving by remember { mutableStateOf(false) }
     var urlError by remember { mutableStateOf<String?>(null) }
 

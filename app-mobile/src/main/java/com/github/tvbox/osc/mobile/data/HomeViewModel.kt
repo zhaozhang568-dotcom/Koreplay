@@ -412,7 +412,10 @@ class HomeViewModel : ViewModel() {
                     ok to LocalScriptSourceStore.records().size
                 }
             }
-            if (!deleted) return@launch
+            if (!deleted) {
+                _actionMessage.value = "无法备份或删除站源，请检查存储权限和剩余空间"
+                return@launch
+            }
 
             if (remainingCount == 0) {
                 val aggregateUrl = LocalScriptSourceStore.aggregateApi()

@@ -34,6 +34,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.github.tvbox.osc.mobile.ui.settings.settingsSearchAnchor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -194,7 +195,7 @@ internal fun ProSwitchRow(
 ) {
     if (com.github.tvbox.osc.mobile.ui.theme.isModernUi()) {
         val palette = com.github.tvbox.osc.mobile.ui.modern.modernPalette()
-        Row(Modifier.fillMaxWidth().height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(50.dp).settingsSearchAnchor(title), verticalAlignment = Alignment.CenterVertically) {
             Text(text = title, color = palette.label, fontSize = 16.sp, modifier = Modifier.weight(1f))
             com.github.tvbox.osc.mobile.ui.modern.ModernSwitch(checked = checked, onCheckedChange = onChange)
         }
@@ -203,6 +204,7 @@ internal fun ProSwitchRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .settingsSearchAnchor(title)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -242,7 +244,7 @@ internal fun ProSettingSlider(
     val palette = com.github.tvbox.osc.mobile.ui.modern.modernPalette()
     val modernTrack = palette.fillStrong
     val modernAccent = palette.accent
-    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+    Column(Modifier.fillMaxWidth().settingsSearchAnchor(label).padding(top = 6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (modern) {
                 // 现代：标题在左、当前值在右（次要色），「重置」是小胶囊

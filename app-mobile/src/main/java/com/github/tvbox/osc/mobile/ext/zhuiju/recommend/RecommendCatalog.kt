@@ -6,9 +6,12 @@ import com.github.tvbox.osc.mobile.tmdb.TmdbItem
 import com.github.tvbox.osc.mobile.tmdb.TmdbListResponse
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import org.json.JSONArray
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withPermit
 
 /** 一级页差异化影院版式（纯净画面，零角标贴纸） */
 enum class ShelfStyle {
@@ -55,11 +58,26 @@ sealed class ShelfSource {
         val secondaryForm: String = "综艺",
     ) : ShelfSource()
 
+    /** 豆瓣多榜合并（国外热播无 Key 兜底：欧美/日/韩榜 + 泰剧标签，轮询穿插） */
+    data class DoubanMulti(
+        val collections: List<String>,
+        val recommendTags: String? = null,
+    ) : ShelfSource()
+
+    /** 即将上映混合源：国外走 TMDB Discover（未来日期），国产走豆瓣待映榜 */
+    object UpcomingMixed : ShelfSource()
+
+    /** 动漫播出表：Bangumi 每日放送，按星期分组，按日期分页 */
+    object BangumiCalendar : ShelfSource()
+
+    /** 剧集播出表：TMDB Discover 按播出日期筛（air_date），按日期分页 */
+    object TvSchedule : ShelfSource()
+
     val needsTmdb: Boolean
         get() = when (this) {
-            is Douban, is DoubanDoulist, is DoubanRecommend, is DomesticPlatform -> false
+            is Douban, is DoubanDoulist, is DoubanRecommend, is DomesticPlatform, is DoubanMulti, is BangumiCalendar -> false
             is Company -> doubanFallbackTag == null
-            is Trending, is Discover -> true
+            is Trending, is Discover, is UpcomingMixed, is TvSchedule -> true
         }
 }
 
@@ -207,6 +225,81 @@ object RecommendCatalog {
                 tag = "豆瓣热剧",
             )
         }
+
+    // ─── 模块 3.5：国外热播（与国产热播对称，排除中文原声；未配 TMDB 时回退豆瓣欧美榜） ───
+
+    val foreignSpotlight: ShelfDef
+        get() = if (tmdbReady) {
+            ShelfDef(
+                key = "tmdb_foreign",
+                title = "国外热播",
+                subtitle = "热门海外剧集 · 宽幕剧照",
+                accent = 0xFF4FA3FF,
+                style = ShelfStyle.STORY_STILL,
+                archetype = ShelfArchetype.WIDESCREEN_GALLERY,
+                source = ShelfSource.Discover(
+                    isMovie = false,
+                    filters = mapOf(
+                        "without_original_language" to "zh",
+                        "without_genres" to "16,10764,10767",
+                        "sort_by" to "popularity.desc",
+                    ),
+                ),
+                tag = "海外热剧",
+            )
+        } else {
+            ShelfDef(
+                key = "db_tv_foreign",
+                title = "国外热播",
+                subtitle = "豆瓣实时海外口碑",
+                accent = 0xFF4FA3FF,
+                style = ShelfStyle.PURE_POSTER,
+                archetype = ShelfArchetype.DOUBAN_GALLERY,
+                source = ShelfSource.DoubanMulti(
+                    collections = listOf(DoubanHotApi.american, DoubanHotApi.japanese, DoubanHotApi.korean),
+                    recommendTags = "电视剧,泰国",
+                ),
+                tag = "豆瓣海外",
+            )
+        }
+
+    // ─── 模块 3.6：即将上映（豆瓣国内/全球电影待映榜 + 剧集待播榜合并） ───
+
+    val upcoming: ShelfDef
+        get() = ShelfDef(
+            key = "upcoming_mixed",
+            title = "即将上映",
+            subtitle = if (tmdbReady) "国外 TMDB · 国产豆瓣待映" else "豆瓣待映电影与待播剧集",
+            accent = 0xFFFF5A76,
+            style = ShelfStyle.PURE_POSTER,
+            archetype = ShelfArchetype.DOUBAN_GALLERY,
+            source = ShelfSource.UpcomingMixed,
+            tag = "敬请期待",
+        )
+
+    // ─── 每日播出表：剧集走 TMDB 日期筛选（没配 Key 不显示），动漫走 Bangumi 每日放送（独立显示） ───
+
+    val tvSchedule = ShelfDef(
+        key = "tv_schedule",
+        title = "剧集播出表",
+        subtitle = "TMDB 每日更新 · 点星期切换",
+        accent = 0xFF35C4B5,
+        style = ShelfStyle.PURE_POSTER,
+        archetype = ShelfArchetype.DOUBAN_GALLERY,
+        source = ShelfSource.TvSchedule,
+        tag = "每日更新",
+    )
+
+    val animeSchedule = ShelfDef(
+        key = "anime_schedule",
+        title = "动漫播出表",
+        subtitle = "Bangumi 每日放送 · 点星期切换",
+        accent = 0xFFFF8FB3,
+        style = ShelfStyle.PURE_POSTER,
+        archetype = ShelfArchetype.DOUBAN_GALLERY,
+        source = ShelfSource.BangumiCalendar,
+        tag = "每日放送",
+    )
 
     // ─── 模块 4：热播综艺（豆瓣实时热门真人秀与晚会，原生 2:3 完整海报） ───
 
@@ -566,8 +659,12 @@ object RecommendCatalog {
         if (tmdbReady) add(trendTvShowcase)
         add(hotMovies)
         add(domesticSpotlight)
+        add(foreignSpotlight)
+        add(upcoming)
+        if (tmdbReady) add(tvSchedule)
         add(hotVariety)
         add(hotAnime)
+        add(animeSchedule)
         add(hotDonghua)
     }
 
@@ -577,6 +674,8 @@ object RecommendCatalog {
         pageSize: Int = 18,
         withLogo: Boolean = false,
         logoLimit: Int = 8,
+        scheduleDay: Int? = null,
+        preview: Boolean = false,
     ): ShelfPage? = try {
         when (val src = shelf.source) {
             is ShelfSource.Douban -> {
@@ -637,6 +736,10 @@ object RecommendCatalog {
             }
             is ShelfSource.Company -> loadCompany(src, page, pageSize, withLogo, logoLimit)
             is ShelfSource.DomesticPlatform -> loadDomesticPlatform(src, page, pageSize, withLogo)
+            is ShelfSource.DoubanMulti -> loadDoubanMulti(src, page, pageSize, withLogo, preview)
+            is ShelfSource.UpcomingMixed -> loadUpcomingMixed(page, pageSize, withLogo, preview)
+            is ShelfSource.BangumiCalendar -> loadBangumiCalendar(page, pageSize, scheduleDay ?: 0)
+            is ShelfSource.TvSchedule -> loadTvSchedule(page, pageSize, withLogo, scheduleDay)
         }
     } catch (e: CancellationException) {
         throw e
@@ -699,6 +802,252 @@ object RecommendCatalog {
         val hasMore = (movies != null && page + 1 < minOf(movies.totalPages, TMDB_MAX_PAGE)) ||
             (tvs != null && page + 1 < minOf(tvs.totalPages, TMDB_MAX_PAGE))
         ShelfPage(finalItems, hasMore)
+    }
+
+    private val weekdayNames = listOf("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
+
+    private suspend fun loadTvSchedule(page: Int, pageSize: Int, withLogo: Boolean, scheduleDay: Int?): ShelfPage? {
+        if (!tmdbReady || page !in 0 until TMDB_MAX_PAGE) return null
+        val dayOffset = scheduleDay ?: 0
+        val date = java.time.LocalDate.now().plusDays(dayOffset.toLong())
+        val result = TmdbApi.discover(false, mapOf(
+            "air_date.gte" to date.toString(),
+            "air_date.lte" to date.toString(),
+            "timezone" to java.time.ZoneId.systemDefault().id,
+        ), page + 1)
+        val allResults = result.results
+        val hasMore = page + 1 < minOf(result.totalPages, TMDB_MAX_PAGE)
+        val label = when (dayOffset) {
+            0 -> "今天更新"
+            1 -> "明天更新"
+            else -> "${weekdayNames[java.time.LocalDate.now().plusDays(dayOffset.toLong()).dayOfWeek.value - 1]}更新"
+        }
+        val base = allResults.filter { it.posterPath != null }.distinctBy { it.id }
+            .map { fromTmdb(it, false).copy(subTitle = label) }
+        if (scheduleDay == null) return ShelfPage(base.take(pageSize), hasMore || base.size > pageSize)
+        // 补最新一季年份 + 当天季集数（S/E），限并发，失败保留原条目
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
+        val enriched = coroutineScope {
+            base.map { item ->
+                async {
+                    gate.withPermit {
+                        val tid = item.tmdbId ?: return@withPermit item
+                        val detail = runCatching { TmdbApi.detailSupplement("/tv/$tid", emptyMap()) }.getOrNull()
+                            ?: return@withPermit item
+                        val ep = listOfNotNull(
+                            detail.optJSONObject("next_episode_to_air"),
+                            detail.optJSONObject("last_episode_to_air"),
+                        ).firstOrNull { it.optString("air_date") == date.toString() }
+                            ?: return@withPermit item
+                        val seasonNo = ep.optInt("season_number")?.takeIf { it > 0 }
+                        val epNo = ep.optInt("episode_number")?.takeIf { it > 0 }
+                        val seasons = detail.optJSONArray("seasons")
+                        var seasonYear: String? = null
+                        if (seasons != null) {
+                            for (i in 0 until seasons.length()) {
+                                val s = seasons.optJSONObject(i) ?: continue
+                                if (seasonNo != null && s.optInt("season_number") == seasonNo) {
+                                    seasonYear = s.optString("air_date").take(4).ifEmpty { null }
+                                }
+                            }
+                        }
+                        // 同一天多集显示范围，如 S24E1-E2
+                        var epStart = epNo
+                        var epEnd = epNo
+                        if (seasonNo != null && epNo != null) {
+                            val seasonDetail = runCatching {
+                                TmdbApi.detailSupplement("/tv/$tid/season/$seasonNo", emptyMap())
+                            }.getOrNull()
+                            val eps = seasonDetail?.optJSONArray("episodes")
+                            if (eps != null) {
+                                val target = date.toString()
+                                for (i in 0 until eps.length()) {
+                                    val e = eps.optJSONObject(i) ?: continue
+                                    if (e.optString("air_date") == target) {
+                                        val n = e.optInt("episode_number")
+                                        if (n > (epEnd ?: 0)) epEnd = n
+                                        if (n in 1 until (epStart ?: Int.MAX_VALUE)) epStart = n
+                                    }
+                                }
+                            }
+                        }
+                        val se = if (seasonNo != null && epNo != null) {
+                            if (epEnd != null && epStart != null && epEnd > epStart) "S${seasonNo}E$epStart-E$epEnd" else "S${seasonNo}E$epNo"
+                        } else null
+                        item.copy(
+                            year = seasonYear ?: ep.optString("air_date").take(4).ifEmpty { null } ?: item.year,
+                            subTitle = label,
+                            episodesInfo = se,
+                        )
+                    }
+                }
+            }.awaitAll()
+        }
+        val finalItems = if (withLogo) enrichTmdbArtwork(enriched, 8) else enriched
+        return ShelfPage(finalItems, hasMore)
+    }
+
+    private suspend fun loadBangumiCalendar(chunk: Int, pageSize: Int, dayOffset: Int): ShelfPage? {
+        val date = java.time.LocalDate.now().plusDays(dayOffset.toLong())
+        val weekdayId = date.dayOfWeek.value // 1=周一 … 7=周日，与 Bangumi 一致
+        val calendar = BangumiWeek.load() ?: return null
+        val days = calendar.days
+        var items: JSONArray? = null
+        for (i in 0 until days.length()) {
+            val day = days.optJSONObject(i) ?: continue
+            if (day.optJSONObject("weekday")?.optInt("id") == weekdayId) {
+                items = day.optJSONArray("items")
+                break
+            }
+        }
+        val arr = items ?: return null
+        val label = when (dayOffset) {
+            0 -> "今天放送"
+            1 -> "明天放送"
+            else -> "${weekdayNames[weekdayId - 1]}放送"
+        }
+        val parsed = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+            .filter { it.optJSONObject("images") != null }
+            .sortedByDescending { it.optJSONObject("collection")?.optInt("doing") ?: 0 }
+            .map { obj ->
+                val title = obj.optString("name_cn").ifEmpty { obj.optString("name") }
+                val poster = calendar.poster(obj.optJSONObject("images")?.optString("large").orEmpty())
+                RecommendItem(
+                    id = "bangumi_${obj.optInt("id")}",
+                    type = "tv",
+                    mediaType = "bangumi",
+                    title = title,
+                    year = obj.optString("air_date").take(4).ifEmpty { null },
+                    posterPath = poster,
+                    backdropPath = poster,
+                    rating = obj.optJSONObject("rating")?.optDouble("score")?.takeIf { it > 0 },
+                    subTitle = label,
+                    description = obj.optString("summary").ifEmpty { null },
+                    originalName = obj.optString("name").ifEmpty { null },
+                )
+            }
+        if (parsed.isEmpty()) return null
+        val size = if (pageSize > 0) pageSize else 24
+        val from = chunk * size
+        if (from >= parsed.size) return null
+        return ShelfPage(parsed.drop(from).take(size), from + size < parsed.size)
+    }
+
+    /** 点开动漫表条目时才匹配这一部：配 Key 走 TMDB，没配走豆瓣，失败返回原条目 */
+    suspend fun matchBangumiItem(item: RecommendItem): RecommendItem {
+        val matched = runCatching {
+            com.github.tvbox.osc.mobile.ext.zhuiju.review.DoubanLocal
+                .search(item.title, item.year, false, 1)
+                .optJSONObject("matched")
+        }.getOrNull()
+        val doubanId = matched?.optString("id").orEmpty()
+        if (doubanId.isEmpty() && !TmdbApi.isConfigured) return item
+        if (TmdbApi.isConfigured) {
+            val mapped = runCatching {
+                DoubanHotMapper.map(
+                    DoubanHotItem(
+                        id = doubanId.ifEmpty { item.id },
+                        type = matched?.optString("type").orEmpty().ifEmpty { "tv" },
+                        title = item.title,
+                        originalTitle = item.originalName.orEmpty(),
+                        year = item.year.orEmpty(),
+                        poster = item.fullPosterPath,
+                        rating = item.rating ?: 0.0,
+                    ),
+                )
+            }.getOrNull()
+            if (mapped?.tmdbId != null) return mapped.copy(subTitle = item.subTitle)
+        }
+        return if (doubanId.isEmpty()) item else item.copy(doubanId = doubanId)
+    }
+
+    /** 即将上映：国外电影/剧集走 TMDB Discover 未来日期，国产走豆瓣待映榜，轮询穿插 */
+    private suspend fun loadUpcomingMixed(
+        page: Int,
+        pageSize: Int,
+        withLogo: Boolean,
+        preview: Boolean,
+    ): ShelfPage? = coroutineScope {
+        val today = java.time.LocalDate.now()
+        val until = today.plusMonths(12)
+        val per = if (tmdbReady) (pageSize + 3) / 4 else (pageSize + 1) / 2
+        val movieJob = async {
+            if (!tmdbReady || page >= TMDB_MAX_PAGE) return@async null
+            runCatching {
+                val response = TmdbApi.discover(
+                    isMovie = true,
+                    filters = mapOf(
+                        "without_original_language" to "zh",
+                        "primary_release_date.gte" to today.toString(),
+                        "primary_release_date.lte" to until.toString(),
+                        "sort_by" to "popularity.desc",
+                    ),
+                    page = page + 1,
+                )
+                ShelfPage(response.results.filter { it.posterPath != null }.map { fromTmdb(it, true) },
+                    page + 1 < minOf(response.totalPages, TMDB_MAX_PAGE))
+            }.getOrNull()
+        }
+        val tvJob = async {
+            if (!tmdbReady || page >= TMDB_MAX_PAGE) return@async null
+            runCatching {
+                val response = TmdbApi.discover(
+                    isMovie = false,
+                    filters = mapOf(
+                        "without_original_language" to "zh",
+                        "without_genres" to "10764,10767",
+                        "first_air_date.gte" to today.toString(),
+                        "first_air_date.lte" to until.toString(),
+                        "sort_by" to "popularity.desc",
+                    ),
+                    page = page + 1,
+                )
+                ShelfPage(response.results.filter { it.posterPath != null }.map { fromTmdb(it, false) },
+                    page + 1 < minOf(response.totalPages, TMDB_MAX_PAGE))
+            }.getOrNull()
+        }
+        val domesticMovieJob = async {
+            DoubanHotApi.fetchComingSoon("movie", start = page * per, count = per)
+                ?.let { ShelfPage(DoubanHotMapper.mapAll(it.items, withLogo = withLogo), it.hasMore) }
+        }
+        val domesticTvJob = async {
+            DoubanHotApi.fetchComingSoon("tv", start = page * per, count = per)
+                ?.let { ShelfPage(DoubanHotMapper.mapAll(it.items, withLogo = withLogo), it.hasMore) }
+        }
+        val pages = listOf(movieJob.await(), tvJob.await(), domesticMovieJob.await(), domesticTvJob.await())
+        if (pages.all { it == null }) return@coroutineScope null
+        val lists = pages.map { it?.items.orEmpty() }
+        val merged = mergeShelfRows(lists, if (preview) pageSize else Int.MAX_VALUE) {
+            it.id
+        }
+        val finalItems = if (withLogo) enrichTmdbArtwork(merged, 8) else merged
+        ShelfPage(finalItems, pages.any { it?.hasMore == true })
+    }
+
+    /** 豆瓣多榜合并：各榜并发拉取后轮询穿插去重，任一榜失败不拖垮整页 */
+    private suspend fun loadDoubanMulti(
+        src: ShelfSource.DoubanMulti,
+        page: Int,
+        pageSize: Int,
+        withLogo: Boolean,
+        preview: Boolean,
+    ): ShelfPage? = coroutineScope {
+        val sources = src.collections.size + if (src.recommendTags != null) 1 else 0
+        if (sources == 0) return@coroutineScope null
+        val per = (pageSize + sources - 1) / sources
+        val jobs = src.collections.map { collection ->
+            async { DoubanHotApi.fetch(collection, start = page * per, count = per) }
+        } + listOfNotNull(src.recommendTags?.let { tags ->
+            async { DoubanHotApi.fetchRecommend("tv", tags, "R", start = page * per, count = per) }
+        })
+        val pages = jobs.awaitAll()
+        if (pages.all { it == null }) return@coroutineScope null
+        val lists = pages.map { it?.items.orEmpty() }
+        val merged = mergeShelfRows(lists, if (preview) pageSize else Int.MAX_VALUE) {
+            it.id.takeIf { id -> id.isNotEmpty() && it.poster.isNotEmpty() }
+        }
+        val mapped = DoubanHotMapper.mapAll(merged, withLogo = withLogo)
+        ShelfPage(mapped, pages.any { it?.hasMore == true })
     }
 
     /** 国内五大流媒体平台：实时汇聚「2026 最新上线 + 平台经典热播 + 综艺/国漫」 */
@@ -829,5 +1178,19 @@ private object TmdbGenres {
         if (ids.isNullOrEmpty()) return null
         val names = ids.mapNotNull { map[it] }.distinct().take(3)
         return names.takeIf { it.isNotEmpty() }?.joinToString(" / ")
+    }
+}
+
+// Only previews may truncate a batch. The gallery advances all upstream cursors together.
+internal fun <T : Any> mergeShelfRows(rows: List<List<T>>, limit: Int, key: (T) -> String?): List<T> {
+    val seen = HashSet<String>()
+    return buildList {
+        for (index in 0 until (rows.maxOfOrNull { it.size } ?: 0)) {
+            for (row in rows) {
+                if (size >= limit) return@buildList
+                val item = row.getOrNull(index) ?: continue
+                if (seen.add(key(item) ?: continue)) add(item)
+            }
+        }
     }
 }

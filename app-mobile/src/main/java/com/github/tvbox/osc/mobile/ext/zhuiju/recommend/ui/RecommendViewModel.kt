@@ -1,5 +1,6 @@
 package com.github.tvbox.osc.mobile.ext.zhuiju.recommend.ui
 
+import com.github.tvbox.osc.mobile.ext.zhuiju.recommend.ShelfSource
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withPermit
 
 class RecommendViewModel : ViewModel() {
 
@@ -85,39 +87,45 @@ class RecommendViewModel : ViewModel() {
             bannerIndex = 0
             bannerLoading = false
 
-            preloadEntryBackdrops(compList + studioList)
-
             val heroKeys = bannerKeysOf(bannerItems)
             var okCount = if (bannerItems.isNotEmpty()) 1 else 0
             okCount += loadBatch(mods, heroKeys)
             okCount += loadBatch(decks, emptySet())
             okCount += loadBatch(theaters, emptySet())
 
+            // 厂牌背景图最后再拉，不和主板块抢请求
+            preloadEntryBackdrops(compList + studioList)
+
             if (okCount == 0) hotError = "暂时无法连接豆瓣与 TMDB，请检查网络后重试"
         }
     }
 
     private suspend fun loadBatch(targets: List<ShelfDef>, heroKeys: Set<String>): Int {
+        // 显示顺序不变（界面按板块列表排），请求分批并发：同时最多 4 个板块，
+        // 谁先拉完谁先显示，不等前面慢的板块拖住后面
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
         var loaded = 0
-        targets.chunked(3).forEach { batch ->
-            val pages = batch.map { def ->
-                viewModelScope.async {
-                    val needLogos = def.style == ShelfStyle.LOGO_BACKDROP
-                    val size = if (def.style == ShelfStyle.FAN_DECK) 5 else 14
-                    def to RecommendCatalog.load(def, pageSize = size, withLogo = needLogos, logoLimit = 8)
-                }
-            }.awaitAll()
-            val next = sectionItems.toMutableMap()
-            pages.forEach { (def, page) ->
-                if (page != null) {
-                    loaded++
-                    next[def.key] = when (def.style) {
-                        ShelfStyle.FAN_DECK -> page.items
-                        else -> excludeItems(page.items, heroKeys).ifEmpty { page.items }
+        kotlinx.coroutines.coroutineScope {
+            targets.map { def ->
+                async {
+                    gate.withPermit {
+                        val needLogos = def.style == ShelfStyle.LOGO_BACKDROP
+                        val size = if (def.style == ShelfStyle.FAN_DECK) 5 else 14
+                        val page = RecommendCatalog.load(def, preview = true, pageSize = size, withLogo = needLogos, logoLimit = 8)
+                        if (page != null) {
+                            loaded++
+                            val next = sectionItems.toMutableMap()
+                            next[def.key] = when (def.style) {
+                                ShelfStyle.FAN_DECK -> page.items
+                                else -> excludeItems(page.items, heroKeys).ifEmpty { page.items }
+                            }
+                            sectionItems = next
+                        } else if (def.source is ShelfSource.BangumiCalendar) {
+                            sectionItems = sectionItems + (def.key to emptyList())
+                        }
                     }
                 }
-            }
-            sectionItems = next
+            }.awaitAll()
         }
         return loaded
     }

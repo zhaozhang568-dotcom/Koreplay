@@ -165,7 +165,9 @@ import com.github.tvbox.osc.mobile.ui.home.YingshicheFirstLetterPrefs
 import com.github.tvbox.osc.mobile.ui.settings.ApiConfigScreen
 import com.github.tvbox.osc.mobile.ui.settings.ApiPickerDialog
 import com.github.tvbox.osc.mobile.ui.settings.AboutDialog
+import com.github.tvbox.osc.mobile.ui.settings.LocalSettingsSearchLocation
 import com.github.tvbox.osc.mobile.ui.settings.SettingsScreen
+import com.github.tvbox.osc.mobile.ui.settings.SettingsSearchLocation
 import com.github.tvbox.osc.mobile.ui.live.LiveConfigScreen
 import com.github.tvbox.osc.mobile.ui.live.LiveScreen
 import com.github.tvbox.osc.mobile.ui.theme.GlassBase
@@ -271,7 +273,13 @@ private class Tab private constructor(
     }
 }
 
-private enum class Page { Tabs, Detail, ApiList, LiveConfig, TmdbConfig, TmdbSourceMatch, Extension, SpecialSources, ThemeSetting, RfwTheme, NavigationSetting, DanmakuStyleSetting, PlaybackSetting, AiSubtitle, EpisodeRuleSetting, WallpaperSetting, Changelog, Sponsors, CacheManage, Downloads, LogSettings, BackupSync, WallpaperLibrary, NodeWebview, Search, Favorite, History, SourceFolder }
+internal enum class Page { Tabs, Detail, ApiList, LiveConfig, TmdbConfig, TmdbSourceMatch, Extension, SpecialSources, ThemeSetting, RfwTheme, NavigationSetting, DanmakuStyleSetting, PlaybackSetting, AiSubtitle, EpisodeRuleSetting, WallpaperSetting, Changelog, Sponsors, CacheManage, Downloads, LogSettings, BackupSync, WallpaperLibrary, NodeWebview, Search, Favorite, History, SourceFolder }
+
+private data class SettingsSearchNavigation(
+    val page: Page,
+    val location: SettingsSearchLocation,
+    val extensionId: String? = null,
+)
 
 /** TMDB 页面栈：Detail 可叠加 Person/Season/新 Detail */
 internal sealed interface TmdbRoute {
@@ -286,24 +294,54 @@ internal sealed interface TmdbRoute {
     data class Season(val tvId: Int, val seasonNumber: Int, val tvName: String?) : TmdbRoute
 }
 
+internal enum class FavoriteTmdbRoute {
+    /** 直接进入普通 VOD 详情页 */
+    OpenVod,
+    /** 走 TmdbNavigator.resolve（已保存匹配秒开，未保存则按片名自动匹配） */
+    Resolve,
+    /** 推送视频尚未匹配且仍是默认占位标题：直接弹手动搜索 TMDB / 直接播放 */
+    PromptPushSearch,
+}
+
+internal fun favoriteTmdbRoute(
+    item: VodItem,
+    tmdbConfigured: Boolean,
+    integrationEnabled: Boolean,
+    sourceMatchEnabled: Boolean,
+    isPushSource: Boolean,
+    hasSavedMatch: Boolean = false,
+    allowMatchPrompt: Boolean = true,
+): FavoriteTmdbRoute {
+    if (!tmdbConfigured || !integrationEnabled || !sourceMatchEnabled) return FavoriteTmdbRoute.OpenVod
+    if (item.id.isBlank() || item.id.contains("msearch:")) return FavoriteTmdbRoute.OpenVod
+    if (!isPushSource) return FavoriteTmdbRoute.Resolve
+    if (hasSavedMatch) return FavoriteTmdbRoute.Resolve
+    if (!com.github.tvbox.osc.mobile.data.isGenericPushTitle(item.name)) return FavoriteTmdbRoute.Resolve
+    return if (allowMatchPrompt) FavoriteTmdbRoute.PromptPushSearch else FavoriteTmdbRoute.OpenVod
+}
+
 internal fun shouldResolveFavoriteTmdb(
     item: VodItem,
     tmdbConfigured: Boolean,
     integrationEnabled: Boolean,
     sourceMatchEnabled: Boolean,
     isPushSource: Boolean,
-): Boolean = tmdbConfigured &&
-    integrationEnabled &&
-    sourceMatchEnabled &&
-    !isPushSource &&
-    item.id.isNotBlank() &&
-    !item.id.contains("msearch:")
+): Boolean = favoriteTmdbRoute(
+    item = item,
+    tmdbConfigured = tmdbConfigured,
+    integrationEnabled = integrationEnabled,
+    sourceMatchEnabled = sourceMatchEnabled,
+    isPushSource = isPushSource,
+    hasSavedMatch = false,
+    allowMatchPrompt = false,
+) == FavoriteTmdbRoute.Resolve
 
 internal suspend fun HistoryItem.inlineResumeRoute(item: VodItem): TmdbRoute.Detail? {
     if (!TmdbStore.inlinePlaybackActive || item.id.isBlank() || item.id.contains("msearch:")) return null
     if (historyApi != RoomDataManger.currentHistoryApi()) return null
     val source = com.github.tvbox.osc.api.ApiConfig.get().getSource(item.sourceKey) ?: return null
-    if (source.isPush || source.key == "push_fallback") return null
+    val isPushSource = source.isPush || source.key == "push_fallback"
+    if (isPushSource && TmdbStore.getSavedMatch(item.sourceKey, item.id) == null) return null
     val match = TmdbNavigator.resolve(item.name, item.sourceKey, item.id) as? TmdbNavAction.OpenTmdb ?: return null
     return TmdbRoute.Detail(
         match.tmdbId, match.isMovie, TmdbVodRef(item.sourceKey, item.id, item.name, item.pic),
@@ -372,6 +410,7 @@ fun MobileRoot() {
     }
 
     var page by remember { mutableStateOf(Page.Tabs) }
+    var settingsSearchNavigation by remember { mutableStateOf<SettingsSearchNavigation?>(null) }
     // 每页的 rememberSaveable 状态（列表滚动位置等）：切换 page 后是否保留记忆。
     // 页面用 when(page) 手写栈，返回上一级时 composable 会离开组合再重建，
     // 没有这个 holder 的话上一页的 rememberLazyListState / rememberScrollState 全部丢失、回到顶部。
@@ -401,6 +440,14 @@ fun MobileRoot() {
     LaunchedEffect(tab.key) { Hawk.put("navigationLastTab", tab.key) }
     // 扩展登记的整页（设置项打开的配置页等）
     var extensionPage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(page, extensionPage) {
+        val target = settingsSearchNavigation
+        if (target != null && (target.page != page || target.extensionId != null && target.extensionId != extensionPage)) {
+            settingsSearchNavigation = null
+        }
+    }
+    fun settingsParent(parent: Page): Page =
+        if (settingsSearchNavigation?.page == page) Page.Tabs else parent
     var liveFullscreen by remember { mutableStateOf(false) }
     /** 首页主题打开了二级分类页：这时不显示底部导航 */
     var homeSubPage by remember { mutableStateOf(false) }
@@ -477,9 +524,11 @@ fun MobileRoot() {
     var tmdbPlotVisible by remember { mutableStateOf(false) }
     var tmdbMatchLoading by remember { mutableStateOf<String?>(null) }
     var tmdbMatchFailed by remember { mutableStateOf<TmdbNavAction.MatchFailed?>(null) }
+    var tmdbMatchFailedIsPushPrompt by remember { mutableStateOf(false) }
     var tmdbPendingItem by remember { mutableStateOf<VodItem?>(null) }
     var tmdbNetworkError by remember { mutableStateOf<TmdbNavAction.NetworkError?>(null) }
     var tmdbEditMatchFor by remember { mutableStateOf<TmdbRoute.Detail?>(null) }
+    var favoriteTmdbTarget by remember { mutableStateOf<com.github.tvbox.osc.mobile.data.FavoriteItem?>(null) }
     var personSheet by remember { mutableStateOf<Pair<Int, String?>?>(null) }
     // 简介超链接的分类页：站源 + 链接
     var vodLinkCategory by remember { mutableStateOf<Pair<String, com.github.tvbox.osc.mobile.ui.detail.VodLinkSpan>?>(null) }
@@ -766,7 +815,7 @@ fun MobileRoot() {
     }
 
     // 输入链接后自动交给当前接口的推送解析器，没有解析器时使用内置播放。
-    fun playPush(content: String) {
+    fun playPush(content: String, customName: String = "") {
         val value = content.trim()
         if (value.isEmpty()) {
             Toast.makeText(context, "请输入播放链接或分享内容", Toast.LENGTH_SHORT).show()
@@ -778,7 +827,9 @@ fun MobileRoot() {
             return
         }
         openPlaybackItem(VodItem(
-            id = value, name = "推送播放", pic = "", note = "", year = 0,
+            id = value,
+            name = customName.trim().ifBlank { com.github.tvbox.osc.mobile.data.DEFAULT_PUSH_TITLE },
+            pic = "", note = "", year = 0,
             type = "", area = "", sourceKey = com.github.tvbox.osc.api.ApiConfig.get().pushSourceBean.key, tag = "",
         ))
     }
@@ -932,34 +983,62 @@ fun MobileRoot() {
             } else if (stillOnEntry()) {
                 val source = com.github.tvbox.osc.api.ApiConfig.get().getSource(fixed.sourceKey)
                 val isPushSource = source == null || source.isPush || source.key == "push_fallback"
-                val tmdbActive = shouldResolveFavoriteTmdb(
-                    item = fixed,
-                    tmdbConfigured = TmdbApi.isConfigured,
-                    integrationEnabled = TmdbStore.integrationEnabled,
-                    sourceMatchEnabled = TmdbStore.isSourceMatchEnabled(fixed.sourceKey),
-                    isPushSource = isPushSource,
-                )
-                if (!tmdbActive) {
-                    openLibraryDetail(fixed, null)
-                } else {
-                    tmdbPendingItem = fixed
-                    val action = try {
-                        tmdbMatchLoading = fixed.name
-                        TmdbNavigator.resolve(fixed.name, fixed.sourceKey, fixed.id)
-                    } finally {
-                        tmdbMatchLoading = null
+                val hasSavedMatch = TmdbStore.getSavedMatch(fixed.sourceKey, fixed.id) != null
+                val allowMatchPrompt = !TmdbStore.silentSkipEnabled && TmdbStore.isSourceMatchPromptEnabled(fixed.sourceKey)
+                when (
+                    favoriteTmdbRoute(
+                        item = fixed,
+                        tmdbConfigured = TmdbApi.isConfigured,
+                        integrationEnabled = TmdbStore.integrationEnabled,
+                        sourceMatchEnabled = TmdbStore.isSourceMatchEnabled(fixed.sourceKey),
+                        isPushSource = isPushSource,
+                        hasSavedMatch = hasSavedMatch,
+                        allowMatchPrompt = allowMatchPrompt,
+                    )
+                ) {
+                    FavoriteTmdbRoute.OpenVod -> openLibraryDetail(fixed, null)
+                    FavoriteTmdbRoute.PromptPushSearch -> {
+                        tmdbPendingItem = fixed
+                        tmdbMatchFailedIsPushPrompt = true
+                        tmdbMatchFailed = TmdbNavAction.MatchFailed(fixed.name, fixed.sourceKey)
                     }
-                    ensureActive()
-                    if (stillOnEntry()) {
-                        val vodRef = TmdbVodRef(fixed.sourceKey, fixed.id, fixed.name, fixed.pic)
-                        when (action) {
-                            is TmdbNavAction.OpenVod -> openLibraryDetail(fixed, null)
-                            is TmdbNavAction.OpenTmdb -> {
-                                navForward = true
-                                tmdbStack = tmdbStack + TmdbRoute.Detail(action.tmdbId, action.isMovie, vodRef)
+                    FavoriteTmdbRoute.Resolve -> {
+                        tmdbPendingItem = fixed
+                        val action = try {
+                            tmdbMatchLoading = fixed.name
+                            TmdbNavigator.resolve(fixed.name, fixed.sourceKey, fixed.id)
+                        } finally {
+                            tmdbMatchLoading = null
+                        }
+                        ensureActive()
+                        if (stillOnEntry()) {
+                            when (action) {
+                                is TmdbNavAction.OpenVod -> openLibraryDetail(fixed, null)
+                                is TmdbNavAction.OpenTmdb -> {
+                                    val saved = TmdbStore.getSavedMatch(fixed.sourceKey, fixed.id)
+                                    if (saved != null) {
+                                        libraryVm.syncFavoriteFromTmdbMatch(fixed.sourceKey, fixed.id, saved)
+                                    }
+                                    val (mergedName, mergedPic) = if (saved != null) {
+                                        com.github.tvbox.osc.mobile.data.mergeFavoriteTmdbMetadata(
+                                            currentName = fixed.name,
+                                            currentPic = fixed.pic,
+                                            tmdbTitle = saved.title,
+                                            tmdbPosterUrl = TmdbApi.getImageUrl(saved.posterPath, "w500"),
+                                        )
+                                    } else {
+                                        fixed.name to fixed.pic
+                                    }
+                                    val vodRef = TmdbVodRef(fixed.sourceKey, fixed.id, mergedName, mergedPic)
+                                    navForward = true
+                                    tmdbStack = tmdbStack + TmdbRoute.Detail(action.tmdbId, action.isMovie, vodRef)
+                                }
+                                is TmdbNavAction.MatchFailed -> {
+                                    tmdbMatchFailedIsPushPrompt = false
+                                    tmdbMatchFailed = action
+                                }
+                                is TmdbNavAction.NetworkError -> tmdbNetworkError = action
                             }
-                            is TmdbNavAction.MatchFailed -> tmdbMatchFailed = action
-                            is TmdbNavAction.NetworkError -> tmdbNetworkError = action
                         }
                     }
                 }
@@ -1269,7 +1348,10 @@ fun MobileRoot() {
                                 navForward = true
                                 tmdbStack = tmdbStack + TmdbRoute.Detail(action.tmdbId, action.isMovie, vodRef)
                             }
-                            is TmdbNavAction.MatchFailed -> tmdbMatchFailed = action
+                            is TmdbNavAction.MatchFailed -> {
+                                tmdbMatchFailedIsPushPrompt = false
+                                tmdbMatchFailed = action
+                            }
                             is TmdbNavAction.NetworkError -> tmdbNetworkError = action
                         }
                         tmdbMatchLoading = null
@@ -1668,18 +1750,22 @@ fun MobileRoot() {
             homeLoadInProgress -> homeVm.cancelHomeLoading()
             page == Page.WallpaperLibrary -> {
                 navForward = false
-                page = Page.WallpaperSetting
+                page = settingsParent(Page.WallpaperSetting)
             }
             page == Page.EpisodeRuleSetting -> {
                 navForward = false
-                page = Page.PlaybackSetting
+                page = settingsParent(Page.PlaybackSetting)
+            }
+            page == Page.TmdbSourceMatch -> {
+                navForward = false
+                page = settingsParent(Page.TmdbConfig)
             }
             page == Page.NavigationSetting -> {
                 navForward = false
                 page = Page.Tabs
             }
             page == Page.NodeWebview -> closeNodeWebview()
-            page == Page.TmdbConfig || page == Page.TmdbSourceMatch || page == Page.ApiList ||
+            page == Page.TmdbConfig || page == Page.ApiList ||
                 page == Page.LiveConfig ||
                 page == Page.Extension ||
                 page == Page.WallpaperSetting || page == Page.SpecialSources || page == Page.ThemeSetting || page == Page.RfwTheme || page == Page.DanmakuStyleSetting || page == Page.PlaybackSetting || page == Page.AiSubtitle ||
@@ -1751,6 +1837,10 @@ fun MobileRoot() {
             label = "page",
         ) { current ->
             // 用 SaveableStateProvider 按 page 归档每页状态，返回上一级时滚动位置等自动恢复
+            val location = settingsSearchNavigation?.takeIf {
+                it.page == current && current == page && (it.extensionId == null || it.extensionId == extensionPage)
+            }?.location
+            CompositionLocalProvider(LocalSettingsSearchLocation provides location) {
             pageStateHolder.SaveableStateProvider(current) {
             when (current) {
                 // 主壳子包壁纸层
@@ -2036,26 +2126,28 @@ fun MobileRoot() {
                                 onAi = { tab = Tab.Ai },
                                 onAiSubtitle = { navForward = true; page = Page.AiSubtitle },
                                 onBackupSync = { navForward = true; page = Page.BackupSync },
-                                onPluginManager = { (activity as? com.github.tvbox.osc.mobile.MainActivity)?.openPluginManager() },
                                 onCacheCleared = {
                                     // 爬虫包清掉后按新接口重新拉一遍，不然首页还是旧数据
                                     activity?.let { homeVm.load(it, force = true) }
                                 },
-                                onLiveConfig = {
+                                onLiveConfig = { navForward = true; page = Page.LiveConfig },
+                                onOpenPage = { destination, location ->
+                                    if (destination == Page.ApiList) apiVm.refresh()
+                                    settingsSearchNavigation = location?.let { SettingsSearchNavigation(destination, it) }
                                     navForward = true
-                                    page = Page.LiveConfig
+                                    page = destination
                                 },
-                                onEditApi = {
-                                    apiVm.refresh()
-                                    navForward = true
-                                    page = Page.ApiList
+                                onExtensionEntry = { entry, location ->
+                                    entry.onClick(extensionNavigator)
+                                    settingsSearchNavigation = if (page == Page.Extension && location != null) {
+                                        SettingsSearchNavigation(Page.Extension, location, extensionPage)
+                                    } else null
                                 },
                                 onAbout = { showAbout = true },
                                 onTmdbConfig = {
                                     navForward = true
                                     page = Page.TmdbConfig
                                 },
-                                onExtensionEntry = { entry -> entry.onClick(extensionNavigator) },
                                 onWallpaperSetting = {
                                     navForward = true
                                     page = Page.WallpaperSetting
@@ -2104,6 +2196,7 @@ fun MobileRoot() {
                                     navForward = true
                                     page = Page.LogSettings
                                 },
+                                onPluginManager = { (activity as? com.github.tvbox.osc.mobile.MainActivity)?.openPluginManager() },
                             )
 
                             // VPM 固定扩展 tab：模块列表页
@@ -2462,7 +2555,7 @@ fun MobileRoot() {
             Page.TmdbSourceMatch -> WallpaperBackground(Modifier.fillMaxSize()) {
                 TmdbSourceMatchScreen(onBack = {
                     navForward = false
-                    page = Page.TmdbConfig
+                    page = settingsParent(Page.TmdbConfig)
                 })
             }
 
@@ -2546,7 +2639,7 @@ fun MobileRoot() {
             Page.EpisodeRuleSetting -> WallpaperBackground(Modifier.fillMaxSize()) {
                 com.github.tvbox.osc.mobile.ui.settings.EpisodeRuleSettingScreen(onBack = {
                     navForward = false
-                    page = Page.PlaybackSetting
+                    page = settingsParent(Page.PlaybackSetting)
                 })
             }
 
@@ -2629,7 +2722,7 @@ fun MobileRoot() {
             ) {
                 com.github.tvbox.osc.mobile.ui.wallpaper.WallpaperLibraryScreen(onBack = {
                     navForward = false
-                    page = Page.WallpaperSetting
+                    page = settingsParent(Page.WallpaperSetting)
                 })
             }
 
@@ -2676,6 +2769,8 @@ fun MobileRoot() {
                         page = Page.Tabs
                     },
                     onOpenItem = { openLibraryItem(it) },
+                    tmdbMatchAvailable = TmdbApi.isConfigured && TmdbStore.integrationEnabled,
+                    onMatchTmdb = { favoriteTmdbTarget = it },
                 )
                 if (libraryRequest != null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding().align(Alignment.TopCenter))
@@ -2699,6 +2794,7 @@ fun MobileRoot() {
                 }
             }
         }
+            }
             }
         }
 
@@ -3122,28 +3218,48 @@ fun MobileRoot() {
                     Toast.makeText(context, "未找到系统文件选择器", Toast.LENGTH_SHORT).show()
                 }
             },
-            onConfirm = { content ->
+            onConfirm = { content, customName ->
                 pendingLocalVideo = null
                 showPush = false
-                playPush(content)
+                playPush(content, customName)
             },
         )
     }
 
-    // 匹配失败弹窗（手动搜索/跳过）
+    // 匹配失败弹窗（手动搜索/跳过）及推送视频首次打开的关联提示
     tmdbMatchFailed?.let { failed ->
         TmdbMatchFailedSheet(
             title = failed.title,
             sourceKey = failed.sourceKey,
             vodId = tmdbPendingItem?.id.orEmpty(),
-            onDismiss = { tmdbMatchFailed = null },
+            pushManualPrompt = tmdbMatchFailedIsPushPrompt,
+            onDismiss = {
+                tmdbMatchFailed = null
+                tmdbMatchFailedIsPushPrompt = false
+            },
             onSkip = {
                 // 跳过：直接进 VOD 详情页
                 tmdbPendingItem?.let { openVodDetail(it) }
             },
             onMatched = { tmdbId, isMovie ->
                 val item = tmdbPendingItem
-                val vodRef = item?.let { TmdbVodRef(it.sourceKey, it.id, it.name, it.pic) }
+                val saved = item?.let { TmdbStore.getSavedMatch(it.sourceKey, it.id) }
+                if (item != null && saved != null) {
+                    libraryVm.syncFavoriteFromTmdbMatch(item.sourceKey, item.id, saved)
+                }
+                val vodRef = item?.let {
+                    val (mergedName, mergedPic) = if (saved != null) {
+                        com.github.tvbox.osc.mobile.data.mergeFavoriteTmdbMetadata(
+                            currentName = it.name,
+                            currentPic = it.pic,
+                            tmdbTitle = saved.title,
+                            tmdbPosterUrl = TmdbApi.getImageUrl(saved.posterPath, "w500"),
+                        )
+                    } else {
+                        it.name to it.pic
+                    }
+                    TmdbVodRef(it.sourceKey, it.id, mergedName, mergedPic)
+                }
                 openTmdbDetail(tmdbId, isMovie, vodRef)
             },
         )
@@ -3189,7 +3305,9 @@ fun MobileRoot() {
                     tmdbNetworkError = null
                     // 重试：重新走一次匹配链
                     val item = tmdbPendingItem
-                    if (item != null) openItem(item)
+                    if (item != null) {
+                        if (page == Page.Favorite) openLibraryItem(item) else openItem(item)
+                    }
                 }) { Text("重试") }
             },
             dismissButton = {
@@ -3203,15 +3321,70 @@ fun MobileRoot() {
 
     // 编辑匹配弹窗（TMDB 详情页）
     tmdbEditMatchFor?.let { route ->
+        val previousMatch = remember(route.vodRef?.sourceKey, route.vodRef?.vodId) {
+            route.vodRef?.let { TmdbStore.getSavedMatch(it.sourceKey, it.vodId) }
+        }
         TmdbEditMatchSheet(
             defaultQuery = route.vodRef?.vodName ?: "",
             sourceKey = route.vodRef?.sourceKey,
             vodId = route.vodRef?.vodId ?: "",
             onDismiss = { tmdbEditMatchFor = null },
             onMatched = { tmdbId, isMovie ->
+                val ref = route.vodRef
+                val saved = ref?.let { TmdbStore.getSavedMatch(it.sourceKey, it.vodId) }
+                if (ref != null && saved != null) {
+                    libraryVm.syncFavoriteFromTmdbMatch(ref.sourceKey, ref.vodId, saved, previousMatch)
+                }
+                val updatedRef = if (ref != null && saved != null) {
+                    val (mergedName, mergedPic) = com.github.tvbox.osc.mobile.data.mergeFavoriteTmdbMetadata(
+                        currentName = ref.vodName,
+                        currentPic = ref.pic,
+                        tmdbTitle = saved.title,
+                        tmdbPosterUrl = TmdbApi.getImageUrl(saved.posterPath, "w500"),
+                        previousTmdbTitle = previousMatch?.title,
+                        previousTmdbPosterUrl = previousMatch?.let { TmdbApi.getImageUrl(it.posterPath, "w500") },
+                    )
+                    ref.copy(vodName = mergedName, pic = mergedPic)
+                } else {
+                    ref
+                }
                 tmdbEditMatchFor = null
                 // 编辑匹配后替换当前详情页
-                tmdbStack = tmdbStack.dropLast(1) + TmdbRoute.Detail(tmdbId, isMovie, route.vodRef)
+                tmdbStack = tmdbStack.dropLast(1) + TmdbRoute.Detail(tmdbId, isMovie, updatedRef)
+            },
+        )
+    }
+
+    // 收藏页直接发起的手动 TMDB 匹配
+    favoriteTmdbTarget?.let { target ->
+        val previousMatch = remember(target.sourceKey, target.vodId) {
+            TmdbStore.getSavedMatch(target.sourceKey, target.vodId)
+        }
+        TmdbEditMatchSheet(
+            defaultQuery = target.name,
+            sourceKey = target.sourceKey,
+            vodId = target.vodId,
+            sheetTitle = if (target.hasTmdbMatch) "修改 TMDB 匹配" else "匹配 TMDB",
+            onDismiss = { favoriteTmdbTarget = null },
+            onMatched = { tmdbId, isMovie ->
+                favoriteTmdbTarget = null
+                val saved = TmdbStore.getSavedMatch(target.sourceKey, target.vodId)
+                if (saved != null) {
+                    libraryVm.syncFavoriteFromTmdbMatch(target.sourceKey, target.vodId, saved, previousMatch)
+                }
+                val (mergedName, mergedPic) = if (saved != null) {
+                    com.github.tvbox.osc.mobile.data.mergeFavoriteTmdbMetadata(
+                        currentName = target.name,
+                        currentPic = target.pic,
+                        tmdbTitle = saved.title,
+                        tmdbPosterUrl = TmdbApi.getImageUrl(saved.posterPath, "w500"),
+                        previousTmdbTitle = previousMatch?.title,
+                        previousTmdbPosterUrl = previousMatch?.let { TmdbApi.getImageUrl(it.posterPath, "w500") },
+                    )
+                } else {
+                    target.name to target.pic
+                }
+                openTmdbDetail(tmdbId, isMovie, TmdbVodRef(target.sourceKey, target.vodId, mergedName, mergedPic))
             },
         )
     }

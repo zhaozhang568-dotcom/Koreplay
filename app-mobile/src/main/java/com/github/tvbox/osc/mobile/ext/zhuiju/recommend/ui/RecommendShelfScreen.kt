@@ -73,7 +73,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import com.github.tvbox.osc.mobile.ui.theme.LocalAccentTones
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -141,6 +143,8 @@ internal fun RecommendShelfScreen(
     val landscape = layout.landscape
     val useSplit = layout.split
     val accent = Color(shelf.accent)
+    val themeTones = LocalAccentTones.current
+    val themeAccent = if (c.isDark) themeTones.dark else themeTones.light
     val horizontalPad = if (landscape) 26.dp else 18.dp
     val galleryState = rememberLazyGridState()
     val archetype = shelf.archetype
@@ -150,12 +154,15 @@ internal fun RecommendShelfScreen(
     val isStudioBanner = shelf.style == ShelfStyle.STUDIO_PORTAL
 
     // 横屏分栏模式（左侧独立编辑栏/品牌立柱自带返回键，无需再叠全宽顶栏占垂直高度）
-    val usesLeftRail = useSplit && (archetype == ShelfArchetype.DOUBAN_GALLERY || isStudioBanner)
+    val isScheduleShelf = shelf.key == "tv_schedule" || shelf.key == "anime_schedule"
+    val usesLeftRail = useSplit && !isScheduleShelf && (archetype == ShelfArchetype.DOUBAN_GALLERY || isStudioBanner)
 
-    val pager = remember(shelf.key) {
+    var selectedDayOffset by remember(shelf.key) { mutableIntStateOf(0) }
+    val pager = remember(shelf.key, selectedDayOffset) {
         ShelfPager<RecommendItem>(keyOf = { it.id }) { page ->
             RecommendCatalog.load(
                 shelf, page = page, pageSize = 24,
+                scheduleDay = selectedDayOffset.takeIf { isScheduleShelf },
                 withLogo = page == 0 && archetype == ShelfArchetype.WIDESCREEN_GALLERY,
                 logoLimit = 6,
             )?.let { ShelfBatch(it.items, it.hasMore) }
@@ -197,6 +204,7 @@ internal fun RecommendShelfScreen(
     }
 
     LaunchedEffect(pager) { pager.load() }
+    LaunchedEffect(selectedDayOffset) { galleryState.scrollToItem(0) }
 
     suspend fun loadNextPage() { if (pager.initialized) pager.load() }
 
@@ -310,6 +318,7 @@ internal fun RecommendShelfScreen(
                     entranceKey = shelf.key,
                     items = items,
                     accent = accent,
+                    spinnerColor = if (shelf.key == "tv_schedule") themeAccent else null,
                     landscape = landscape,
                     horizontalPad = horizontalPad,
                     topClearance = topClearance,
@@ -371,7 +380,7 @@ internal fun RecommendShelfScreen(
         }
         // 非分栏模式显示悬浮极简顶栏（横屏为紧凑单行顶栏，竖屏保留双行呼吸顶栏）
         if (!usesLeftRail) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onSizeChanged { headerHeightPx = it.height }
@@ -463,6 +472,49 @@ internal fun RecommendShelfScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                        }
+                    }
+                }
+                if (isScheduleShelf) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val todayWeekday = java.time.LocalDate.now().dayOfWeek.value
+                        val tones = LocalAccentTones.current
+                        // 与首页分类胶囊一致：选中白底+主题色描边+主题色字，未选中白底灰边深字
+                        val accentColor = if (c.isDark) tones.dark else tones.light
+                        listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日").forEachIndexed { index, label ->
+                            val weekday = index + 1
+                            // 本周一到周日：过去的日子偏移为负，也能看
+                            val offset = weekday - todayWeekday
+                            val selected = offset == selectedDayOffset
+                            Text(
+                                text = if (offset == 0) "今天" else label,
+                                color = if (selected) accentColor else c.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        when {
+                                            selected -> accentColor.copy(alpha = if (c.isDark) 0.18f else 0.08f)
+                                            c.isDark -> c.surface
+                                            else -> Color.White
+                                        },
+                                    )
+                                    .border(
+                                        if (selected) 1.5.dp else 0.8.dp,
+                                        if (selected) accentColor else c.hairline,
+                                        RoundedCornerShape(999.dp),
+                                    )
+                                    .clickable { selectedDayOffset = offset }
+                                    .padding(vertical = 9.dp),
+                            )
                         }
                     }
                 }
@@ -1485,6 +1537,7 @@ private fun DoubanFramedGallery(
     entranceKey: String,
     items: List<RecommendItem>,
     accent: Color,
+    spinnerColor: Color? = null,
     landscape: Boolean,
     horizontalPad: Dp,
     topClearance: Dp,
@@ -1515,13 +1568,13 @@ private fun DoubanFramedGallery(
     ) {
         itemsIndexed(items, key = { idx, it -> "db_${idx}_${it.id}" }) { idx, item ->
             ArchetypeStaggerEntrance(index = idx, entranceKey = entranceKey, entranceMotion = entranceMotion, cols = cols, played = playedEntrance, motionFactor = motionFactor) {
-                DoubanBorderlessPosterCard(item = item, onClick = { onOpen(item) })
+                DoubanBorderlessPosterCard(item = item, hideScore = entranceKey == "tv_schedule", onClick = { onOpen(item) })
             }
         }
         if (loadingMore) {
             item(span = { GridItemSpan(cols) }) {
                 Box(Modifier.fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(22.dp), color = accent, strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(22.dp), color = spinnerColor ?: accent, strokeWidth = 2.dp)
                 }
             }
         }
@@ -1530,7 +1583,7 @@ private fun DoubanFramedGallery(
 
 /** 无白框、无贴纸的纯净悬浮海报卡 */
 @Composable
-private fun DoubanBorderlessPosterCard(item: RecommendItem, onClick: () -> Unit) {
+private fun DoubanBorderlessPosterCard(item: RecommendItem, hideScore: Boolean = false, onClick: () -> Unit) {
     val c = Prism.colors
     val tabletLandscape = windowLayout().let { it.landscape && it.wide }
     val meta = remember(item.id) { parseItemMeta(item) }
@@ -1575,8 +1628,14 @@ private fun DoubanBorderlessPosterCard(item: RecommendItem, onClick: () -> Unit)
                     maxLines = 1,
                 )
             }
-            if (score != null) {
+            if (meta.episodes.isNotEmpty()) {
                 if (meta.year.isNotEmpty()) {
+                    Text(" · ", color = c.textMuted, fontSize = if (tabletLandscape) 14.sp else 11.sp)
+                }
+                Text(meta.episodes, color = c.textMuted, fontSize = if (tabletLandscape) 14.sp else 11.sp, maxLines = 1)
+            }
+            if (score != null && !hideScore) {
+                if (meta.year.isNotEmpty() || meta.episodes.isNotEmpty()) {
                     Text(" · ", color = c.textMuted, fontSize = if (tabletLandscape) 14.sp else 11.sp)
                 }
                 if (!isDouban) {

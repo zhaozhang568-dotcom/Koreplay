@@ -185,7 +185,7 @@ fun SettingsTopBar(
 @Composable
 fun SettingsTopAction(label: String, onClick: () -> Unit, enabled: Boolean = true, danger: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
-    TextButton(onClick = onClick, enabled = enabled) {
+    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.settingsSearchAnchor(label)) {
         Text(
             label,
             fontSize = 14.sp,
@@ -202,7 +202,7 @@ fun SettingsTopAction(label: String, onClick: () -> Unit, enabled: Boolean = tru
 /** 顶栏右侧的图标操作 */
 @Composable
 fun SettingsTopIcon(icon: ImageVector, description: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
+    IconButton(onClick = onClick, modifier = Modifier.settingsSearchAnchor(description)) {
         Icon(icon, contentDescription = description, tint = MaterialTheme.colorScheme.onSurface)
     }
 }
@@ -389,6 +389,7 @@ fun SettingsGroupTitle(
         modifier
             .layoutId(KeepWithNext)
             .fillMaxWidth()
+            .settingsSearchAnchor(title)
             .padding(start = 6.dp, end = 2.dp, top = 20.dp, bottom = 6.dp)
             .heightIn(min = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -407,6 +408,7 @@ fun SettingsGroupTitle(
                 fontWeight = FontWeight.Medium,
                 color = settingsAccent(),
                 modifier = Modifier
+                    .settingsSearchAnchor(action)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onAction)
                     .padding(horizontal = 8.dp, vertical = 2.dp),
@@ -561,6 +563,7 @@ fun SettingsRow(
     Row(
         modifier
             .fillMaxWidth()
+            .settingsSearchAnchor(title)
             .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
             .padding(start = if (icon != null) 14.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -721,7 +724,7 @@ fun SettingsBlock(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Column(modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth().settingsSearchAnchor(title)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
             if (title != null) {
                 Text(title, fontSize = 15.sp, color = scheme.onSurface)
@@ -888,7 +891,7 @@ fun SettingsSlider(
     var tvFocused by remember { mutableStateOf(false) }
     val step = if (steps > 0) (range.endInclusive - range.start) / (steps + 1) else (range.endInclusive - range.start) / 20f
     Column(
-        modifier.fillMaxWidth()
+        modifier.fillMaxWidth().settingsSearchAnchor(title)
             .then(
                 if (!isTv) Modifier else Modifier
                     .onFocusChanged { tvFocused = it.isFocused }
@@ -1041,7 +1044,7 @@ fun SettingsPrimaryButton(
         onClick = onClick,
         enabled = enabled && !loading,
         shape = RoundedCornerShape(14.dp),
-        modifier = modifier.fillMaxWidth().height(48.dp),
+        modifier = modifier.fillMaxWidth().height(48.dp).settingsSearchAnchor(text),
     ) {
         if (loading) {
             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
@@ -1074,7 +1077,7 @@ fun SettingsSecondaryButton(
         border = BorderStroke(1.dp, if (danger) scheme.error.copy(alpha = 0.6f) else scheme.outlineVariant),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = color),
         contentPadding = PaddingValues(horizontal = 12.dp),
-        modifier = modifier.height(48.dp),
+        modifier = modifier.height(48.dp).settingsSearchAnchor(text),
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))

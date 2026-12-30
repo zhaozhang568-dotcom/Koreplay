@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.github.tvbox.osc.cache.RoomDataManger
+import com.github.tvbox.osc.mobile.data.FavoriteItem
 import com.github.tvbox.osc.mobile.data.HistoryItem
 import com.github.tvbox.osc.mobile.data.LibraryViewModel
 import com.github.tvbox.osc.mobile.data.VodItem
@@ -17,8 +18,16 @@ fun FavoriteScreen(
     vm: LibraryViewModel,
     onBack: () -> Unit,
     onOpenItem: (VodItem) -> Unit,
+    tmdbMatchAvailable: Boolean = false,
+    onMatchTmdb: ((FavoriteItem) -> Unit)? = null,
 ) {
-    CinemaFavoriteScreen(vm, onBack, onOpenItem)
+    CinemaFavoriteScreen(
+        vm = vm,
+        onBack = onBack,
+        onOpenItem = onOpenItem,
+        tmdbMatchAvailable = tmdbMatchAvailable,
+        onMatchTmdb = onMatchTmdb,
+    )
 }
 
 /**

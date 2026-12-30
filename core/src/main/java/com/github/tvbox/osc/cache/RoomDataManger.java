@@ -213,6 +213,23 @@ public class RoomDataManger {
         AppDataManager.get().getVodCollectDao().delete(id);
     }
 
+    public static boolean updateVodCollectName(int id, String name) {
+        if (name == null) return false;
+        String trimmed = name.trim();
+        if (trimmed.isEmpty()) return false;
+        return AppDataManager.get().getVodCollectDao().updateName(id, trimmed) > 0;
+    }
+
+    public static boolean updateVodCollectMetadata(int id, String name, String pic) {
+        String safeName = name == null ? "" : name.trim();
+        String safePic = pic == null ? "" : pic.trim();
+        return AppDataManager.get().getVodCollectDao().updateMetadata(id, safeName, safePic) > 0;
+    }
+
+    public static VodCollect getVodCollect(String sourceKey, String vodId) {
+        return AppDataManager.get().getVodCollectDao().getVodCollect(sourceKey, vodId);
+    }
+
     public static void deleteVodCollect(String sourceKey, VodInfo vodInfo) {
         VodCollect record = AppDataManager.get().getVodCollectDao().getVodCollect(sourceKey, vodInfo.id);
         if (record != null) {

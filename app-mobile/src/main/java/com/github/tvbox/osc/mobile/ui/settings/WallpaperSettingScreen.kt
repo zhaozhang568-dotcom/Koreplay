@@ -109,6 +109,10 @@ fun WallpaperSettingScreen(
         SettingsGroup(footer = "开启后首页、设置和各配置页铺上壁纸；本页固定使用主题底色，方便调整。") {
             SettingsSwitchRow(
                 title = "启用壁纸背景",
+                modifier = Modifier.settingsSearchAnchor(
+                    null,
+                    if (state.enabled) emptySet() else wallpaperTypeOptions.values.flatten().toSet() + wallpaperEffectOptions + "壁纸来源",
+                ),
                 icon = Icons.Rounded.Wallpaper,
                 iconColor = SettingsTint.Indigo,
                 checked = state.enabled,
@@ -169,7 +173,13 @@ fun WallpaperSettingScreen(
         }
 
         if (state.enabled) {
-            SettingsGroup("壁纸来源") {
+            SettingsGroup(
+                "壁纸来源",
+                modifier = Modifier.settingsSearchAnchor(
+                    null,
+                    wallpaperTypeOptions.filterKeys { it != state.type.label }.values.flatten().toSet(),
+                ),
+            ) {
                 SettingsBlock(divider = false) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         WallpaperType.entries.forEach { type ->
@@ -199,7 +209,7 @@ fun WallpaperSettingScreen(
                             text = if (state.localPath.isEmpty()) "选择图片" else "更换图片",
                             icon = Icons.Rounded.AddPhotoAlternate,
                             onClick = { pickImage.launch("image/*") },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().settingsSearchAnchor(if (state.localPath.isNotEmpty()) "选择图片" else null),
                         )
                     }
                 }

@@ -378,6 +378,7 @@ private fun LogListPane(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SettingsPrimaryButton(
                         text = if (totalBytes <= 0) "暂无日志可导出" else "导出全部日志（${formatBytes(totalBytes)}）",
+                        modifier = Modifier.settingsSearchAnchor("导出全部日志"),
                         enabled = totalBytes > 0 && !exporting,
                         loading = exporting,
                         onClick = onExportAll,

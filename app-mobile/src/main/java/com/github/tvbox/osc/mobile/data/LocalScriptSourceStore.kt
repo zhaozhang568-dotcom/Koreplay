@@ -379,17 +379,20 @@ object LocalScriptSourceStore {
         val current = records()
         val target = current.firstOrNull { it.id == id } ?: return false
         val merged = current.filterNot { it.id == id }
-        // 用户明确删除单个本地脚本：直接删文件（deleteManagedScriptFile），注入快照/排除名单一并清掉，刷新不复活
-        runCatching { ApiConfig.get().clearInjectedSource(target.key) }
-        deleteManagedScriptFile(target, merged, directory)
-        if (merged.isEmpty()) {
-            Hawk.put(STORAGE_KEY, "[]")
-            File(directory, LocalConfigSources.SCRIPT_CATALOG_NAME).delete()
-        } else {
-            saveRecords(merged)
-            rebuildAggregate(merged, directory)
-        }
-        return true
+        return runCatching {
+            // 上游：删除前先自动备份（记录+托管脚本文件），备份失败则不删任何东西
+            backups(directory).save(listOf(target), current.indexOf(target))
+            deleteManagedScriptFile(target, merged, directory)
+            if (merged.isEmpty()) {
+                val catalog = File(directory, LocalConfigSources.SCRIPT_CATALOG_NAME)
+                check(!catalog.exists() || catalog.delete())
+            } else {
+                rebuildAggregate(merged, directory)
+            }
+            check(Hawk.put(STORAGE_KEY, gson.toJson(merged)))
+            // 影视车定制：本地 py 直派注入一并清掉，刷新不复活（备份恢复时再自动注入）
+            runCatching { ApiConfig.get().clearInjectedSource(target.key) }
+        }.isSuccess
     }
 
     @Synchronized
@@ -464,22 +467,38 @@ object LocalScriptSourceStore {
         return result
     }
 
+    private fun backups(directory: File = managedDirectory()) =
+        SourceBackups(directory, LocalConfigSources.SCRIPT_CATALOG_NAME)
+
+    fun backupTimes() = backups().times()
+
+    @Synchronized
+    fun restoreBackup(time: Long): Boolean = runCatching {
+        val current = records()
+        backups().restore(time, current) { merged ->
+            if (merged.isNotEmpty()) {
+                rebuildAggregate(merged)
+                check(Hawk.put(STORAGE_KEY, gson.toJson(merged)))
+                // 影视车定制：恢复的本地 py/js 重新自动注入当前接口（本地直派），
+                // 用户取消过注入的由 ApiConfig 排除名单挡住，不会被恢复复活
+                runCatching { autoInjectLocalScripts(merged) }
+            }
+        }
+    }.isSuccess
+
     /**
-     * 清除自定义站源登记（记录 + sources.json），永不删除用户放进目录的 .py/.js。
-     * 此前这里 deleteRecursively() 整目录清空，删聚合接口/删到最后一个站源时
-     * 会把用户手动放进 Yingshiche/peekpro_sources 的脚本一并删掉且无回收站。
-     * 文件保留后，下次点「刷新自定义本地站源」会重新登记回来。
+     * 清除全部自定义站源：先把登记与托管目录文件自动备份到「备份」文件夹（保留最近 5 次），
+     * 备份成功后才清空托管文件与登记，可在接口配置中恢复。备份/删除任一步失败返回 false，
+     * 调用方提示用户且不移除接口行。影视车本地 py 直派注入一并清掉。
      */
     @Synchronized
-    fun deleteAll(): Boolean {
+    fun deleteAll(): Boolean = runCatching {
         val directory = managedDirectory()
-        val catalog = File(directory, LocalConfigSources.SCRIPT_CATALOG_NAME)
-        val changed = records().isNotEmpty() || catalog.isFile
-        records().forEach { runCatching { ApiConfig.get().clearInjectedSource(it.key) } }
-        Hawk.put(STORAGE_KEY, "[]")
-        runCatching { catalog.delete() }
-        return changed
-    }
+        val current = records()
+        backups(directory).backupAndClear(current)
+        check(Hawk.put(STORAGE_KEY, "[]"))
+        current.forEach { runCatching { ApiConfig.get().clearInjectedSource(it.key) } }
+    }.isSuccess
 
     /**
      * 是否为自定义本地站源聚合接口。除当前影视车目录地址外，也认旧版
@@ -604,11 +623,11 @@ object LocalScriptSourceStore {
     }
 
     /**
-     * 用户明确长按删除单个本地脚本并确认后，直接永久删除该 .py/.js 文件本身，
-     * 不进 .deleted 回收区、不可恢复（确认弹窗已写明）。只删登记路径指向的
-     * 这一个文件：不在受管目录内、或还有其他登记共用同一路径时不删。
-     * 自动路径（删聚合接口 deleteAll、刷新同步、取消注入、覆盖安装）不走这里，
-     * 永不自动删文件，只清登记/注入。
+     * 用户确认删除单个本地脚本后删除该 .py/.js 文件本身；调用方 deleteRecord
+     * 已先自动备份（记录+文件），可在接口配置中恢复。只删登记路径指向的这一个
+     * 文件：不在受管目录内、或还有其他登记共用同一路径时不删。删除失败抛错，
+     * 由 deleteRecord 返回 false 提示用户（备份已保留）。删全部走 deleteAll 的
+     * 先备份后清空；刷新同步、取消注入、覆盖安装等自动路径不删文件。
      */
     private fun deleteManagedScriptFile(target: Record, remaining: List<Record>, directory: File) {
         if (target.path.isBlank()) return
@@ -616,8 +635,7 @@ object LocalScriptSourceStore {
         val canonical = canonicalPathOf(file)
         if (!isInside(canonical, canonicalPathOf(directory))) return
         if (remaining.any { it.path.isNotBlank() && canonicalPathOf(File(it.path)) == canonical }) return
-        if (!file.isFile) return
-        runCatching { file.delete() }
+        check(!file.exists() || file.delete())
     }
 
     private fun canonicalPathOf(file: File): String = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }

@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -84,6 +85,10 @@ fun BackupSyncScreen(
     onLocalRestore: () -> Unit,
 ) {
     var showWebDav by rememberSaveable { mutableStateOf(false) }
+    val searchLocation = LocalSettingsSearchLocation.current
+    LaunchedEffect(searchLocation) {
+        if (searchLocation?.section == WebDavSearchPanel) showWebDav = true
+    }
     BackHandler(enabled = !showWebDav, onBack = onBack)
 
     val localBackupAt by BackupSyncStatus.localBackupAt.collectAsStateWithLifecycle()

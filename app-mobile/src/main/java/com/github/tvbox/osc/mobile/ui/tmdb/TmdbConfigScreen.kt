@@ -67,6 +67,8 @@ import com.github.tvbox.osc.mobile.ui.settings.SettingsRow
 import com.github.tvbox.osc.mobile.ui.settings.SettingsSecondaryButton
 import com.github.tvbox.osc.mobile.ui.settings.SettingsSlider
 import com.github.tvbox.osc.mobile.ui.settings.SettingsSwitchRow
+import com.github.tvbox.osc.mobile.ui.settings.settingsSearchAnchor
+import com.github.tvbox.osc.mobile.ui.settings.tmdbWatermarkOptions
 import com.github.tvbox.osc.mobile.ui.settings.SettingsTextField
 import com.github.tvbox.osc.mobile.ui.settings.SettingsTint
 import com.github.tvbox.osc.mobile.ui.wallpaper.BaseThemeOverlay
@@ -166,6 +168,7 @@ fun TmdbConfigScreen(
         SettingsGroup("功能") {
             SettingsSwitchRow(
                 title = "启用 TMDB 集成",
+                modifier = Modifier.settingsSearchAnchor(null, if (integration) emptySet() else tmdbWatermarkOptions),
                 icon = Icons.Rounded.Movie,
                 iconColor = SettingsTint.Teal,
                 subtitle = "视频详情页显示 TMDB 剧情、演员等信息",
@@ -232,6 +235,7 @@ fun TmdbConfigScreen(
             )
             SettingsSwitchRow(
                 title = "播放水印",
+                modifier = Modifier.settingsSearchAnchor(null, if (integration && !watermark) tmdbWatermarkOptions else emptySet()),
                 icon = Icons.AutoMirrored.Rounded.BrandingWatermark,
                 iconColor = SettingsTint.Indigo,
                 subtitle = if (integration) "全屏播放控件隐藏后显示影片 Logo，可调位置、大小和深浅；没有 Logo 的不显示" else "需先启用 TMDB 集成",

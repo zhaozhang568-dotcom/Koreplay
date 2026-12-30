@@ -80,6 +80,13 @@ fun SpecialSourceAssignments(
     LaunchedEffect(kinds) { if (kind !in kinds) kind = SpecialKind.Drama }
     var showAutomatic by rememberSaveable(kind) { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    val searchLocation = LocalSettingsSearchLocation.current
+    LaunchedEffect(searchLocation) {
+        SpecialKind.entries.find { it.label == searchLocation?.anchor }?.let {
+            kind = it
+            query = ""
+        }
+    }
     val all = remember(sites, kind) { sites.filter(kind::eligible) }
     val selected = remember(catalog, kind) { catalog[kind].orEmpty().map { it.key }.toSet() }
     val automatic = remember(all, kind) { all.filter(kind::automatic) }
@@ -121,7 +128,7 @@ fun SpecialSourceAssignments(
             kinds.forEach { option ->
                 val active = option == kind
                 SettingsSurface(
-                    modifier = Modifier.weight(1f).semantics { this.selected = active },
+                    modifier = Modifier.weight(1f).settingsSearchAnchor(option.label).semantics { this.selected = active },
                     selected = active,
                     onClick = {
                         if (!active) {

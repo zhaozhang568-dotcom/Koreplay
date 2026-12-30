@@ -86,25 +86,52 @@ class ApiConfigViewModel : ViewModel() {
     /** 清除聚合自定义站源及其接口记录。 */
     fun removeCustomSources(activity: Activity, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            val wasActive = LocalScriptSourceStore.isAggregate(_activeUrl.value)
-            withContext(Dispatchers.IO) { LocalScriptSourceStore.deleteAll() }
-            val remaining = readLines().filter {
-                !LocalScriptSourceStore.isAggregate(HistoryHelper.getApiLineUrl(it))
+            if (!withContext(Dispatchers.IO) { LocalScriptSourceStore.deleteAll() }) {
+                android.widget.Toast.makeText(activity, "备份或删除失败，请检查存储权限和剩余空间", android.widget.Toast.LENGTH_LONG).show()
+                return@launch
             }
-            Hawk.put(HawkConfig.API_LINE_LIST, ArrayList(remaining))
-            refresh()
-            if (wasActive) {
-                val next = remaining.firstOrNull()?.let { HistoryHelper.getApiLineUrl(it) }
-                if (next.isNullOrBlank()) {
-                    HistoryHelper.putApiUrl("")
-                    ApiConfig.get().clearNodeSites()
-                    onDone()
-                } else {
-                    activate(activity, next, onDone)
+            removeCustomLine(activity, onDone)
+        }
+    }
+
+    fun restoreCustomSources(activity: Activity, time: Long, onDone: () -> Unit) {
+        viewModelScope.launch {
+            if (!withContext(Dispatchers.IO) { LocalScriptSourceStore.restoreBackup(time) }) {
+                android.widget.Toast.makeText(activity, "恢复失败，请检查备份、文件权限及是否存在同名冲突", android.widget.Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            if (LocalScriptSourceStore.records().isNotEmpty()) {
+                ensureCustomSourceLine(preservePosition = true)
+                // 旧版目录的聚合地址也认（isAggregate），恢复后切到当前影视车聚合接口重载
+                if (LocalScriptSourceStore.isAggregate(_activeUrl.value)) {
+                    activate(activity, LocalScriptSourceStore.aggregateApi(), onDone)
+                    return@launch
                 }
-            } else {
-                onDone()
             }
+            onDone()
+        }
+    }
+
+    private fun removeCustomLine(activity: Activity, onDone: () -> Unit) {
+        // 影视车定制：旧版 Koreplay/peekpro_sources 聚合行也认（isAggregate），一并移除，不留旧行
+        val wasActive = LocalScriptSourceStore.isAggregate(_activeUrl.value)
+        val remaining = readLines().filter {
+            !LocalScriptSourceStore.isAggregate(HistoryHelper.getApiLineUrl(it))
+        }
+        Hawk.put(HawkConfig.API_LINE_LIST, ArrayList(remaining))
+        refresh()
+        if (wasActive) {
+            val next = remaining.firstOrNull()?.let { HistoryHelper.getApiLineUrl(it) }
+            if (next.isNullOrBlank()) {
+                HistoryHelper.putApiUrl("")
+                ApiConfig.get().clearNodeSites()
+                refresh()
+                onDone()
+            } else {
+                activate(activity, next, onDone)
+            }
+        } else {
+            onDone()
         }
     }
 
@@ -165,7 +192,7 @@ class ApiConfigViewModel : ViewModel() {
                 return@launch
             }
             if (LocalScriptSourceStore.records().isEmpty()) {
-                removeCustomSources(activity) { onDone(true) }
+                removeCustomLine(activity) { onDone(true) }
             } else {
                 ensureCustomSourceLine()
                 activate(activity, LocalScriptSourceStore.aggregateApi()) { onDone(true) }

@@ -52,6 +52,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
     private static final int FORMAT_DOUBLE = 5;
 
     private static volatile boolean sCaChecked;
+    private static volatile Thread sReleaseThread;
     private static volatile String sCaPath;
     private static volatile String sConfigDir;
 
@@ -149,7 +150,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
                             PlaybackEventLog.log("MPV 画面冻住，降级阶梯已用完");
                             try {
                                 mAppContext.getSharedPreferences("ysc_mpv", Context.MODE_PRIVATE)
-                                        .edit().putInt("stage_mobile_v2", 0).apply();
+                                        .edit().putInt("stage_mobile_v3", 0).apply();
                             } catch (Throwable ignored) {}
                             // 不 return 停表：继续采样，画面恢复/换集后还能判定
                         }
@@ -159,7 +160,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
                             mStageProven = true;
                             try {
                                 mAppContext.getSharedPreferences("ysc_mpv", Context.MODE_PRIVATE)
-                                        .edit().putInt("stage_mobile_v2", stage()).apply();
+                                        .edit().putInt("stage_mobile_v3", stage()).apply();
                             } catch (Throwable ignored) {}
                             PlaybackEventLog.log("MPV 降级阶梯 " + stage() + " 验证可播，已记住");
                         }
@@ -175,7 +176,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
             try {
                 mStage = Math.max(0, Math.min(3,
                         mAppContext.getSharedPreferences("ysc_mpv", Context.MODE_PRIVATE)
-                                .getInt("stage_mobile_v2", 0)));
+                                .getInt("stage_mobile_v3", 0)));
             } catch (Throwable t) { mStage = 0; }
         }
         return mStage;
@@ -240,21 +241,39 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
     public void initPlayer() {
         mReleased = false;
         ensureCaCert();
-        mMpv = MPVLib.create(mAppContext);
-        setOptions();
-        mMpv.init();
-        mMpv.addObserver(this);
-        // mpv 内部日志（warn 及以上）进诊断事件流水，定位打开失败原因
-        mMpv.addLogObserver(this);
-        mMpv.requestLogMessages("warn");
-        mMpv.observeProperty("pause", FORMAT_FLAG);
-        mMpv.observeProperty("paused-for-cache", FORMAT_FLAG);
-        mMpv.observeProperty("cache-buffering-state", FORMAT_INT64);
-        mMpv.observeProperty("video-params/w", FORMAT_INT64);
-        mMpv.observeProperty("video-params/h", FORMAT_INT64);
-        mMpv.observeProperty("duration", FORMAT_DOUBLE);
-        if (mSurface != null && mSurface.isValid()) {
-            mMpv.attachSurface(mSurface);
+        // 上一个 MPV 实例的 destroy 在后台线程跑：没销毁完就 create 新实例，
+        // 两个 libmpv 实例同进程并存切内核时原生层闪退。先等它收尾（最多 3 秒）。
+        Thread releasing = sReleaseThread;
+        if (releasing != null && releasing != Thread.currentThread()) {
+            try { releasing.join(3000); } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        try {
+            mMpv = MPVLib.create(mAppContext);
+            setOptions();
+            mMpv.init();
+            mMpv.addObserver(this);
+            // mpv 内部日志（warn 及以上）进诊断事件流水，定位打开失败原因
+            mMpv.addLogObserver(this);
+            mMpv.requestLogMessages("warn");
+            mMpv.observeProperty("pause", FORMAT_FLAG);
+            mMpv.observeProperty("paused-for-cache", FORMAT_FLAG);
+            mMpv.observeProperty("cache-buffering-state", FORMAT_INT64);
+            mMpv.observeProperty("video-params/w", FORMAT_INT64);
+            mMpv.observeProperty("video-params/h", FORMAT_INT64);
+            mMpv.observeProperty("duration", FORMAT_DOUBLE);
+            if (mSurface != null && mSurface.isValid()) {
+                mMpv.attachSurface(mSurface);
+            }
+        } catch (Throwable t) {
+            // 原生库缺失/插件没挂上等初始化失败不能崩进程：停在详情提示换内核。
+            PlaybackEventLog.log("MPV 初始化失败: " + t);
+            mMpv = null;
+            mPrepared = false;
+            post(() -> {
+                if (mPlayerEventListener != null) mPlayerEventListener.onError();
+            });
         }
     }
 
@@ -645,7 +664,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
         final MPVLib mpv = mMpv;
         mMpv = null;
         if (mpv == null) return;
-        new Thread(() -> {
+        Thread thread = new Thread(() -> {
             try {
                 mpv.removeObserver(this);
                 mpv.removeLogObserver(this);
@@ -654,7 +673,9 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
             } catch (Throwable e) {
                 e.printStackTrace();
             }
-        }, "mpv-release").start();
+        }, "mpv-release");
+        sReleaseThread = thread;
+        thread.start();
     }
 
     @Override
@@ -694,7 +715,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
             if (mPrepared && old != surface && (stage() == 1 || stage() == 3)) {
                 try { mMpv.detachSurface(); } catch (Throwable ignored) {}
             }
-            mMpv.attachSurface(surface);
+            try { mMpv.attachSurface(surface); } catch (Throwable ignored) {}
             applyAndroidSurfaceSize();
             if (mPendingPrepare) {
                 mPendingPrepare = false;
@@ -702,7 +723,7 @@ public class MpvPlayer extends AbstractPlayer implements MPVLib.EventObserver, M
                 doPrepareAsync();
             }
         } else {
-            mMpv.detachSurface();
+            try { mMpv.detachSurface(); } catch (Throwable ignored) {}
         }
     }
 

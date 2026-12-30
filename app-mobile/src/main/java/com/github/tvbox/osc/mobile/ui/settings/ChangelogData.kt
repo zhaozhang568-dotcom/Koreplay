@@ -24,6 +24,7 @@ object ChangelogData {
 
     val entries: List<Entry> = listOf(
         Entry("版本升1.7.6", "2026-12-30", "版本提升：手机版版本号由1.7.5提升至1.7.6，在线更新可识别新版；本版含推荐页播出表、删站源备份恢复、字幕搜索导入、收藏改名推送匹配、设置搜索，以及本地代理播放地址修复。", target = ChangelogTarget.MOBILE),
+        Entry("本地代理误换修复", "2026-12-30", "修复：本地代理地址原端口有服务在监听时不再误换成本机代理，恢复这类线路播放；只有原端口连不上时才自动换。", target = ChangelogTarget.MOBILE),
         Entry("本地代理播放地址修复", "2026-12-30", "修复：部分解析返回写死其它本地代理端口的播放地址时连不上，现在直连、解析、嗅探和清晰度切换四路都会自动换成本机代理地址。", target = ChangelogTarget.MOBILE),
         Entry("设置搜索", "2026-12-30", "更新：设置页新增搜索入口，输入设置项名称就能搜到并直接跳转定位到对应位置。", target = ChangelogTarget.MOBILE),
         Entry("收藏改名与推送匹配", "2026-12-30", "更新：收藏页支持自定义改名，推送视频可匹配 TMDB 资料自动补片名和海报，推送弹窗也能自定义名称。", target = ChangelogTarget.MOBILE),

@@ -392,6 +392,7 @@ object LocalScriptSourceStore {
             check(Hawk.put(STORAGE_KEY, gson.toJson(merged)))
             // 影视车定制：本地 py 直派注入一并清掉，刷新不复活（备份恢复时再自动注入）
             runCatching { ApiConfig.get().clearInjectedSource(target.key) }
+            forgetShortDramaSnapshots(setOf(target.key))
         }.isSuccess
     }
 
@@ -476,28 +477,50 @@ object LocalScriptSourceStore {
     fun restoreBackup(time: Long): Boolean = runCatching {
         val current = records()
         backups().restore(time, current) { merged ->
-            if (merged.isNotEmpty()) {
-                rebuildAggregate(merged)
-                check(Hawk.put(STORAGE_KEY, gson.toJson(merged)))
-                // 影视车定制：恢复的本地 py/js 重新自动注入当前接口（本地直派），
-                // 用户取消过注入的由 ApiConfig 排除名单挡住，不会被恢复复活
-                runCatching { autoInjectLocalScripts(merged) }
-            }
+            if (merged.isNotEmpty()) rebuildAggregate(merged)
+            check(Hawk.put(STORAGE_KEY, gson.toJson(merged)))
         }
+        // 无条件重新扫描托管目录登记+注入：备份时登记已空、只恢复了 py/js 文件的，
+        // 也能自动登记回自定义站源并注入当前接口，不用再手动刷新。
+        // 用户取消过注入的由 ApiConfig 排除名单挡住，不会被恢复复活。
+        val sync = runCatching { syncDirectory(managedDirectory()) }.getOrNull()
+        if (sync?.readable != true) runCatching { autoInjectLocalScripts(records()) }
+        runCatching { ApiConfig.get().clearSpiderCache() }
     }.isSuccess
 
+    /** 删站源时同步摘掉短剧全局快照里的对应源，避免源名还在、按已删脚本加载失败。 */
+    private fun forgetShortDramaSnapshots(keys: Set<String>) {
+        if (keys.isEmpty()) return
+        runCatching {
+            val raw = Hawk.get("short_drama_sources_global_v2", "[]") ?: "[]"
+            val array = JsonParser.parseString(raw).takeIf { it.isJsonArray }?.asJsonArray ?: return
+            val kept = JsonArray()
+            array.forEach { element ->
+                val key = element.takeIf { it.isJsonObject }?.asJsonObject
+                    ?.get("key")?.takeIf { it.isJsonPrimitive }?.asString
+                if (key == null || key !in keys) kept.add(element)
+            }
+            if (kept.size() != array.size()) Hawk.put("short_drama_sources_global_v2", kept.toString())
+        }
+    }
+
     /**
-     * 清除全部自定义站源：先把登记与托管目录文件自动备份到「备份」文件夹（保留最近 5 次），
-     * 备份成功后才清空托管文件与登记，可在接口配置中恢复。备份/删除任一步失败返回 false，
-     * 调用方提示用户且不移除接口行。影视车本地 py 直派注入一并清掉。
+     * 清除全部自定义站源登记：先自动备份到「备份」文件夹（保留最近 5 次），备份成功后
+     * 只清登记、聚合 sources.json 与注入，托管目录里的 .py/.js 文件一律保留——
+     * 刷新本地站源或恢复备份即可重新登记注入，不会把红果等本地脚本真删掉。
+     * 备份/清理任一步失败返回 false，调用方提示用户且不移除接口行。
      */
     @Synchronized
     fun deleteAll(): Boolean = runCatching {
         val directory = managedDirectory()
         val current = records()
-        backups(directory).backupAndClear(current)
+        backups(directory).backupOnly(current)
+        val catalog = File(directory, LocalConfigSources.SCRIPT_CATALOG_NAME)
+        check(!catalog.exists() || catalog.delete())
         check(Hawk.put(STORAGE_KEY, "[]"))
         current.forEach { runCatching { ApiConfig.get().clearInjectedSource(it.key) } }
+        forgetShortDramaSnapshots(current.map { it.key }.toSet())
+        runCatching { ApiConfig.get().clearSpiderCache() }
     }.isSuccess
 
     /**
@@ -626,8 +649,8 @@ object LocalScriptSourceStore {
      * 用户确认删除单个本地脚本后删除该 .py/.js 文件本身；调用方 deleteRecord
      * 已先自动备份（记录+文件），可在接口配置中恢复。只删登记路径指向的这一个
      * 文件：不在受管目录内、或还有其他登记共用同一路径时不删。删除失败抛错，
-     * 由 deleteRecord 返回 false 提示用户（备份已保留）。删全部走 deleteAll 的
-     * 先备份后清空；刷新同步、取消注入、覆盖安装等自动路径不删文件。
+     * 由 deleteRecord 返回 false 提示用户（备份已保留）。删全部只清登记不删文件；
+     * 刷新同步、取消注入、覆盖安装等自动路径不删文件。
      */
     private fun deleteManagedScriptFile(target: Record, remaining: List<Record>, directory: File) {
         if (target.path.isBlank()) return

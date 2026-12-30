@@ -23,6 +23,7 @@ object ChangelogData {
     }
 
     val entries: List<Entry> = listOf(
+        Entry("本地代理播放地址修复", "2026-12-30", "修复：部分解析返回写死其它本地代理端口的播放地址时连不上，现在直连、解析、嗅探和清晰度切换四路都会自动换成本机代理地址。", target = ChangelogTarget.MOBILE),
         Entry("设置搜索", "2026-12-30", "更新：设置页新增搜索入口，输入设置项名称就能搜到并直接跳转定位到对应位置。", target = ChangelogTarget.MOBILE),
         Entry("收藏改名与推送匹配", "2026-12-30", "更新：收藏页支持自定义改名，推送视频可匹配 TMDB 资料自动补片名和海报，推送弹窗也能自定义名称。", target = ChangelogTarget.MOBILE),
         Entry("字幕搜索导入", "2026-12-30", "更新：播放器支持搜索和导入字幕。修复：字幕下载重试卡住、部分字幕解析为空。", target = ChangelogTarget.MOBILE),

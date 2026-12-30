@@ -202,7 +202,7 @@ object MobilePlayResolver {
             4 -> superParse(input, parserHeaders, sourceKey, flag, click, timeoutMs, configuration, backend, allowInteractiveChallenge)
             else -> throw IOException("不支持的解析器类型：${parser.type}")
         }
-        return result.copy(from = result.from.ifBlank { parser.name })
+        return result.copy(url = normalizeUrl(result.url, backend), from = result.from.ifBlank { parser.name })
     }
 
     private data class ResponseValue<T>(val value: T)
@@ -318,11 +318,13 @@ object MobilePlayResolver {
         } }
     }
 
+    /** 播放地址统一入口：proxy:// 与写死别家本地代理端口都换成本壳代理。 */
+    internal fun normalizeUrl(raw: String): String = normalizeUrl(raw, RuntimeBackend)
+
     private fun normalizeUrl(raw: String, backend: Backend): String {
         var url = raw.trim().removePrefix("video://")
         if (url.startsWith("//")) url = "https:$url"
-        if (url.startsWith("proxy://")) url = backend.proxyUrl(url)
-        return url
+        return backend.proxyUrl(url)
     }
 
     private fun jsonObject(value: String): JSONObject? = runCatching { JSONObject(value) }.getOrNull()
@@ -352,7 +354,7 @@ object MobilePlayResolver {
             probe: Boolean,
         ): Result {
             val sniffed = MobileWebSniffer.resolve(url, headers, timeoutMs, sourceKey, click, allowInteractiveChallenge, probe)
-            return Result(sniffed.url, sniffed.headers, true)
+            return Result(normalizeUrl(sniffed.url, this), sniffed.headers, true)
         }
 
         override suspend fun json(url: String, headers: Map<String, String>): JSONObject {

@@ -920,7 +920,7 @@ class TmdbDetailViewModel : ViewModel() {
             )
             val url = resolved.url
             val qualities = if (resolved.parsed) emptyList() else initialQualities.map {
-                it.copy(url = result.optString("playUrl") + it.url)
+                it.copy(url = com.github.tvbox.osc.mobile.data.push.MobilePlayResolver.normalizeUrl(result.optString("playUrl") + it.url))
             }
             val extra = result.optJSONObject("extra")
             val responseLrc = result.optString("lrc").ifBlank {

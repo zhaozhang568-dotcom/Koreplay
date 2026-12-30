@@ -1429,7 +1429,7 @@ class DetailViewModel : ViewModel() {
         playUrl = resolved.url
         val headers = resolved.headers
         qualities = if (resolved.parsed) emptyList() else qualities.map {
-            it.copy(url = result.optString("playUrl") + it.url)
+            it.copy(url = com.github.tvbox.osc.mobile.data.push.MobilePlayResolver.normalizeUrl(result.optString("playUrl") + it.url))
         }
         val extra = result.optJSONObject("extra")
         val responseLrc = result.optString("lrc").ifBlank {

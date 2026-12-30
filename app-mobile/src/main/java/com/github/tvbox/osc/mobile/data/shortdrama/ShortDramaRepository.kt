@@ -7,6 +7,7 @@ import com.github.tvbox.osc.mobile.data.push.MobilePlayResolver
 import com.github.tvbox.osc.mobile.data.network.awaitTextResponse
 import com.github.tvbox.osc.mobile.node.NodeJsApiStore
 import com.github.tvbox.osc.mobile.node.NodeJsSpiderService
+import com.github.tvbox.osc.util.DefaultConfig
 import com.github.tvbox.osc.server.ControlManager
 import com.github.tvbox.osc.util.HawkConfig
 import com.orhanobut.hawk.Hawk
@@ -695,6 +696,9 @@ object ShortDramaRepository {
     private fun sourceHeaders(source: SourceBean) = optionalJson(source.header)?.let { json -> json.keys().asSequence().associateWith { json.optString(it) } }.orEmpty()
     private fun normalizeUrl(raw: String, source: SourceBean): String {
         if (raw.isBlank()) return ""
+        // 本地 /proxy 播放地址先换成本壳代理，不能被 Node 源的本机地址改写带偏。
+        val proxyUrl = DefaultConfig.checkReplaceProxy(raw.trim().removePrefix("video://"))
+        if (proxyUrl != raw.trim().removePrefix("video://")) return proxyUrl
         if (ApiConfig.isNodeJsSource(source)) {
             val base = NodeJsSpiderService.serverBaseUrl
             if (raw.startsWith('/')) return base + raw

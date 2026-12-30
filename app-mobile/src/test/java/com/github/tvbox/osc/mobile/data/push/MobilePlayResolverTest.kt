@@ -24,7 +24,9 @@ class MobilePlayResolverTest {
         var extensionResult = JSONObject().put("url", "https://cdn.example/movie.mp4")
 
         override fun configuration() = config
-        override fun proxyUrl(url: String) = url.replace("proxy://", "http://127.0.0.1:9978/proxy?")
+        override fun proxyUrl(url: String) = url
+            .replace("proxy://", "http://127.0.0.1:9978/proxy?")
+            .replace(Regex("(?i)https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?/proxy"), "http://127.0.0.1:9978/proxy")
         override suspend fun sniff(url: String, headers: Map<String, String>, timeoutMs: Long, sourceKey: String, click: String): MobilePlayResolver.Result {
             val request = Sniff(url, headers, sourceKey, click)
             sniffed += request
@@ -337,5 +339,23 @@ class MobilePlayResolverTest {
         assertEquals(listOf("默认解析", "JSON", "网页", "直连"), options.map { it.label })
         assertEquals(listOf("默认", "JSON", "网页", "不解析，直接播原始地址"), options.map { it.detail })
         assertEquals(MobilePlayResolver.ParseTarget.Direct, options.last().target)
+    }
+
+    @Test fun foreignLocalProxyPortIsReplacedOnDirectJsonAndSniffRoutes() = runBlocking {
+        val foreign = "http://127.0.0.1:12360/proxy?do=tencent&kind=m3u8"
+        val expected = "http://127.0.0.1:9978/proxy?do=tencent&kind=m3u8"
+        assertEquals(expected, resolve(JSONObject().put("parse", 0).put("url", foreign), Backend()).url)
+
+        val jsonBackend = Backend().apply {
+            config = MobilePlayResolver.Configuration(defaultParser = MobilePlayResolver.Parser(url = "https://json.example/?url=", type = 1))
+            jsonResult = { JSONObject().put("url", foreign) }
+        }
+        assertEquals(expected, resolve(JSONObject().put("jx", 1).put("url", "https://video.example/watch"), jsonBackend).url)
+
+        val sniffBackend = Backend().apply {
+            config = MobilePlayResolver.Configuration(defaultParser = MobilePlayResolver.Parser(url = "https://web.example/?url=", type = 0))
+            sniff = { MobilePlayResolver.Result(foreign, it.headers, true) }
+        }
+        assertEquals(expected, resolve(JSONObject().put("jx", 1).put("url", "https://video.example/watch"), sniffBackend).url)
     }
 }

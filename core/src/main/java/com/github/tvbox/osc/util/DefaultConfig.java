@@ -4,12 +4,14 @@ import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Looper;
 import android.text.TextUtils;
 
 import com.github.tvbox.osc.api.ApiConfig;
 import com.github.tvbox.osc.bean.MovieSort;
 import com.github.tvbox.osc.bean.SourceBean;
 import com.github.tvbox.osc.server.ControlManager;
+import com.github.tvbox.osc.server.RemoteServer;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
@@ -17,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
@@ -189,24 +192,53 @@ public class DefaultConfig {
         if (urlOri == null) return null;
         if (urlOri.startsWith("proxy://"))
             return urlOri.replace("proxy://", ControlManager.get().getAddress(true) + "proxy?");
-        // 聚合解析/JAR 有时会把别的壳的本地代理端口写死进播放地址
-        // （如 http://127.0.0.1:12360/proxy?do=tencent&kind=m3u8...），
-        // 本壳代理在 RemoteServer.serverPort（默认 9978），写死端口没人监听，
-        // MPV/EXO 都连不上（error=-13、预取 ConnectException）。
-        // 只认本机 /proxy 端点：换成本壳实际地址，参数原样保留，
-        // 由 RemoteServer.handleProxy -> ApiConfig.proxyLocal 处理 do= 参数。
-        // 本机其它服务（弹幕/Node 等不同路径）不碰。
+        // 本机 /proxy 地址有两种，不能无条件换端口：
+        // 1) 解析/JAR/Node 爬虫自己在本机起的代理服务在监听（如
+        //    http://127.0.0.1:12360/proxy?do=tencent&kind=m3u8...），
+        //    do= 的处理器在那个服务里，本壳 proxyLocal 没有对应处理器，
+        //    无条件换到本壳 9978 只会 404（MPV error=-13、EXO 同样失败，
+        //    之前能播的线路被误换挂掉）。原端口有监听就原样保留。
+        // 2) 别的壳写死的端口没人监听，才换成本壳实际地址，参数原样保留，
+        //    由 RemoteServer.handleProxy -> ApiConfig.proxyLocal 处理。
         java.util.regex.Matcher m = LOCAL_PROXY.matcher(urlOri);
         if (m.matches()) {
+            int port = m.group(2) != null ? Integer.parseInt(m.group(2))
+                    : ("https".equalsIgnoreCase(m.group(1)) ? 443 : 80);
+            if (port == RemoteServer.serverPort) return urlOri;
+            if (isLocalPortListening(port)) return urlOri;
             String addr = ControlManager.get().getAddress(true);
             if (addr != null && !addr.isEmpty())
-                return addr + "proxy" + (m.group(1) == null ? "" : m.group(1));
+                return addr + "proxy" + (m.group(3) == null ? "" : m.group(3));
         }
         return urlOri;
     }
 
     private static final Pattern LOCAL_PROXY = Pattern.compile(
-            "(?i)https?://(?:127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?/proxy(\\?.*)?");
+            "(?i)(https?)://(?:127\\.0\\.0\\.1|localhost|\\[::1\\])(?::(\\d+))?/proxy(\\?.*)?");
+
+    // 端口探活缓存：活 30 秒、死 5 秒，避免每条地址都连一次
+    private static final ConcurrentHashMap<Integer, long[]> LOCAL_PORT_PROBE = new ConcurrentHashMap<>();
+
+    private static boolean isLocalPortListening(int port) {
+        // 主线程不能做网络探活；探不了就保留原地址（之前能播的行为），
+        // 不误换。主播放地址在解析线程已归一过，清晰度等主线程路径
+        // 拿到的是已处理地址，保留原样不影响。
+        if (Looper.myLooper() == Looper.getMainLooper()) return true;
+        long now = System.currentTimeMillis();
+        long[] cached = LOCAL_PORT_PROBE.get(port);
+        if (cached != null && cached[0] > now) return cached[1] == 1;
+        boolean alive;
+        try (java.net.Socket socket = new java.net.Socket()) {
+            socket.connect(new java.net.InetSocketAddress("127.0.0.1", port), 250);
+            alive = true;
+        } catch (android.os.NetworkOnMainThreadException e) {
+            return true;
+        } catch (Throwable e) {
+            alive = false;
+        }
+        LOCAL_PORT_PROBE.put(port, new long[]{now + (alive ? 30_000 : 5_000), alive ? 1 : 0});
+        return alive;
+    }
 
     private static final List<String> NO_AD_KEYWORDS = Arrays.asList(
             "tx", "youku", "qq","qiyi", "letv", "leshi","sohu", "mgtv", "bilibili", "imgo","优酷", "芒果", "腾讯", "奇艺"

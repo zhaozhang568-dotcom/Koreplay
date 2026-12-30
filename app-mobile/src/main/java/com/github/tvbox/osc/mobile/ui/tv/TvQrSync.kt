@@ -11,6 +11,8 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.media.ImageReader
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Base64
@@ -32,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -65,7 +68,9 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeWriter
+import java.io.BufferedOutputStream
 import java.io.BufferedReader
+import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.Inet4Address
@@ -98,6 +103,9 @@ import org.json.JSONObject
  */
 private const val PAIR_TTL_MS = 3 * 60_000L
 private const val MAX_BODY = 64 * 1024
+private const val FILE_CHUNK_BYTES = 256 * 1024
+private const val MAX_PUSH_FILE_BYTES = 2L * 1024 * 1024 * 1024
+private val PUSH_FILE_EXTENSIONS = setOf("apk", "zip", "rar", "7z", "tar", "gz", "bz2", "xz")
 
 
 /**
@@ -583,6 +591,7 @@ private fun PhoneScanContent() {
     var pairing by remember { mutableStateOf<Pairing?>(null) }
     var status by remember { mutableStateOf("对准电视上的二维码") }
     var sending by remember { mutableStateOf(false) }
+    var fileProgress by remember { mutableStateOf(0) }
     val keyPayload = remember { KeySync.collect() }
     val keyLabels = remember { KeySync.labels(keyPayload) }
     // 登录同步只发用户名/密码，imei 不传，电视上自己填
@@ -631,6 +640,23 @@ private fun PhoneScanContent() {
                 },
                 sending = sending,
                 status = status,
+                fileProgress = fileProgress,
+                onSendFile = { uri, fileName ->
+                    sending = true
+                    fileProgress = 0
+                    status = "正在准备推送文件…"
+                    scope.launch {
+                        val error = withContext(Dispatchers.IO) {
+                            sendFileToTv(context, current, uri, fileName) { percent ->
+                                fileProgress = percent
+                                status = "正在推送文件… $percent%"
+                            }
+                        }
+                        sending = false
+                        status = error ?: "文件推送成功，电视上应该已经收到"
+                        if (error == null) pairing = null
+                    }
+                },
                 onSend = { type, name, content ->
                     sending = true
                     status = "正在推送…"
@@ -688,6 +714,8 @@ private fun PhonePushForm(
     initialType: String = "video",
     sending: Boolean,
     status: String,
+    fileProgress: Int = 0,
+    onSendFile: (uri: Uri, fileName: String) -> Unit = { _, _ -> },
     onSend: (type: String, name: String, content: String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -695,6 +723,35 @@ private fun PhonePushForm(
     var name by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
     var hint by remember { mutableStateOf("") }
+    var pickedFile by remember { mutableStateOf<PickedPushFile?>(null) }
+    val filePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val picked = queryPickedPushFile(context, uri)
+        when {
+            picked == null -> {
+                pickedFile = null
+                hint = "读不到这个文件，换一个再选"
+            }
+            picked.name.substringAfterLast('.', "").lowercase() !in PUSH_FILE_EXTENSIONS -> {
+                pickedFile = null
+                hint = "只能推送 apk、zip、rar、7z、tar、gz、bz2、xz 文件"
+            }
+            picked.size == 0L -> {
+                pickedFile = null
+                hint = "文件是空的，不能推送"
+            }
+            picked.size > MAX_PUSH_FILE_BYTES -> {
+                pickedFile = null
+                hint = "文件超过 2GB，不能推送"
+            }
+            else -> {
+                pickedFile = picked
+                hint = ""
+            }
+        }
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PushChip("推送接口", type == "api") { type = "api" }
@@ -708,8 +765,34 @@ private fun PhonePushForm(
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PushChip("LogVar弹幕", type == "danmaku_logvar") { type = "danmaku_logvar" }
+            if (initialType == "video") {
+                PushChip("推送文件", type == "file") { type = "file" }
+            }
         }
         Spacer(Modifier.height(10.dp))
+        if (type == "file") {
+            val picked = pickedFile
+            Text(
+                if (picked == null) "选一个 APK 或压缩包推到电视（apk、zip、rar、7z、tar、gz、bz2、xz，最大 2GB）。"
+                else "${picked.name}\n大小：${if (picked.size >= 0) formatPushFileSize(picked.size) else "未知，推送时计算"}",
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                enabled = !sending,
+                onClick = { filePicker.launch(arrayOf("*/*")) },
+            ) { Text(if (picked == null) "选择文件" else "重新选择文件") }
+            Spacer(Modifier.height(6.dp))
+            Text("确认后只在同一局域网内加密直连发送到电视，不经过服务器。")
+            if (sending) {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { fileProgress / 100f },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text("推送进度：$fileProgress%")
+            }
+        } else {
         if (type != "video") {
             OutlinedTextField(
                 value = name,
@@ -783,6 +866,7 @@ private fun PhonePushForm(
                 else -> "确认后电视会直接打开播放这个链接。只在同一局域网内加密直连发送。"
             },
         )
+        }
         if (hint.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
             Text(hint)
@@ -791,19 +875,169 @@ private fun PhonePushForm(
         Text(status)
         Spacer(Modifier.height(8.dp))
         TextButton(
-            enabled = !sending && content.isNotBlank(),
+            enabled = !sending && (if (type == "file") pickedFile != null else content.isNotBlank()),
             onClick = {
-                val value = content.trim()
-                hint = when {
-                    (type == "api" || type == "live" || type.startsWith("danmaku")) &&
-                        !value.startsWith("http://") && !value.startsWith("https://") ->
-                        "地址要以 http:// 或 https:// 开头"
-                    value.length > 8000 -> "内容太长了"
-                    else -> ""
+                if (type == "file") {
+                    pickedFile?.let { onSendFile(it.uri, it.name) }
+                } else {
+                    val value = content.trim()
+                    hint = when {
+                        (type == "api" || type == "live" || type.startsWith("danmaku")) &&
+                            !value.startsWith("http://") && !value.startsWith("https://") ->
+                            "地址要以 http:// 或 https:// 开头"
+                        value.length > 8000 -> "内容太长了"
+                        else -> ""
+                    }
+                    if (hint.isEmpty()) onSend(type, name.trim(), value)
                 }
-                if (hint.isEmpty()) onSend(type, name.trim(), value)
             },
         ) { Text(if (sending) "推送中…" else "确认推送到电视") }
+    }
+}
+
+
+private data class PickedPushFile(val uri: Uri, val name: String, val size: Long)
+
+private fun queryPickedPushFile(context: Context, uri: Uri): PickedPushFile? {
+    var name = ""
+    var size = -1L
+    runCatching {
+        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (nameIndex >= 0) name = cursor.getString(nameIndex).orEmpty()
+                val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
+            }
+        }
+    }
+    if (name.isBlank()) name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: return null
+    return PickedPushFile(uri, name, size)
+}
+
+private fun formatPushFileSize(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
+    bytes < 1024L * 1024 * 1024 -> "%.1f MB".format(bytes / (1024.0 * 1024))
+    else -> "%.2f GB".format(bytes / (1024.0 * 1024 * 1024))
+}
+
+/** 读满一块（或到文件尾），返回实际字节数。 */
+private fun readChunk(input: InputStream, buffer: ByteArray): Int {
+    var total = 0
+    while (total < buffer.size) {
+        val n = input.read(buffer, total, buffer.size - total)
+        if (n < 0) break
+        total += n
+    }
+    return total
+}
+
+private fun writeIntBigEndian(out: BufferedOutputStream, value: Int) {
+    out.write(value ushr 24)
+    out.write(value ushr 16)
+    out.write(value ushr 8)
+    out.write(value)
+}
+
+/**
+ * 推送文件到电视：先流式算 SHA-256 和大小（大小未知也靠这遍），再第二遍分帧加密发送。
+ * 协议：POST /file，头带令牌、文件名、明文大小和 SHA-256；正文每块明文 256KB 一帧，
+ * 帧 = [4 字节大端密文长度][12 字节随机 IV][AES/GCM 密文含 tag]，
+ * 密钥 = SHA256(令牌)，AAD = 8 字节大端块序号（从 0）。
+ */
+private fun sendFileToTv(
+    context: Context,
+    pairing: Pairing,
+    uri: Uri,
+    fileName: String,
+    onProgress: (Int) -> Unit,
+): String? {
+    if (fileName.substringAfterLast('.', "").lowercase() !in PUSH_FILE_EXTENSIONS) {
+        return "只能推送 apk、zip、rar、7z、tar、gz、bz2、xz 文件"
+    }
+    return try {
+        val digest = MessageDigest.getInstance("SHA-256")
+        var size = 0L
+        val first = context.contentResolver.openInputStream(uri)
+            ?: return "读不到这个文件，换一个再选"
+        first.use { input ->
+            val buffer = ByteArray(FILE_CHUNK_BYTES)
+            while (true) {
+                val n = readChunk(input, buffer)
+                if (n == 0) break
+                size += n
+                if (size > MAX_PUSH_FILE_BYTES) return "文件超过 2GB，不能推送"
+                digest.update(buffer, 0, n)
+                if (n < buffer.size) break
+            }
+        }
+        if (size == 0L) return "文件是空的，不能推送"
+        val sha256 = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val chunkCount = (size + FILE_CHUNK_BYTES - 1) / FILE_CHUNK_BYTES
+        // 每帧开销：4 长度 + 12 IV + 16 GCM tag
+        val totalLength = size + chunkCount * 32
+
+        val second = context.contentResolver.openInputStream(uri)
+            ?: return "读不到这个文件，换一个再选"
+        val connection = URL("http://${pairing.host}:${pairing.port}/file").openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 120_000
+            connection.doOutput = true
+            connection.setFixedLengthStreamingMode(totalLength)
+            connection.setRequestProperty("Content-Type", "application/octet-stream")
+            connection.setRequestProperty("X-Pair-Token", pairing.token)
+            connection.setRequestProperty("X-File-Name", URLEncoder.encode(fileName, "UTF-8"))
+            connection.setRequestProperty("X-File-Size", size.toString())
+            connection.setRequestProperty("X-File-Sha256", sha256)
+            val key = aesKey(pairing.token)
+            val random = SecureRandom()
+            var sent = 0L
+            var chunkIndex = 0L
+            onProgress(0)
+            second.use { input ->
+                BufferedOutputStream(connection.outputStream, FILE_CHUNK_BYTES).use { out ->
+                    val buffer = ByteArray(FILE_CHUNK_BYTES)
+                    while (true) {
+                        val n = readChunk(input, buffer)
+                        if (n == 0) break
+                        val iv = ByteArray(12).also(random::nextBytes)
+                        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
+                        val aad = ByteArray(8)
+                        var rest = chunkIndex
+                        for (i in 7 downTo 0) {
+                            aad[i] = (rest and 0xFF).toByte()
+                            rest = rest ushr 8
+                        }
+                        cipher.updateAAD(aad)
+                        val encrypted = cipher.doFinal(buffer, 0, n)
+                        writeIntBigEndian(out, encrypted.size)
+                        out.write(iv)
+                        out.write(encrypted)
+                        sent += n
+                        chunkIndex++
+                        onProgress(((sent * 100) / size).toInt().coerceIn(0, 100))
+                        if (n < buffer.size) break
+                    }
+                    out.flush()
+                }
+            }
+            if (sent != size) return "文件读取不完整，重新选择再推送"
+            val code = connection.responseCode
+            if (code == 200) {
+                onProgress(100)
+                null
+            } else {
+                "电视拒绝了文件推送（$code），二维码可能已过期，重新扫"
+            }
+        } finally {
+            connection.disconnect()
+        }
+    } catch (e: Exception) {
+        "文件推送失败：确认手机和电视同一 Wi-Fi，二维码没过期（${e.message ?: "未知错误"}）"
     }
 }
 

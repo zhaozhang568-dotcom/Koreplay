@@ -72,6 +72,7 @@ public class PlayerHelper {
                 th.printStackTrace();
             }
         } else if (playerType == 3) {
+            com.github.tvbox.osc.security.ExecutionGuard.require("media3");
             playerFactory = MpvPlayerFactory.create();
         } else if (playerType == 2) {
             com.github.tvbox.osc.security.ExecutionGuard.require("media3");
@@ -128,6 +129,7 @@ public class PlayerHelper {
                 th.printStackTrace();
             }
         } else if (playType == 3) {
+            com.github.tvbox.osc.security.ExecutionGuard.require("media3");
             playerFactory = MpvPlayerFactory.create();
         } else if (playType == 2) {
             com.github.tvbox.osc.security.ExecutionGuard.require("media3");
@@ -202,7 +204,7 @@ public class PlayerHelper {
             HashMap<Integer, Boolean> playersExist = new HashMap<>();
             playersExist.put(1, com.github.tvbox.osc.security.ExecutionGuard.available("ijk"));
             playersExist.put(2, com.github.tvbox.osc.security.ExecutionGuard.available("media3"));
-            playersExist.put(3, true);
+            playersExist.put(3, com.github.tvbox.osc.security.ExecutionGuard.available("media3"));
             playersExist.put(10, MXPlayer.getPackageInfo() != null);
             playersExist.put(11, ReexPlayer.getPackageInfo() != null);
             playersExist.put(12, Kodi.getPackageInfo() != null);

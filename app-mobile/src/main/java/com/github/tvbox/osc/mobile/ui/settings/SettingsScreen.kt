@@ -631,7 +631,6 @@ internal fun SettingsScreen(
             }
         }
     }
-}
 
     if (showMascotSign) {
         androidx.compose.ui.window.Dialog(onDismissRequest = { showMascotSign = false }) {

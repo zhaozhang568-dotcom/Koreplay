@@ -23,6 +23,7 @@ object ChangelogData {
     }
 
     val entries: List<Entry> = listOf(
+        Entry("版本升1.7.9", "2026-12-31", "版本提升：手机版版本号由1.7.8提升至1.7.9，在线更新可识别新版；本版含播放与启动优化。", target = ChangelogTarget.MOBILE),
         Entry("播放与启动优化", "2026-12-31", "修复：T4 接口被误判导致播放失败、分段重试位置不对的问题。更新：设置页滚动更顺，冷启动和进入首页更快，直播节目表按需加载。", target = ChangelogTarget.MOBILE),
         Entry("切MPV闪退深修", "2026-12-30", "修复：手机端一切换 MPV 就闪退的问题。MPV 内核组件归位、旧的解码方式记录重置，切内核不再闪退。", target = ChangelogTarget.MOBILE),
         Entry("切MPV闪退修复", "2026-12-30", "修复：手机端一切换 MPV 就闪退的问题。已去掉手机端 MPV 控件改动，恢复原来的内核切换方式。", target = ChangelogTarget.MOBILE),

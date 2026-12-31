@@ -50,6 +50,11 @@ public class SourceBean {
         return safeString(api);
     }
 
+    // 只有 T3 声明本地爬虫。T4 的 URL 即使含脚本文件名也只是远程接口。
+    public String getSpiderApi() {
+        return type == 3 ? getApi() : "";
+    }
+
     public void setApi(String api) {
         this.api = safeString(api);
     }

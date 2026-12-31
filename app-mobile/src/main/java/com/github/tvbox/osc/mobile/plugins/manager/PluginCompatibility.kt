@@ -7,6 +7,35 @@ import java.util.zip.GZIPInputStream
 
 /** Compatibility is signed by the issuer; APK build numbers are informational. */
 object PluginCompatibility {
+    /** Inputs are digests of the exact signed manifests, never filenames or version numbers. */
+    @JvmStatic
+    fun contractFingerprint(hostDigest: String, abi: String, plugins: Map<String, String>): String =
+        buildString {
+            append("contracts-v1|").append(abi).append('|').append(hostDigest)
+            for ((id, digest) in plugins.toSortedMap()) append('|').append(id).append('=').append(digest)
+        }
+
+    /** Check peers only against plugins accepted by the host, preserving independent failures. */
+    @JvmStatic
+    fun checkInstalled(candidates: Map<String, JSONObject>, catalog: JSONObject): Map<String, String> {
+        val failures = linkedMapOf<String, String>()
+        for ((id, plugin) in candidates) {
+            try { check(plugin, catalog) } catch (error: Exception) {
+                failures[id] = error.message ?: "插件与本体不兼容"
+            }
+        }
+        val accepted = candidates.filterKeys { it !in failures }
+        for ((id, consumer) in accepted) {
+            for ((other, provider) in accepted) {
+                if (id == other) continue
+                try { checkPair(consumer, provider) } catch (error: Exception) {
+                    failures[id] = error.message ?: "插件接口不兼容"
+                }
+            }
+        }
+        return failures
+    }
+
     @JvmStatic
     fun check(plugin: JSONObject, catalog: JSONObject) {
         require(plugin.getInt("schema") == 2) { "此插件为旧测试格式，请更新一次插件；新版支持保留插件升级本体" }

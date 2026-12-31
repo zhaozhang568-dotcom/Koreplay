@@ -1233,8 +1233,7 @@ public class ApiConfig {
     public List<String> getPySiteKeys() {
         LinkedHashSet<String> keys = new LinkedHashSet<>();
         for (SourceBean bean : getSourceBeanList()) {
-            String api = bean.getApi();
-            if (api != null && api.contains(".py")) keys.add(bean.getKey());
+            if (bean.getSpiderApi().contains(".py")) keys.add(bean.getKey());
         }
         for (Map.Entry<String, JsonObject> entry : liveSiteMap.entrySet()) {
             String api = DefaultConfig.safeJsonString(entry.getValue(), "api", "");
@@ -1601,11 +1600,12 @@ public class ApiConfig {
                 // 模块引擎异常时继续内置加载器，不弹窗。
             }
         }
-        if (sourceBean.getApi().endsWith(".js") || sourceBean.getApi().contains(".js?")){
+        String spiderApi = sourceBean.getSpiderApi();
+        if (spiderApi.endsWith(".js") || spiderApi.contains(".js?")){
             currentPyKey = "";
             return jsLoader().getSpider(sourceBean.getKey(), sourceBean.getApi(), sourceBean.getExt(), sourceBean.getJar());
         }
-        else if (sourceBean.getApi().contains(".py")) {
+        else if (spiderApi.contains(".py")) {
             currentPyKey = sourceBean.getKey();
             pyLoader().setRecentPyKey(currentPyKey);
             return pyLoader().getSpider(sourceBean.getKey(), sourceBean.getApi(), sourceBean.getExt());
@@ -1992,7 +1992,7 @@ public class ApiConfig {
 
     public Object[] proxyLocal(Map<String, String> param) {
         SourceBean source = getCurrentProxySource(param);
-        String api = source.getApi();
+        String api = source.getSpiderApi();
 
         String siteKey = param.get("siteKey");
         String action = param.get("do");
@@ -2068,7 +2068,7 @@ public class ApiConfig {
 
     private Object[] proxyBySiteKey(SourceBean source, String siteKey, Map<String, String> param) {
         if (TextUtils.isEmpty(siteKey)) return null;
-        String api = source != null && siteKey.equals(source.getKey()) && source.getApi() != null ? source.getApi() : "";
+        String api = source != null && siteKey.equals(source.getKey()) ? source.getSpiderApi() : "";
         String ext = source != null ? source.getExt() : "";
         String jar = source != null ? source.getJar() : "";
         if (!isLiveSpiderApi(api)) {
@@ -2133,7 +2133,7 @@ public class ApiConfig {
 
     private String getCurrentPyKey() {
         SourceBean sourceBean = getCurrentProxySource(new HashMap<String, String>());
-        if (sourceBean.getApi().contains(".py")) {
+        if (sourceBean.getSpiderApi().contains(".py")) {
             if (!sourceBean.getKey().equals(currentPyKey)) {
                 currentPyKey = sourceBean.getKey();
                 pyLoader().getSpider(currentPyKey, sourceBean.getApi(), sourceBean.getExt());

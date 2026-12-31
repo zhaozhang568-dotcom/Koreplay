@@ -24,9 +24,8 @@ class MobilePlayResolverTest {
         var extensionResult = JSONObject().put("url", "https://cdn.example/movie.mp4")
 
         override fun configuration() = config
-        override fun proxyUrl(url: String) = url
-            .replace("proxy://", "http://127.0.0.1:9978/proxy?")
-            .replace(Regex("(?i)https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?/proxy"), "http://127.0.0.1:9978/proxy")
+        var port = 9978
+        override fun proxyUrl(url: String) = url.replace("proxy://", "http://127.0.0.1:$port/proxy?")
         override suspend fun sniff(url: String, headers: Map<String, String>, timeoutMs: Long, sourceKey: String, click: String): MobilePlayResolver.Result {
             val request = Sniff(url, headers, sourceKey, click)
             sniffed += request
@@ -48,6 +47,15 @@ class MobilePlayResolverTest {
     private suspend fun resolve(json: JSONObject, backend: Backend, timeoutMs: Long = 1_000) = MobilePlayResolver.resolve(
         json, "site", "fallback", json.optString("url"), MobilePlayResolver.resultHeaders(json), timeoutMs, backend,
     )
+
+    @Test fun localProxyUsesActivePortAndPreservesQuery() = runBlocking {
+        val backend = Backend().apply { port = 9979 }
+        val query = "do=custom&u=a%2Fb+z&next=proxy://nested"
+        suspend fun direct(url: String) = resolve(JSONObject().put("parse", 0).put("url", url), backend).url
+        assertEquals("http://127.0.0.1:9979/proxy?$query", direct("http://127.0.0.1:9978/proxy?$query"))
+        val other = "http://127.0.0.1:9981/proxy?$query"
+        assertEquals(other, direct(other))
+    }
 
     @Test fun directPlaybackStillUsesPlayUrlAndHeaders() = runBlocking {
         val backend = Backend()

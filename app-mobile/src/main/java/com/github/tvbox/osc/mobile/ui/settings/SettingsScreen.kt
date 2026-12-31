@@ -62,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,6 +78,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -118,7 +120,7 @@ private data class SettingsMenuItem(
     val value: String? = null,
     val subtitle: String? = null,
     val keywords: String = "",
-    val links: List<SettingsSearchLink> = emptyList(),
+    val links: () -> List<SettingsSearchLink> = { emptyList() },
     val open: (SettingsSearchLink?) -> Unit,
 )
 
@@ -158,10 +160,10 @@ internal fun SettingsScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
-    val themeConfig by ThemeState.config.collectAsStateWithLifecycle()
-    val wallpaperState by WallpaperStore.state.collectAsStateWithLifecycle()
     // null 只显示搜索图标，空字符串表示已展开、等待输入。
     var searchQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    val themeConfig by ThemeState.config.collectAsStateWithLifecycle()
+    val wallpaperState by WallpaperStore.state.collectAsStateWithLifecycle()
     var cacheSize by remember { mutableStateOf<String?>(null) }
     var installedPluginCount by remember { mutableStateOf<Int?>(null) }
     var showDisclaimer by remember { mutableStateOf(false) }
@@ -254,7 +256,7 @@ internal fun SettingsScreen(
         extraLinks: List<SettingsSearchLink> = emptyList(),
     ) = SettingsMenuItem(
         title, icon, tint, value, subtitle, keywords,
-        settingsSearchLinks[destination].orEmpty() + extraLinks,
+        { settingsSearchLinks[destination].orEmpty() + extraLinks },
     ) { link ->
         guardRun { onOpenPage(link?.page ?: destination, link?.location) }
     }
@@ -379,16 +381,16 @@ internal fun SettingsScreen(
         fun extensionItem(entry: SettingsEntry) = SettingsMenuItem(
             entry.title, entry.icon, entry.iconColor,
             value = runCatching { entry.value() }.getOrNull(),
-            links = entry.searchLinks.map {
-                SettingsSearchLink(it.title, it.keywords, SettingsSearchLocation(it.anchor, it.section), path = it.section)
+            links = {
+                entry.searchLinks.map {
+                    SettingsSearchLink(it.title, it.keywords, SettingsSearchLocation(it.anchor, it.section), path = it.section)
+                }
             },
         ) { link -> guardRun { onExtensionEntry(entry, link?.location) } }
         leading.map(::extensionItem) + groups[group].orEmpty() + trailing.map(::extensionItem)
     }
-    val searchEntries = remember(
-        extensionEntries, settingsUnlocked, tvMode,
-        onOpenPage, onExtensionEntry, onAbout, onPluginManager, onAi, onSponsors, onDownloads,
-    ) {
+    // 搜索索引按需构建：展开搜索并输入后才建，不拖设置页首帧。
+    fun buildSearchEntries(menu: Map<String, List<SettingsMenuItem>>): List<SettingsSearchResult> =
         menu.flatMap { (group, items) ->
             items.flatMap { item ->
                 val path = "$group › ${item.title}"
@@ -400,7 +402,7 @@ internal fun SettingsScreen(
                         icon = item.icon,
                         iconColor = item.tint,
                     ) { item.open(null) },
-                ) + item.links.map { link ->
+                ) + item.links().map { link ->
                     val linkPath = link.path?.takeUnless { it == link.title }?.let { "$path › $it" } ?: path
                     SettingsSearchResult(
                         title = link.title,
@@ -409,7 +411,6 @@ internal fun SettingsScreen(
                         icon = item.icon,
                         iconColor = item.tint,
                     ) { item.open(link) }
-                }
             }
         }
     }
@@ -444,8 +445,7 @@ internal fun SettingsScreen(
         132.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
     )
     val query = searchQuery.orEmpty()
-    val headerElevated = if (query.isNotBlank()) resultsScrolled else settingsScroll.value > 0
-    val headerDividerAlpha by animateFloatAsState(if (headerElevated) 1f else 0f, tween(180), label = "settingsHeaderDivider")
+    val menuScrolled = remember(settingsScroll) { derivedStateOf { settingsScroll.value > 0 } }
     Column(
         Modifier
             .fillMaxSize()
@@ -468,10 +468,7 @@ internal fun SettingsScreen(
                 )
             }
         }
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f * headerDividerAlpha),
-        )
+        SettingsHeaderDivider { if (query.isNotBlank()) resultsScrolled else menuScrolled.value }
 
         if (!settingsUnlocked) {
             Box(
@@ -493,6 +490,7 @@ internal fun SettingsScreen(
         }
 
         if (query.isNotBlank()) {
+            val searchEntries = remember(menu) { buildSearchEntries(menu) }
             SettingsSearchResults(
                 query, searchEntries,
                 Modifier.weight(1f).readableWidth().padding(horizontal = 16.dp),
@@ -619,11 +617,11 @@ internal fun SettingsScreen(
                     // 右栏本来就比左栏长，「其他」挪到左边，两栏高度差不多
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                         Column(Modifier.weight(1f)) {
-                            groupOrder.filter { it == "内容源" || it == "播放" || it == "其他" }
+                            menu.keys.filter { it == "内容源" || it == "播放" || it == "其他" }
                                 .forEach { SettingsMenuGroup(it, menu.getValue(it)) }
                         }
                         Column(Modifier.weight(1f)) {
-                            groupOrder.filterNot { it == "内容源" || it == "播放" || it == "其他" }
+                            menu.keys.filterNot { it == "内容源" || it == "播放" || it == "其他" }
                                 .forEach { SettingsMenuGroup(it, menu.getValue(it)) }
                         }
                     }
@@ -633,6 +631,7 @@ internal fun SettingsScreen(
             }
         }
     }
+}
 
     if (showMascotSign) {
         androidx.compose.ui.window.Dialog(onDismissRequest = { showMascotSign = false }) {
@@ -705,6 +704,17 @@ internal fun SettingsScreen(
     if (showDoh) {
         DohDialog(onDismiss = { showDoh = false; dohVersion++ })
     }
+}
+
+// 只在分隔线内读取滚动状态，动画逐帧更新图层，避免触发菜单重组。
+@Composable
+private fun SettingsHeaderDivider(isElevated: () -> Boolean) {
+    val opacity = animateFloatAsState(if (isElevated()) 1f else 0f, tween(180), label = "settingsHeaderDivider")
+    HorizontalDivider(
+        modifier = Modifier.graphicsLayer { alpha = opacity.value },
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+    )
 }
 
 @Composable

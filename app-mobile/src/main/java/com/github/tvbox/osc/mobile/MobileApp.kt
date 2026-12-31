@@ -60,7 +60,6 @@ class MobileApp : App() {
             return
         }
         if (ReleaseIntegrity.failure != null) return
-        if (!ReleaseIntegrity.initialize(this)) return
         ExecutionGuard.install { ReleaseIntegrity.requireCapability(it) }
         com.github.tvbox.osc.mobile.plugins.vpm.VpmRuntime.installDetailCapture()
         if (!com.github.tvbox.osc.mobile.bootstrap.CapabilityBootstrap.hasCapability("ui")) {

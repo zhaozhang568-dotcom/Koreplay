@@ -113,6 +113,45 @@ public final class OkHttpDataSource extends BaseDataSource implements HttpDataSo
     private boolean opened;
     private long bytesToRead;
     private long bytesRead;
+    @Nullable private Request proxyRequest;
+    @Nullable private Request resolvedRequest;
+
+    static boolean isLocalProxy(Request request) {
+        HttpUrl url = request.url();
+        return "GET".equals(request.method()) && "127.0.0.1".equals(url.host())
+                && "/proxy".equals(url.encodedPath()) && url.queryParameter("do") != null;
+    }
+
+    private Response openRequest(Request request) throws IOException {
+        if (!isLocalProxy(request)) return executeCall(callFactory.newCall(request));
+
+        // Only reuse a successful redirect within this data source, for the same resource and headers.
+        String range = request.header("Range");
+        Request key = request.newBuilder().removeHeader("Range").removeHeader("If-Range").build();
+        if (range != null && resolvedRequest != null && proxyRequest != null
+                && key.url().equals(proxyRequest.url()) && key.headers().equals(proxyRequest.headers())) {
+            // Keep OkHttp's redirected headers (in particular, don't forward stripped credentials).
+            Request.Builder seek = resolvedRequest.newBuilder().header("Range", range).removeHeader("If-Range");
+            String validator = request.header("If-Range");
+            if (validator != null) seek.header("If-Range", validator);
+            resolvedRequest = null;
+            Response result = executeCall(callFactory.newCall(seek.build()));
+            if (result.code() == 206) {
+                resolvedRequest = result.request();
+                return result;
+            }
+            result.close();
+        }
+        resolvedRequest = null;
+        Response result = executeCall(callFactory.newCall(request));
+        if (result.isSuccessful() && result.priorResponse() != null
+                && !result.request().url().host().equals(request.url().host())
+                && (result.code() == 206 || "bytes".equalsIgnoreCase(result.header("Accept-Ranges")))) {
+            proxyRequest = key;
+            resolvedRequest = result.request();
+        }
+        return result;
+    }
 
     public OkHttpDataSource(Call.Factory callFactory) {
         this(callFactory, null);
@@ -186,9 +225,8 @@ public final class OkHttpDataSource extends BaseDataSource implements HttpDataSo
         Request request = makeRequest(dataSpec);
         Response response;
         ResponseBody responseBody;
-        Call call = callFactory.newCall(request);
         try {
-            response = executeCall(call);
+            response = openRequest(request);
             this.response = response;
             responseBody = Assertions.checkNotNull(response.body());
             responseByteStream = responseBody.byteStream();

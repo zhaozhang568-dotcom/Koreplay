@@ -430,6 +430,14 @@ public final class ExoMediaSourceHelper {
     private synchronized OkHttpClient getOkClient() {
         if (mClient == null) {
             OkHttpClient.Builder builder = new OkHttpClient.Builder();
+            // Local resolvers may still be waiting for upstream headers at OkHttp's 10s default.
+            builder.addInterceptor(chain -> {
+                okhttp3.Request request = chain.request();
+                if (OkHttpDataSource.isLocalProxy(request)) {
+                    return chain.withReadTimeout(25, java.util.concurrent.TimeUnit.SECONDS).proceed(request);
+                }
+                return chain.proceed(request);
+            });
             java.net.ProxySelector selector = sProxySelector;
             if (selector != null) builder.proxySelector(selector);
             mClient = builder.build();

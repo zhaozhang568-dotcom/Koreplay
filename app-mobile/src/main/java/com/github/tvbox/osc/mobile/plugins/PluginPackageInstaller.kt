@@ -7,6 +7,8 @@ import android.os.Process
 import android.util.Base64
 import com.github.tvbox.osc.mobile.BuildConfig
 import com.github.tvbox.osc.mobile.security.NativeIdentity
+import com.github.tvbox.osc.mobile.security.ReleaseIntegrity
+import com.github.tvbox.osc.mobile.security.ReleaseIntegrity.hex
 import com.github.tvbox.osc.mobile.plugins.manager.PluginCompatibility
 import org.json.JSONObject
 import java.io.File
@@ -34,6 +36,25 @@ object PluginPackageInstaller {
     /** 验证通过的插件：清单来自官方签名，[payloadKey] 只能由 native 解出。 */
     class Validated(val manifest: JSONObject, val payloadKey: ByteArray, val manifestBytes: ByteArray, val signature: ByteArray)
 
+    // Process-local display data only. Loading and installation always authenticate the file itself.
+    private data class Listing(val size: Long, val modified: Long, val plugin: InstalledPlugin)
+    private val listings = java.util.concurrent.ConcurrentHashMap<File, Listing>()
+
+    @JvmStatic
+    fun rememberInstalled(file: File, manifest: JSONObject): InstalledPlugin {
+        val id = manifest.getString("pluginId")
+        val abi = manifest.getJSONArray("abis").getString(0)
+        require(file.name == "$id-$abi.koreplugin")
+        val plugin = InstalledPlugin(
+            id, abi, manifest.optString("pluginVersion", "未知"), file,
+            extension = manifest.optString("kind") == "extension",
+            title = manifest.optString("title").ifBlank { id },
+            description = manifest.optString("description"),
+        )
+        listings[file] = Listing(file.length(), file.lastModified(), plugin)
+        return plugin
+    }
+
     fun installedPlugins(context: Context): List<InstalledPlugin> = (signedPlugins(context) + unsignedPlugins(context))
         .sortedBy { it.id }
 
@@ -58,16 +79,8 @@ object PluginPackageInstaller {
         .listFiles { file -> file.isFile && file.name.endsWith(".koreplugin") }
         ?.mapNotNull { file ->
             runCatching {
-                val manifest = validate(context, file).manifest
-                val id = manifest.getString("pluginId")
-                val abi = manifest.getJSONArray("abis").getString(0)
-                require(file.name == "$id-$abi.koreplugin")
-                InstalledPlugin(
-                    id, abi, manifest.optString("pluginVersion", "未知"), file,
-                    extension = manifest.optString("kind") == "extension",
-                    title = manifest.optString("title").ifBlank { id },
-                    description = manifest.optString("description"),
-                )
+                listings[file]?.takeIf { it.size == file.length() && it.modified == file.lastModified() }?.plugin
+                    ?: rememberInstalled(file, validate(context, file).manifest)
             }.getOrNull()
         }
         ?: emptyList()
@@ -110,7 +123,7 @@ object PluginPackageInstaller {
             file.isFile && file.name.startsWith("$id-") &&
                 (file.name.endsWith(".koreplugin") || file.name.endsWith(".unsigned.zip"))
         }
-        val removed = files?.all { it.delete() } ?: true
+        val removed = files?.all { listings.remove(it); it.delete() } ?: true
         if (removed) markRemoved(context, id)
         return removed
     }
@@ -178,12 +191,7 @@ object PluginPackageInstaller {
             Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
             clearRemoved(context, id)
             android.util.Log.i("PluginInstaller", "Installed $id ($abi)")
-            return InstalledPlugin(
-                id, abi, manifest.optString("pluginVersion", "未知"), destination,
-                extension = manifest.optString("kind") == "extension",
-                title = manifest.optString("title").ifBlank { id },
-                description = manifest.optString("description"),
-            )
+            return rememberInstalled(destination, manifest)
         } finally {
             if (temporary.exists()) temporary.delete()
         }
@@ -223,7 +231,12 @@ object PluginPackageInstaller {
     }
 
     @JvmStatic
-    fun validate(context: Context, file: File): Validated {
+    fun validate(context: Context, file: File): Validated =
+        readSignedPackage(context, file).also { PluginCompatibility.check(it.manifest, hostCatalog(context)) }
+
+    /** Bootstrap checks host and peer contracts together, after authenticating every candidate. */
+    @JvmStatic
+    fun readSignedPackage(context: Context, file: File): Validated {
         ZipFile(file).use { zip ->
             val entries = zip.entries().asSequence().filterNot { it.isDirectory }.toList()
             val names = entries.map { it.name }
@@ -260,11 +273,6 @@ object PluginPackageInstaller {
             val certificateHash = hex(sha(encodedCertificate))
             require(certificateHash == BuildConfig.RELEASE_CERTIFICATE_SHA256) { "插件不是官方发行版本" }
             require(manifest.getString("signerSha256") == certificateHash) { "插件签发者信息无效" }
-            val certificate = CertificateFactory.getInstance("X.509")
-                .generateCertificate(encodedCertificate.inputStream()) as X509Certificate
-            val verifier = Signature.getInstance(if (certificate.publicKey.algorithm == "EC") "SHA256withECDSA" else "SHA256withRSA")
-            verifier.initVerify(certificate)
-            verifier.update(manifestBytes)
             val signature = zip.getInputStream(zip.getEntry("plugin.sig")).use { it.readBytes() }
             val sealedAbi = manifest.getJSONArray("abis").getString(0)
             val manifestDigest = hex(sha(manifestBytes))
@@ -276,6 +284,11 @@ object PluginPackageInstaller {
             val trusted = cachedToken != null && expectedToken != null &&
                 cachedToken == hex(expectedToken)
             if (!trusted) {
+                val certificate = CertificateFactory.getInstance("X.509")
+                    .generateCertificate(encodedCertificate.inputStream()) as X509Certificate
+                val verifier = Signature.getInstance(if (certificate.publicKey.algorithm == "EC") "SHA256withECDSA" else "SHA256withRSA")
+                verifier.initVerify(certificate)
+                verifier.update(manifestBytes)
                 require(verifier.verify(signature)) { "插件签名无效" }
                 if (expectedToken != null) {
                     runCatching { tokenFile.writeText(hex(expectedToken)) }
@@ -284,7 +297,6 @@ object PluginPackageInstaller {
             val supportedAbis = if (Process.is64Bit()) Build.SUPPORTED_64_BIT_ABIS else Build.SUPPORTED_32_BIT_ABIS
             val pluginAbis = manifest.getJSONArray("abis").let { array -> (0 until array.length()).map { array.getString(it) } }
             require(pluginAbis.size == 1 && pluginAbis.single() in supportedAbis) { "请选择与设备匹配的插件版本" }
-            val catalog = hostCatalog(context)
             // 发行公钥只存在于 native：这段 Kotlin 被删掉也拿不到插件密钥
             val payloadKey = NativeIdentity.pluginKey(
                 context, id, sealedAbi, manifest.getJSONObject("payload").getString("plainSha256"),
@@ -305,9 +317,8 @@ object PluginPackageInstaller {
                 val file = files.getJSONObject(index)
                 val path = file.getString("path")
                 require(!path.startsWith('/') && path.split('/').none { it == ".." } && paths.add(path)) { "插件文件清单无效" }
-                require(file.getLong("size") >= 0 && file.getString("sha256").matches(Regex("[0-9a-f]{64}"))) { "插件文件摘要无效" }
+                require(file.getLong("size") >= 0 && file.getString("sha256").matches(digestPattern)) { "插件文件摘要无效" }
             }
-            PluginCompatibility.check(manifest, catalog)
             return Validated(manifest, payloadKey, manifestBytes, signature)
         }
     }
@@ -317,6 +328,7 @@ object PluginPackageInstaller {
     /** The host catalog (~2 MB of JSON) only changes with the installed APK; parse it once per APK. */
     @Synchronized
     private fun hostCatalog(context: Context): JSONObject {
+        ReleaseIntegrity.manifest?.let { return it }
         val apk = File(context.applicationInfo.sourceDir)
         val identity = apk.path + ':' + apk.length() + ':' + apk.lastModified()
         cachedCatalog?.let { (key, catalog) -> if (key == identity) return catalog }
@@ -328,10 +340,10 @@ object PluginPackageInstaller {
     }
 
     private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
-    private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     private const val REMOVED_PREFS = "plugin-removed"
     private const val REMOVED_KEY = "ids"
+    private val digestPattern = Regex("[0-9a-f]{64}")
     internal const val MAX_PACKAGE_SIZE = 256L * 1024 * 1024
     private const val MAX_MANIFEST_SIZE = 8 * 1024 * 1024
     private const val MAX_SIGNATURE_SIZE = 64 * 1024

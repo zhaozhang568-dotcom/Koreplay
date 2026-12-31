@@ -8,6 +8,7 @@ import android.util.Base64;
 
 import com.github.tvbox.osc.mobile.BuildConfig;
 import com.github.tvbox.osc.mobile.security.NativeIdentity;
+import com.github.tvbox.osc.mobile.security.ReleaseIntegrity;
 import com.github.tvbox.osc.mobile.plugins.PluginPackageInstaller;
 import com.github.tvbox.osc.mobile.plugins.manager.PluginCompatibility;
 
@@ -21,10 +22,11 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.Signature;
-import java.security.cert.CertificateFactory;
-import java.security.cert.X509Certificate;
 import java.util.*;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
@@ -38,6 +40,8 @@ import javax.crypto.spec.SecretKeySpec;
 
 import dalvik.system.BaseDexClassLoader;
 import dalvik.system.DexClassLoader;
+
+import static com.github.tvbox.osc.mobile.security.ReleaseIntegrity.hex;
 
 /** Authenticates independently versioned plugins before initializing business code. */
 public final class CapabilityBootstrap {
@@ -78,9 +82,7 @@ public final class CapabilityBootstrap {
         if (installed) return;
         if (BuildConfig.DEBUG) { installUnsignedExtensions(context); installed = true; return; }
         long started = android.os.SystemClock.elapsedRealtime();
-        if (!NativeIdentity.INSTANCE.verify(context)) throw new SecurityException("Invalid release issuer");
-        byte[] identifier = NativeIdentity.INSTANCE.keyId(context);
-        if (identifier == null || identifier.length != 32) throw new SecurityException("Capability key unavailable");
+        byte[] identifier = null;
         List<File> packages = new ArrayList<>();
         List<File> assetPacks = new ArrayList<>();
         File root;
@@ -88,20 +90,15 @@ public final class CapabilityBootstrap {
         int cacheHits = 0;
         int cacheBuilds = 0;
         List<Staged> allStaged = new ArrayList<>();
+        ExecutorService workers = Executors.newFixedThreadPool(Math.max(1, Math.min(6, Runtime.getRuntime().availableProcessors())));
         try (ZipFile apk = new ZipFile(context.getApplicationInfo().sourceDir)) {
-            byte[] payload = read(apk, "assets/koreplay/protection.json");
-            JSONObject manifest = new JSONObject(new String(payload, StandardCharsets.UTF_8));
-            byte[] encodedCertificate = Base64.decode(manifest.getString("signingCertificate"), Base64.DEFAULT);
-            if (!hex(sha(encodedCertificate)).equals(BuildConfig.RELEASE_CERTIFICATE_SHA256)) throw new SecurityException("Wrong capability issuer");
-            X509Certificate certificate = (X509Certificate) CertificateFactory.getInstance("X.509")
-                    .generateCertificate(new ByteArrayInputStream(encodedCertificate));
-            Signature verifier = Signature.getInstance(certificate.getPublicKey().getAlgorithm().equals("EC") ? "SHA256withECDSA" : "SHA256withRSA");
-            verifier.initVerify(certificate);
-            verifier.update(payload);
-            byte[] signatureBytes = read(apk, "assets/koreplay/protection.sig");
-            if (!verifier.verify(signatureBytes)) throw new SecurityException("Invalid capability signature");
-            if (manifest.getInt("schema") != 1 || !manifest.getString("applicationId").equals(context.getPackageName()) ||
-                    manifest.getLong("versionCode") != BuildConfig.VERSION_CODE) throw new SecurityException("Wrong capability version");
+            ReleaseIntegrity.Catalog catalog = ReleaseIntegrity.prepare(context, apk, workers);
+            if (catalog == null) return;
+            identifier = NativeIdentity.INSTANCE.keyId(context);
+            if (identifier == null || identifier.length != 32) throw new SecurityException("Capability key unavailable");
+            byte[] payload = catalog.getPayload();
+            byte[] signatureBytes = catalog.getSignature();
+            JSONObject manifest = catalog.getDescriptor();
             installedCapabilities.clear();
             extensionIds.clear();
             pluginFailures.clear();
@@ -123,10 +120,9 @@ public final class CapabilityBootstrap {
             // Builds before the launch cache staged into code/ and wiped it after every launch.
             deleteTree(new File(root, "code"));
             final String keyId = system.getString("keyId");
-            // The cache is only trusted for the exact APK that built it: an update changes path, size or mtime.
-            File apkFile = new File(context.getApplicationInfo().sourceDir);
-            final String apkIdentity = apkFile.getAbsolutePath() + ":" + apkFile.length() + ":" + apkFile.lastModified()
-                    + ":" + BuildConfig.VERSION_CODE + ":" + BuildConfig.HOST_COMPONENT_VERSION;
+            // Android changes sourceDir even on a reinstall. The signed catalog covers the APK's
+            // complete file inventory, hashes, version and issuer. Host bytes are verified in parallel.
+            final String apkIdentity = hex(sha(payload));
             final Set<String> activeCaches = new HashSet<>();
             // Every host class the bootstrap does not need lives in this sealed payload; its key only
             // exists when the manifest above verified against the pinned release key.
@@ -177,38 +173,19 @@ public final class CapabilityBootstrap {
             }
             if (abi == null) throw new SecurityException("Unsupported capability ABI");
             extractBuiltinPlugins(context, apk, abi, apkIdentity);
-            Map<String, JSONObject> candidates = new LinkedHashMap<>();
-            Map<String, byte[]> pluginKeys = new LinkedHashMap<>();
-            Map<String, byte[]> pluginManifests = new LinkedHashMap<>();
-            Map<String, byte[]> pluginSignatures = new LinkedHashMap<>();
             Map<String, File> pluginFiles = new LinkedHashMap<>();
-            Iterator<String> supportedIds = system.getJSONObject("apis").keys();
+            JSONObject builtinIds = system.getJSONObject("apis");
+            String suffix = "-" + abi + ".koreplugin";
+            File pluginDir = new File(context.getNoBackupFilesDir(), "plugins");
+            Iterator<String> supportedIds = builtinIds.keys();
             while (supportedIds.hasNext()) {
                 String id = supportedIds.next();
                 if (!id.matches("[a-z][a-z0-9-]{0,39}")) throw new SecurityException("Invalid capability ID");
-                File installedPlugin = new File(context.getNoBackupFilesDir(), "plugins/" + id + "-" + abi + ".koreplugin");
-                if (installedPlugin.isFile()) {
-                    try {
-                        PluginPackageInstaller.Validated external = PluginPackageInstaller.validate(context, installedPlugin);
-                        if (!id.equals(external.getManifest().getString("pluginId")) || !abi.equals(external.getManifest().getJSONArray("abis").getString(0))) {
-                            throw new SecurityException("Installed plugin identity mismatch");
-                        }
-                        candidates.put(id, external.getManifest());
-                        pluginKeys.put(id, external.getPayloadKey());
-                        pluginManifests.put(id, external.getManifestBytes());
-                        pluginSignatures.put(id, external.getSignature());
-                        pluginFiles.put(id, installedPlugin);
-                    } catch (Exception invalidPlugin) {
-                        android.util.Log.e("CapabilityBootstrap", "Rejected installed plugin " + id, invalidPlugin);
-                        pluginFailures.put(id, invalidPlugin.getMessage() == null ? "插件无法验证，请更新此插件。" : invalidPlugin.getMessage());
-                    }
-                }
+                File file = new File(pluginDir, id + suffix);
+                if (file.isFile()) pluginFiles.put(id, file);
             }
-            // Extension plugins: any other installed file for this ABI whose signed manifest says it is one.
             Set<String> extensions = new HashSet<>();
-            JSONObject builtinIds = system.getJSONObject("apis");
-            String suffix = "-" + abi + ".koreplugin";
-            File[] installedFiles = new File(context.getNoBackupFilesDir(), "plugins").listFiles();
+            File[] installedFiles = pluginDir.listFiles();
             if (installedFiles != null) {
                 Arrays.sort(installedFiles);
                 for (File file : installedFiles) {
@@ -216,85 +193,87 @@ public final class CapabilityBootstrap {
                     if (!file.isFile() || !name.endsWith(suffix)) continue;
                     String id = name.substring(0, name.length() - suffix.length());
                     if (builtinIds.has(id) || !id.matches("[a-z][a-z0-9]{0,39}")) continue;
-                    try {
-                        PluginPackageInstaller.Validated external = PluginPackageInstaller.validate(context, file);
-                        if (!"extension".equals(external.getManifest().optString("kind")) || !id.equals(external.getManifest().getString("pluginId")) ||
-                                !abi.equals(external.getManifest().getJSONArray("abis").getString(0))) {
-                            throw new SecurityException("Installed plugin identity mismatch");
-                        }
-                        candidates.put(id, external.getManifest());
-                        pluginKeys.put(id, external.getPayloadKey());
-                        pluginManifests.put(id, external.getManifestBytes());
-                        pluginSignatures.put(id, external.getSignature());
-                        pluginFiles.put(id, file);
-                        extensions.add(id);
-                    } catch (Exception invalidPlugin) {
-                        android.util.Log.e("CapabilityBootstrap", "Rejected installed extension " + id, invalidPlugin);
-                        pluginFailures.put(id, invalidPlugin.getMessage() == null ? "插件无法验证，请更新此插件。" : invalidPlugin.getMessage());
+                    pluginFiles.put(id, file);
+                    extensions.add(id);
+                }
+            }
+
+            // Authenticate each package independently. Collect in catalog order so scheduling can
+            // never change class resolution, plugin failure reporting or resource mount order.
+            Map<String, Future<PluginPackageInstaller.Validated>> checks = new LinkedHashMap<>();
+            for (Map.Entry<String, File> entry : pluginFiles.entrySet()) {
+                checks.put(entry.getKey(), workers.submit(() -> PluginPackageInstaller.readSignedPackage(context, entry.getValue())));
+            }
+            Map<String, JSONObject> candidates = new LinkedHashMap<>();
+            Map<String, PluginPackageInstaller.Validated> signed = new LinkedHashMap<>();
+            Map<String, String> digests = new LinkedHashMap<>();
+            for (Map.Entry<String, Future<PluginPackageInstaller.Validated>> entry : checks.entrySet()) {
+                String id = entry.getKey();
+                try {
+                    PluginPackageInstaller.Validated external = await(entry.getValue());
+                    Arrays.fill(external.getPayloadKey(), (byte) 0);
+                    JSONObject plugin = external.getManifest();
+                    if (!id.equals(plugin.getString("pluginId")) || !abi.equals(plugin.getJSONArray("abis").getString(0))
+                            || (extensions.contains(id) && !"extension".equals(plugin.optString("kind")))) {
+                        throw new SecurityException("Installed plugin identity mismatch");
                     }
+                    digests.put(id, hex(sha(external.getManifestBytes())));
+                    candidates.put(id, plugin);
+                    signed.put(id, external);
+                } catch (InterruptedException interrupted) {
+                    throw interrupted;
+                } catch (Exception invalidPlugin) {
+                    android.util.Log.e("CapabilityBootstrap", "Rejected installed plugin " + id, invalidPlugin);
+                    pluginFailures.put(id, invalidPlugin.getMessage() == null ? "插件无法验证，请更新此插件。" : invalidPlugin.getMessage());
                 }
             }
             long validated = android.os.SystemClock.elapsedRealtime();
-            Set<String> incompatible = new HashSet<>();
-            for (Map.Entry<String, JSONObject> consumer : candidates.entrySet()) {
-                for (Map.Entry<String, JSONObject> provider : candidates.entrySet()) {
-                    if (consumer.getKey().equals(provider.getKey())) continue;
-                    try { PluginCompatibility.checkPair(consumer.getValue(), provider.getValue()); }
-                    catch (Exception error) {
-                        incompatible.add(consumer.getKey());
-                        pluginFailures.put(consumer.getKey(), error.getMessage());
-                    }
-                }
-            }
-            for (String id : incompatible) candidates.remove(id);
-            // An extension calls into the plugins it was built against (usually the UI); without them it cannot run.
+            boolean reused = checkContracts(context, root, manifest, apkIdentity, abi, digests, candidates);
             dropMissingExtensions(candidates, extensions);
+            for (Map.Entry<String, JSONObject> entry : candidates.entrySet()) {
+                PluginPackageInstaller.rememberInstalled(pluginFiles.get(entry.getKey()), entry.getValue());
+            }
             android.util.Log.i("CapabilityBootstrap", "Validated " + candidates.size() + " plugins in "
-                    + (validated - started) + " ms, pair checks " + (android.os.SystemClock.elapsedRealtime() - validated) + " ms");
+                    + (validated - started) + " ms, contracts " + (reused ? "cached " : "checked ")
+                    + (android.os.SystemClock.elapsedRealtime() - validated) + " ms");
             // A cache hit costs a stamp check; a miss (first launch, plugin or host update) decrypts and
             // splits the plugin once. Both are independent per plugin, so they run in parallel, while the
             // attach step below stays sequential: the class loader is only touched from the main thread.
             final String stagedAbi = abi;
-            Map<String, java.util.concurrent.Future<Staged>> stagingTasks = new LinkedHashMap<>();
-            java.util.concurrent.ExecutorService stagingPool = java.util.concurrent.Executors.newFixedThreadPool(
-                    Math.max(1, Math.min(Math.min(6, Runtime.getRuntime().availableProcessors()), candidates.size())));
-            try {
-                for (Map.Entry<String, JSONObject> candidate : candidates.entrySet()) {
-                    final String id = candidate.getKey();
-                    final JSONObject pluginManifest = candidate.getValue();
-                    final File pluginFile = pluginFiles.get(id);
-                    final byte[] manifestBytes = pluginManifests.get(id);
-                    final byte[] pluginSignature = pluginSignatures.get(id);
-                    final File cacheDir = new File(cacheRoot, id + "-" + stagedAbi);
-                    activeCaches.add(cacheDir.getName());
-                    stagingTasks.put(id, stagingPool.submit(() -> {
-                        long stageStarted = android.os.SystemClock.elapsedRealtime();
-                        JSONObject plugin = pluginManifest.getJSONObject("payload");
-                        String plainHash = plugin.getString("plainSha256");
-                        if (!plainHash.matches("[0-9a-f]{64}")) throw new SecurityException("Invalid plugin digest");
-                        // No apkIdentity: plainHash + manifest hash pin the plugin content, so updating the
-                        // host no longer rebuilds every plugin cache on the first launch after install.
-                        String fingerprint = id + "|" + stagedAbi + "|" + plainHash + "|" + hex(sha(manifestBytes)) + "|"
-                                + pluginFile.length() + ":" + pluginFile.lastModified() + "|" + keyId;
-                        Staged staged = loadCache(context, cacheDir, id, stagedAbi, fingerprint, nativeDir);
-                        if (staged == null) {
-                            staged = buildPluginCache(context, cacheRoot, cacheDir, nativeDir, id, stagedAbi, keyId, fingerprint,
-                                    pluginFile, plugin, pluginManifest, manifestBytes, pluginSignature);
-                        }
-                        android.util.Log.i("CapabilityBootstrap", (staged.cached ? "cache hit " : "staged ") + id + " in "
-                                + (android.os.SystemClock.elapsedRealtime() - stageStarted) + " ms");
-                        return staged;
-                    }));
-                }
-            } finally {
-                stagingPool.shutdown();
+            Map<String, Future<Staged>> stagingTasks = new LinkedHashMap<>();
+            for (Map.Entry<String, JSONObject> candidate : candidates.entrySet()) {
+                final String id = candidate.getKey();
+                final JSONObject pluginManifest = candidate.getValue();
+                final File pluginFile = pluginFiles.get(id);
+                final byte[] manifestBytes = signed.get(id).getManifestBytes();
+                final byte[] pluginSignature = signed.get(id).getSignature();
+                final File cacheDir = new File(cacheRoot, id + "-" + stagedAbi);
+                activeCaches.add(cacheDir.getName());
+                stagingTasks.put(id, workers.submit(() -> {
+                    long stageStarted = android.os.SystemClock.elapsedRealtime();
+                    JSONObject plugin = pluginManifest.getJSONObject("payload");
+                    String plainHash = plugin.getString("plainSha256");
+                    if (!plainHash.matches("[0-9a-f]{64}")) throw new SecurityException("Invalid plugin digest");
+                    // No apkIdentity: plainHash + manifest digest pin the plugin content, so updating the
+                    // host no longer rebuilds every plugin cache on the first launch after install.
+                    String fingerprint = id + "|" + stagedAbi + "|" + plainHash + "|" + digests.get(id) + "|"
+                            + pluginFile.length() + ":" + pluginFile.lastModified() + "|" + keyId;
+                    Staged staged = loadCache(context, cacheDir, id, stagedAbi, fingerprint, nativeDir);
+                    if (staged == null) {
+                        staged = buildPluginCache(context, cacheRoot, cacheDir, nativeDir, id, stagedAbi, keyId, fingerprint,
+                                pluginFile, plugin, pluginManifest, manifestBytes, pluginSignature);
+                    }
+                    android.util.Log.i("CapabilityBootstrap", (staged.cached ? "cache hit " : "staged ") + id + " in "
+                            + (android.os.SystemClock.elapsedRealtime() - stageStarted) + " ms");
+                    return staged;
+                }));
             }
             Exception stagingFailure = null;
             Map<String, Staged> stagedPlugins = new LinkedHashMap<>();
-            for (Map.Entry<String, java.util.concurrent.Future<Staged>> task : stagingTasks.entrySet()) {
+            for (Map.Entry<String, Future<Staged>> task : stagingTasks.entrySet()) {
                 try {
                     stagedPlugins.put(task.getKey(), task.getValue().get());
-                } catch (java.util.concurrent.ExecutionException error) {
+                } catch (ExecutionException error) {
                     Throwable cause = error.getCause();
                     String id = task.getKey();
                     if (rejectOptionalPlayer(id, cause)) {
@@ -310,6 +289,8 @@ public final class CapabilityBootstrap {
                 }
             }
             if (stagingFailure != null) throw stagingFailure;
+            // Do not touch the class loader or load libraries until every host file has passed.
+            if (!catalog.finishVerification()) return;
             dropMissingExtensions(candidates, extensions);
             stagedPlugins.keySet().retainAll(candidates.keySet());
             // Assemble in catalog order so the dex path is the same on every launch.
@@ -337,7 +318,10 @@ public final class CapabilityBootstrap {
                 if (!activeCaches.contains(cache.getName())) deleteTree(cache);
             }
             }
-        } finally { Arrays.fill(identifier, (byte) 0); }
+        } finally {
+            workers.shutdown();
+            if (identifier != null) Arrays.fill(identifier, (byte) 0);
+        }
         ClassLoader host = context.getClassLoader();
         long attachStarted = android.os.SystemClock.elapsedRealtime();
         if (!packages.isEmpty()) {
@@ -393,6 +377,45 @@ public final class CapabilityBootstrap {
                 + (android.os.SystemClock.elapsedRealtime() - started) + " ms (cache hits " + cacheHits
                 + ", rebuilt " + cacheBuilds + "; integrity: hashed "
                 + (hashedBytes >> 20) + " MB, deferred " + deferred.size() + ", " + checkMillis + " ms)");
+    }
+
+    private static <T> T await(Future<T> future) throws Exception {
+        try {
+            return future.get();
+        } catch (ExecutionException failure) {
+            Throwable cause = failure.getCause();
+            if (cause instanceof Error) throw (Error) cause;
+            if (cause instanceof Exception) throw (Exception) cause;
+            throw failure;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw interrupted;
+        }
+    }
+
+    /** Memoize only successful symbol comparisons. Signatures and file hashes still run on every launch. */
+    private static boolean checkContracts(Context context, File root, JSONObject manifest, String hostDigest,
+                                          String abi, Map<String, String> digests, Map<String, JSONObject> candidates) throws Exception {
+        if (candidates.isEmpty()) return false;
+        File receipt = new File(root, "contracts.stamp");
+        String identity = PluginCompatibility.contractFingerprint(hostDigest, abi, digests);
+        String stamp = cacheStamp(context, "host", "contracts", identity, "");
+        if (stamp != null && receipt.isFile() && receipt.length() == stamp.length()) {
+            try {
+                if (stamp.equals(new String(readFile(receipt), StandardCharsets.UTF_8))) return true;
+            } catch (IOException ignored) { /* Recheck below. */ }
+        }
+        Map<String, String> failures = PluginCompatibility.checkInstalled(candidates, manifest);
+        pluginFailures.putAll(failures);
+        candidates.keySet().removeAll(failures.keySet());
+        if (stamp != null && failures.isEmpty()) {
+            try {
+                atomicWrite(receipt, new ByteArrayInputStream(stamp.getBytes(StandardCharsets.UTF_8)));
+            } catch (IOException error) {
+                android.util.Log.w("CapabilityBootstrap", "Cannot cache plugin contracts", error);
+            }
+        }
+        return false;
     }
 
     static boolean rejectOptionalPlayer(String id, Throwable cause) {
@@ -1229,11 +1252,6 @@ public final class CapabilityBootstrap {
         byte[] buffer = new byte[1 << 18]; int count;
         while ((count = stream.read(buffer)) != -1) digest.update(buffer, 0, count);
         return hex(digest.digest());
-    }
-    private static String hex(byte[] data) {
-        StringBuilder result = new StringBuilder(data.length * 2);
-        for (byte value : data) result.append(String.format(Locale.ROOT, "%02x", value & 255));
-        return result.toString();
     }
 }
 

@@ -4,6 +4,8 @@ import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.zip.GZIPOutputStream
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -99,5 +101,34 @@ class PluginCompatibilityTest {
 
     @Test fun legacyBuildLockedFormatRequiresMigration() {
         assertThrows(IllegalArgumentException::class.java) { PluginCompatibility.check(plugin().put("schema", 1), catalog()) }
+    }
+
+    @Test fun onlyTheSameSignedInputsCanReuseContractChecks() {
+        val plugins = linkedMapOf("ui" to "first", "python" to "second")
+        fun fingerprint(host: String = "host", abi: String = "arm64-v8a", files: Map<String, String> = plugins) =
+            PluginCompatibility.contractFingerprint(host, abi, files)
+        val expected = fingerprint()
+        assertEquals(expected, fingerprint(files = plugins.entries.reversed().associate { it.toPair() }))
+        assertNotEquals(expected, fingerprint(host = "updated"))
+        assertNotEquals(expected, fingerprint(abi = "armeabi-v7a"))
+        assertNotEquals(expected, fingerprint(files = plugins + ("ui" to "replacement")))
+        assertNotEquals(expected, fingerprint(files = plugins - "ui"))
+        assertNotEquals(expected, fingerprint(files = plugins + ("extra" to "third")))
+    }
+
+    @Test fun batchChecksRejectOnlyAffectedPluginsAndRespectOptionalProviders() {
+        val host = catalog()
+        host.getJSONObject("pluginSystem").getJSONObject("apis").put("ui", 1)
+        val consumer = plugin().put("pluginId", "ui")
+        val provider = plugin()
+        val candidates = linkedMapOf("ui" to consumer, "python" to provider)
+        val imports = consumer.getJSONObject("compatibility").getJSONObject("imports")
+        imports.put("python", symbols("eval()V"))
+        assertEquals(emptyMap<String, String>(), PluginCompatibility.checkInstalled(candidates, host))
+        imports.put("python", symbols("unavailable()V"))
+        assertEquals(setOf("ui"), PluginCompatibility.checkInstalled(candidates, host).keys)
+        provider.put("schema", 1)
+        assertEquals(setOf("python"), PluginCompatibility.checkInstalled(candidates, host).keys)
+        assertEquals(emptyMap<String, String>(), PluginCompatibility.checkInstalled(mapOf("ui" to consumer), host))
     }
 }

@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
     private val pluginMarket by viewModels<MarketViewModel>()
     private val fileBrowser by viewModels<FileBrowserViewModel>()
     private var showingHostManager = false
+    private var firstResume = true
     private var homeUpdateUiRegistered = false
     private var legacyHomeUpdateDialog: android.app.AlertDialog? = null
     private var appUpdateDialog: android.app.AlertDialog? = null
@@ -896,10 +897,16 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
 
     override fun onResume() {
         super.onResume()
+        // Both view models load their own inventories on creation. Avoid a second scan during
+        // launch and leave the manager uninitialized until it is actually shown.
+        if (firstResume) {
+            firstResume = false
+            return
+        }
         if (ReleaseIntegrity.startupFailure == null) {
             pluginMarket.refreshInstalled()
             pluginMarket.refreshIfStale()
-            pluginManager.refresh()
+            if (showingHostManager) pluginManager.refresh()
         }
     }
 

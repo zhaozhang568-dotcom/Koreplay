@@ -1292,6 +1292,8 @@ import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
       int result = Extractor.RESULT_CONTINUE;
       String etag = null;
       while (result == Extractor.RESULT_CONTINUE && !loadCanceled) {
+        // Until init succeeds the extractor still reports the previous range's position.
+        boolean inputInitialized = false;
         try {
           long position = positionHolder.position;
           dataSpec = buildDataSpec(position, etag);
@@ -1319,6 +1321,7 @@ import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
               position,
               length,
               extractorOutput);
+          inputInitialized = true;
 
           if (icyHeaders != null) {
             progressiveMediaExtractor.disableSeekingOnMp3Streams();
@@ -1345,7 +1348,8 @@ import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
         } finally {
           if (result == Extractor.RESULT_SEEK) {
             result = Extractor.RESULT_CONTINUE;
-          } else if (progressiveMediaExtractor.getCurrentInputPosition() != C.INDEX_UNSET) {
+          } else if (inputInitialized
+              && progressiveMediaExtractor.getCurrentInputPosition() != C.INDEX_UNSET) {
             positionHolder.position = progressiveMediaExtractor.getCurrentInputPosition();
           }
           DataSourceUtil.closeQuietly(dataSource);

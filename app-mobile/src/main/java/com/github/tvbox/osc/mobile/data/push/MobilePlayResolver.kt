@@ -324,6 +324,11 @@ object MobilePlayResolver {
     private fun normalizeUrl(raw: String, backend: Backend): String {
         var url = raw.trim().removePrefix("video://")
         if (url.startsWith("//")) url = "https:$url"
+        // Some plugins hardcode the default port even when another app already owns it.
+        val defaultProxy = "http://127.0.0.1:9978/proxy?"
+        if (url.startsWith(defaultProxy)) {
+            return backend.proxyUrl("proxy://") + url.removePrefix(defaultProxy)
+        }
         return backend.proxyUrl(url)
     }
 

@@ -417,7 +417,7 @@ private fun BackupOperationsGroup(
         )
     }
     SettingsFootnote(
-        "本地备份保存为 .korebackup 文件，只存在这台设备上，恢复前会先显示备份内容。WebDAV 备份存在你填写的目录里，" +
+        "本地备份保存为 .yingshichebackup 文件（旧版 .korebackup 备份也能恢复），只存在这台设备上，恢复前会先显示备份内容。WebDAV 备份存在你填写的目录里，" +
             "可手动上传或按自定义间隔自动备份接口、收藏、历史与设置。自动备份会覆盖同名云端文件，" +
             "建议只让一台设备自动上传；恢复数据后需在本机重新开启自动备份。",
     )

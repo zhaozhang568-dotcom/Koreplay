@@ -40,6 +40,7 @@ internal class WebDavBackupClient(private val maxBytes: Long = 192L * 1024 * 102
     internal class Connection(address: String, val username: String, val password: String) {
         val directory: HttpUrl
         val backup: HttpUrl
+        val legacyBackup: HttpUrl
         init {
             val parsed = HttpUrl.parse(address.trim())
                 ?: throw IllegalArgumentException("请输入有效的 HTTP 或 HTTPS WebDAV 目录地址")
@@ -50,6 +51,7 @@ internal class WebDavBackupClient(private val maxBytes: Long = 192L * 1024 * 102
             require(!username.contains(':') && username.none { it.isISOControl() }) { "用户名格式无效" }
             directory = if (parsed.encodedPath().endsWith('/')) parsed else parsed.newBuilder().addPathSegment("").build()
             backup = directory.newBuilder().addPathSegment(FILE_NAME).build()
+            legacyBackup = directory.newBuilder().addPathSegment(LEGACY_FILE_NAME).build()
         }
     }
 
@@ -123,17 +125,25 @@ internal class WebDavBackupClient(private val maxBytes: Long = 192L * 1024 * 102
         require(archive.isFile && archive.length() > 0) { "备份文件不存在或为空" }
         if (archive.length() > maxBytes) throw IOException("备份文件超过大小上限（192 MB）")
         execute(request(connection, connection.backup)
-            .put(RequestBody.create(MediaType.parse("application/vnd.koreplay.backup"), archive)).build()) {
+            .put(RequestBody.create(MediaType.parse("application/vnd.yingshiche.backup"), archive)).build()) {
             checkResponse(it)
         }
     }
 
-    suspend fun download(connection: Connection, directory: File): File {
-        check(directory.isDirectory || directory.mkdirs()) { "无法创建备份临时目录" }
-        val temporary = File.createTempFile("webdav-", ".korebackup", directory)
+    suspend fun download(connection: Connection, directory: File): File =
         try {
-            execute(request(connection, connection.backup).get().build()) { response ->
-                checkResponse(response)
+            downloadFrom(connection, directory, connection.backup)
+        } catch (_: BackupNotFound) {
+            // 云端只有旧版备份时回退旧文件名恢复；新备份已存在但损坏时不静默退回旧备份。
+            downloadFrom(connection, directory, connection.legacyBackup)
+        }
+
+    private suspend fun downloadFrom(connection: Connection, directory: File, url: HttpUrl): File {
+        check(directory.isDirectory || directory.mkdirs()) { "无法创建备份临时目录" }
+        val temporary = File.createTempFile("webdav-", ".yingshichebackup", directory)
+        try {
+            execute(request(connection, url).get().build()) { response ->
+                checkResponse(response, missingBackup = true)
                 val body = response.body() ?: throw IOException("服务器返回的备份为空")
                 if (body.contentType()?.subtype()?.contains("html", ignoreCase = true) == true) {
                     throw IOException("服务器返回了网页，请检查 WebDAV 目录和账号")
@@ -168,8 +178,11 @@ internal class WebDavBackupClient(private val maxBytes: Long = 192L * 1024 * 102
         }
     }
 
-    private fun checkResponse(response: Response) {
+    private class BackupNotFound : IOException("WebDAV 目录或云端备份不存在，请检查目录地址；首次使用请先上传")
+
+    private fun checkResponse(response: Response, missingBackup: Boolean = false) {
         if (response.isSuccessful) return
+        if (missingBackup && response.code() == 404) throw BackupNotFound()
         throw IOException(when (response.code()) {
             401, 403 -> "WebDAV 认证失败或没有访问权限（HTTP ${response.code()}）"
             404 -> "WebDAV 目录或云端备份不存在，请检查目录地址；首次使用请先上传"
@@ -213,7 +226,9 @@ internal class WebDavBackupClient(private val maxBytes: Long = 192L * 1024 * 102
     }
 
     companion object {
-        const val FILE_NAME = "Koreplay.korebackup"
+        const val FILE_NAME = "Yingshiche.yingshichebackup"
+        // 旧版云端备份文件名，仅下载恢复时回退兼容，上传不再使用。
+        private const val LEGACY_FILE_NAME = "Koreplay.korebackup"
         private const val MAX_DIRECTORY_XML_BYTES = 256L * 1024
         private val HTTP_STATUS = Regex("HTTP/\\d+(?:\\.\\d+)?\\s+(\\d{3})(?:\\s.*)?")
     }

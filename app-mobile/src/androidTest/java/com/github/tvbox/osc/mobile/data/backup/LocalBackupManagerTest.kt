@@ -298,7 +298,7 @@ class LocalBackupManagerTest {
     }
 
     private fun preferenceSnapshot() = preferences.mapValues { it.value.all.toMap() }
-    private fun archive() = File(root, "snapshot.korebackup")
+    private fun archive() = File(root, "snapshot.yingshichebackup")
 
     private fun assertRejectedWithoutChanges(archive: File) {
         seed("current", 9)

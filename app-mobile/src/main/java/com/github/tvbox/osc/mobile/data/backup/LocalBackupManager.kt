@@ -46,6 +46,7 @@ data class BackupSummary(
 /** 使用逻辑快照备份，数据库始终由 Room 管理，恢复结束后由界面重启应用。 */
 object LocalBackupManager {
     private val operationLock = ReentrantLock()
+    // 备份内容格式标识保持不变，旧 .korebackup 与新 .yingshichebackup 都能恢复；只换文件名。
     private const val FORMAT = "koreplay.mobile.backup"
     private const val VERSION = 1
     private const val MAX_JSON_BYTES = 32L * 1024 * 1024
@@ -60,7 +61,7 @@ object LocalBackupManager {
     fun export(context: Context, uri: Uri): BackupSummary = guarded("备份失败") {
         operationLock.withLock {
             withWorkspace(context) { workspace ->
-                val archive = File(workspace, "export.korebackup")
+                val archive = File(workspace, "export.yingshichebackup")
                 val summary = exportToFile(BackupStore.create(context), archive)
                 val output = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("无法写入所选备份文件")
                 output.use { destination -> archive.inputStream().use { copyLimited(it, destination, MAX_ARCHIVE_BYTES) } }
@@ -224,7 +225,7 @@ object LocalBackupManager {
                 extracted[name] = target
             }
         }
-        val manifest = JSONObject(extracted["manifest.json"]?.readText(Charsets.UTF_8) ?: throw IOException("不是有效的 Koreplay 备份文件"))
+        val manifest = JSONObject(extracted["manifest.json"]?.readText(Charsets.UTF_8) ?: throw IOException("不是有效的影视车备份文件"))
         if (manifest.getString("format") != FORMAT || manifest.getInt("version") != VERSION) throw IOException("备份格式或版本不受支持")
         if (manifest.getLong("createdAt") <= 0) throw IOException("备份时间无效")
         val snapshotFile = extracted["snapshot.json"] ?: throw IOException("备份缺少数据库和设置")
@@ -445,7 +446,7 @@ object LocalBackupManager {
 
     private fun copyDocument(context: Context, uri: Uri, workspace: File): File {
         val input = context.contentResolver.openInputStream(uri) ?: throw IOException("无法读取所选备份文件")
-        return File(workspace, "import.korebackup").also { file ->
+        return File(workspace, "import.yingshichebackup").also { file ->
             input.use { source -> file.outputStream().use { copyLimited(source, it, MAX_ARCHIVE_BYTES) } }
         }
     }

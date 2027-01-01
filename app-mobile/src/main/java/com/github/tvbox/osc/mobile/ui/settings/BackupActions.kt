@@ -141,7 +141,7 @@ fun rememberBackupActions(): BackupActions {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.koreplay.backup")) { uri ->
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.yingshiche.backup")) { uri ->
         uri?.let(model::backup)
     }
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -236,7 +236,7 @@ fun rememberBackupActions(): BackupActions {
             backup = {
                 try {
                     val time = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                    exportPicker.launch("Koreplay_$time.korebackup")
+                    exportPicker.launch("Yingshiche_$time.yingshichebackup")
                 } catch (_: ActivityNotFoundException) {
                     model.pickerUnavailable()
                 }

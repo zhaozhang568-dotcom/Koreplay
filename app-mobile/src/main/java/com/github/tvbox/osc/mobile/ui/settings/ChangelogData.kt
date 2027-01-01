@@ -23,6 +23,7 @@ object ChangelogData {
     }
 
     val entries: List<Entry> = listOf(
+        Entry("备份文件名换影视车", "2027-01-01", "更新：本地备份和 WebDAV 云端备份改用影视车自己的 .yingshichebackup 文件名；旧版 .korebackup 本地备份和云端旧备份仍可正常恢复。", target = ChangelogTarget.MOBILE),
         Entry("设置页AI字幕去重", "2027-01-01", "修复：设置页播放组去掉重复的 AI 字幕入口，AI 字幕详细设置在 AI 助手机器人页开关旁的齿轮里，播放页开关保留。", target = ChangelogTarget.MOBILE),
         Entry("音乐我的歌单", "2027-01-01", "更新：音乐新增「我的」歌单，网易云、QQ音乐、酷狗、汽水四家可扫码登录拉自己的歌单，只听不下载；登录态只存本机，退出即清除，也可粘贴 Cookie 登录。", target = ChangelogTarget.MOBILE),
         Entry("强制刷新生效修复", "2027-01-01", "修复：打开软件后的强制刷新有时候看不到效果。现在刷新拉到的新首页会直接换上屏，不再被上次的首页内容盖住；刷新失败仍保留上次内容。", target = ChangelogTarget.MOBILE),

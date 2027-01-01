@@ -23,6 +23,7 @@ object ChangelogData {
     }
 
     val entries: List<Entry> = listOf(
+        Entry("版本升1.8.0", "2027-01-01", "版本提升：手机版版本号由1.7.9提升至1.8.0，在线更新可识别新版；本版含 Python 站源列表动作与接口验证失败踢回登录。", target = ChangelogTarget.MOBILE),
         Entry("验证失败踢回登录", "2027-01-01", "修复：接口验证失败不再锁定设置。进设置时验证一次，账号失效会提示验证失败并回到登录页重新登录；离线或超时不会被踢，设置照常能用。", target = ChangelogTarget.MOBILE),
         Entry("Python列表动作", "2027-01-01", "更新：Python 站源列表动作打通，点列表里的动作按钮能正常响应。修复：列表动作点了没反应，并避免记录动作里的交互内容。", target = ChangelogTarget.MOBILE),
         Entry("版本升1.7.9", "2026-12-31", "版本提升：手机版版本号由1.7.8提升至1.7.9，在线更新可识别新版；本版含播放与启动优化。", target = ChangelogTarget.MOBILE),

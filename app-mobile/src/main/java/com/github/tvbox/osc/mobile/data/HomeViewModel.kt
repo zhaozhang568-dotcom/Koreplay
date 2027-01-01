@@ -138,6 +138,8 @@ class HomeViewModel : ViewModel() {
 
     /** 每次打开 App 后 3 秒强制刷新一次的任务，避免重复调度 */
     private var coldStartRefreshJob: Job? = null
+    /** 定时刷新要用的最新 Activity：3 秒内界面重建就换成新的，旧的已销毁不能再用 */
+    private var coldStartRefreshActivity: Activity? = null
 
     /** force 为真时重新拉取接口配置。每次打开 App（冷启动）先正常进入，
      * 3 秒后自动强制刷新一次：不用缓存重拉配置与 JAR 并清站源缓存。
@@ -149,13 +151,26 @@ class HomeViewModel : ViewModel() {
         if (force || loginForce) {
             coldStartForceRefreshDone = true
             coldStartRefreshJob?.cancel()
+            coldStartRefreshJob = null
+            coldStartRefreshActivity = null
         } else if (!coldStartForceRefreshDone && HistoryHelper.getApiUrl().isNotBlank()) {
-            coldStartForceRefreshDone = true
-            coldStartRefreshJob?.cancel()
-            coldStartRefreshJob = viewModelScope.launch {
-                delay(3000)
-                android.util.Log.i("HomeVM", "cold start delayed force refresh")
-                load(activity, force = true)
+            // 标记等定时器真正触发才置位：启动太快时若先置位，任务被取消/界面重建就会
+            // 把这次刷新吞掉且不再补。已在排队就只更新 Activity，不重置 3 秒计时。
+            coldStartRefreshActivity = activity
+            if (coldStartRefreshJob?.isActive != true) {
+                coldStartRefreshJob = viewModelScope.launch {
+                    delay(3000)
+                    val host = coldStartRefreshActivity
+                    coldStartRefreshJob = null
+                    coldStartRefreshActivity = null
+                    if (host == null || host.isFinishing || host.isDestroyed) {
+                        // 界面已关：不置位，下次打开重新排队刷新
+                        android.util.Log.i("HomeVM", "cold start force refresh skipped: host gone")
+                        return@launch
+                    }
+                    android.util.Log.i("HomeVM", "cold start delayed force refresh")
+                    load(host, force = true)
+                }
             }
         }
         val effectiveForce = force || loginForce
@@ -199,7 +214,7 @@ class HomeViewModel : ViewModel() {
                 LiveConfigStore.syncFromApiConfig()
                 if (effectiveForce) _actionMessage.value = "接口已刷新"
             }
-            loadHome()
+            loadHome(forceRefresh = effectiveForce)
             localConfigRefreshMessage?.let { _actionMessage.value = it }
         }
     }
@@ -580,7 +595,7 @@ class HomeViewModel : ViewModel() {
         viewModelScope.launch { loadMoreInternal() }
     }
 
-    private suspend fun loadHome() {
+    private suspend fun loadHome(forceRefresh: Boolean = false) {
         _configurationReady.value = true
         val requestId = ++homeRequestId
         invalidateListRequests()
@@ -603,7 +618,9 @@ class HomeViewModel : ViewModel() {
             return
         }
 
-        var fromSnapshot = shownSnapshot == snapshotIdOf(requestApiUrl, bean.key) &&
+        // 强制刷新必须把新数据换上屏：不认屏幕上的旧快照，也不从磁盘重铺快照，
+        // 否则一天内的快照会被原样保留（keepOnScreen），看起来像没刷新。
+        var fromSnapshot = !forceRefresh && shownSnapshot == snapshotIdOf(requestApiUrl, bean.key) &&
             _state.value.phase == LoadPhase.Ready && _state.value.sourceKey == bean.key
         if (fromSnapshot) {
             // 冷启动先铺的正好是这个站源：接着用；快照期间点进的文件夹不保留
@@ -620,7 +637,7 @@ class HomeViewModel : ViewModel() {
                 )
             }
         } else {
-            val snapshot = if (CachePrefs.homeInstant) {
+            val snapshot = if (!forceRefresh && CachePrefs.homeInstant) {
                 withContext(Dispatchers.IO) { runCatching { HomeSnapshotStore.read(requestApiUrl, bean.key) }.getOrNull() }
             } else null
             if (requestId != homeRequestId) return
@@ -632,6 +649,14 @@ class HomeViewModel : ViewModel() {
         if (requestId != homeRequestId || requestApiUrl != HistoryHelper.getApiUrl()) return
 
         if (xml == null || xml.requestFailed) {
+            if (forceRefresh && _state.value.phase == LoadPhase.Ready &&
+                (_state.value.items.isNotEmpty() || _state.value.recommend.isNotEmpty())) {
+                // 强制刷新拉不到新数据：旧首页留着看，不切错误页
+                _state.update { it.copy(fromSnapshot = false, refreshing = false, loadingMore = false) }
+                _actionMessage.value = "首页暂未更新，已保留上次的内容"
+                resumeSections()
+                return
+            }
             if (fromSnapshot) {
                 // 没网或源挂了：上次的首页留着，能看能点
                 keepSnapshot(requestApiUrl)
@@ -651,6 +676,13 @@ class HomeViewModel : ViewModel() {
 
         if (classes.isEmpty()) {
             // 有些爬虫会吞掉网络异常返回 {}，校验完成前不能覆盖快照及其分类缓存。
+            if (forceRefresh && _state.value.phase == LoadPhase.Ready &&
+                (_state.value.items.isNotEmpty() || _state.value.recommend.isNotEmpty())) {
+                _state.update { it.copy(fromSnapshot = false, refreshing = false, loadingMore = false) }
+                _actionMessage.value = "首页暂未更新，已保留上次的内容"
+                resumeSections()
+                return
+            }
             if (fromSnapshot && keepSnapshot(requestApiUrl)) return
             shownSnapshot = null
             _state.update {
@@ -668,7 +700,7 @@ class HomeViewModel : ViewModel() {
         categoryCache.clear()
         val recommendItems = recommend.map(::toVodItem)
         val snapshotTypeId = _state.value.selectedTypeId
-        val keepOnScreen = fromSnapshot && folderId == null &&
+        val keepOnScreen = !forceRefresh && fromSnapshot && folderId == null &&
             classes.any { it.id == snapshotTypeId } &&
             System.currentTimeMillis() - shownSnapshotSavedAt in 0 until KeepSnapshotMs
         if (keepOnScreen) {

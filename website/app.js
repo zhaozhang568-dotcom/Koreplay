@@ -1,9 +1,9 @@
 // 影视车官网运行时
-// 源码与发布仓库: zhaozhang568-dotcom/Koreplay
+// 源码与发布仓库: zhaozhang568-dotcom/yingshiche-mobile
 // 官网: https://yingshiche.pages.dev/
 
-const ANDROID_REPO = "zhaozhang568-dotcom/Koreplay";
-const SITE_REPO = "zhaozhang568-dotcom/Koreplay";
+const ANDROID_REPO = "zhaozhang568-dotcom/yingshiche-mobile";
+const SITE_REPO = "zhaozhang568-dotcom/yingshiche-mobile";
 const PC_UNLOCK_GOAL = 888;
 
 const LINKS = {

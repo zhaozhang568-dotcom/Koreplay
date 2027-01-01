@@ -182,8 +182,9 @@ class HomeViewModel : ViewModel() {
         }
         var effectiveForce = force || loginForce
         if (effectiveForce && !claimForceRefreshSlot()) {
-            // 接口连续刷新有限制（连续五次封号）：首次+重试+手动总共不超过 3 次/10 分钟，
-            // 两次之间至少间隔 30 秒。超限直接拦下不打接口，保留现有首页。
+            // 接口限制是 5 秒内连续刷新 5 次才判断封号，很宽松：首次+重试+手动
+            // 总共不超过 3 次/分钟、两次至少间隔 2 秒，离封号线还远。
+            // 超限直接拦下不打接口，保留现有首页。
             forceRefreshRetryJob?.cancel()
             forceRefreshRetryJob = null
             effectiveForce = false
@@ -225,9 +226,9 @@ class HomeViewModel : ViewModel() {
                     localConfigRefreshMessage?.let { _actionMessage.value = it }
                     _configurationReady.value = true
                     // 只有自动强制刷新失败才重试：首次+重试总共最多 3 次，
-                    // 间隔拉开防封（第 1 次重试等 30 秒，第 2 次等 60 秒），成功即停。
+                    // 首次失败等 3 秒、再失败等 5 秒，不耽误操作，成功即停。
                     if (effectiveForce && isAutoForce && autoAttempt < 2) {
-                        val retryDelayMs = if (autoAttempt == 0) 30_000L else 60_000L
+                        val retryDelayMs = if (autoAttempt == 0) 3_000L else 5_000L
                         forceRefreshRetryJob?.cancel()
                         forceRefreshRetryJob = viewModelScope.launch {
                             delay(retryDelayMs)
@@ -1739,13 +1740,14 @@ class HomeViewModel : ViewModel() {
 
         /** 防封：强制刷新时间戳持久化，进程重启也不能绕过计数。 */
         private const val FORCE_REFRESH_ATTEMPTS_KEY = "force_refresh_attempts_ms"
-        private const val FORCE_REFRESH_WINDOW_MS = 10L * 60 * 1000
-        private const val FORCE_REFRESH_MIN_INTERVAL_MS = 30_000L
+        private const val FORCE_REFRESH_WINDOW_MS = 60L * 1000
+        private const val FORCE_REFRESH_MIN_INTERVAL_MS = 2_000L
         private const val FORCE_REFRESH_MAX_IN_WINDOW = 3
 
         /**
-         * 占一个强制刷新名额：10 分钟内首次+重试+手动总共不超过 3 次，
-         * 且距上次至少 30 秒。超限返回 false，调用方不得再打接口。
+         * 占一个强制刷新名额：1 分钟内首次+重试+手动总共不超过 3 次，
+         * 且距上次至少 2 秒（接口 5 秒内连刷 5 次才封号，此闸门远在其内）。
+         * 超限返回 false，调用方不得再打接口。
          */
         @Synchronized
         fun claimForceRefreshSlot(now: Long = System.currentTimeMillis()): Boolean {

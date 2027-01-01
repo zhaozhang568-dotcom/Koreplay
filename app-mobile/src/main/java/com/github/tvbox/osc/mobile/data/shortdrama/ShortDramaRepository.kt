@@ -261,7 +261,14 @@ object ShortDramaRepository {
             Hawk.put(scoped("selected"), migrated.key)
             return migrated
         }
-        return available.firstOrNull()
+        // 没有选中记录/选中源已不在时，默认优先名字带短剧的源（如红果短剧），
+        // 不让声明为听书/小说/漫画的源靠列表顺序当上短剧默认源。
+        val readingTags = setOf("听书", "聽書", "有声书", "有聲書", "audio", "audiobook", "小说", "小說", "novel", "漫画", "漫畫", "comic", "manga")
+        return available.firstOrNull {
+            normalizedName(it.name).contains("短剧") || normalizedName(it.name).contains("短劇")
+        } ?: available.firstOrNull {
+            it.category.trim().lowercase() !in readingTags && it.genre.trim().lowercase() !in readingTags
+        } ?: available.firstOrNull()
     }
     fun selectSource(key: String) {
         if (sources().none { it.key == key }) return

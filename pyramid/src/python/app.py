@@ -223,6 +223,15 @@ def callExtension(ru, method, args):
         result = target(payload)
     return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
 
+def action(ru, action):
+    target = getattr(ru, 'action', None)
+    if not callable(target):
+        return ''
+    result = target(action)
+    if result is None:
+        return ''
+    return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
+
 def playerContent(ru,flag,id,vipFlags):
     result = ru.playerContent(flag,id,str2json(vipFlags))
     formatJo = json.dumps(result,ensure_ascii=False)

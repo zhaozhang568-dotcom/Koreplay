@@ -293,6 +293,18 @@ public class PythonSpider extends Spider {
         return rsp;
     }
 
+    @Override
+    public String action(String action) {
+        if (!isLoadSuccess() || app == null || action == null) return null;
+        try {
+            PyObject result = app.callAttr("action", pySpider, action);
+            return result == null ? null : result.toString();
+        } catch (Exception e) {
+            // Actions can contain form inputs, tokens and private URLs.
+            PyLog.nw("action-" + name, "Failed: " + e.getClass().getSimpleName(), true);
+            return null;
+        }
+    }
     /**
      * 直播列表数据
      * @return

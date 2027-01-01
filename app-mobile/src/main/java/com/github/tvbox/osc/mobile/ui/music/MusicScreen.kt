@@ -1222,12 +1222,23 @@ private fun RadioPane(context: Context, modifier: Modifier) {
     val kind = MusicState.radioKind
     val stations = MusicState.radioStations[kind] ?: emptyList()
     var filter by remember(kind) { mutableStateOf("") }
-    val shown = remember(stations, filter) {
+    var region by remember(kind) { mutableStateOf("全部") }
+    // 地区胶囊：按台数排，全国靠前、其他垫底，带数量一眼看清覆盖。
+    val regions = remember(stations) {
+        val counts = stations.groupingBy { it.region }.eachCount()
+        listOf("全部" to stations.size) + counts.entries
+            .sortedWith(compareBy<Map.Entry<String, Int>> {
+                when (it.key) { "全国" -> 0; "其他" -> 2; else -> 1 }
+            }.thenByDescending { it.value }.thenBy { it.key })
+            .map { it.key to it.value }
+    }
+    val shown = remember(stations, filter, region) {
         val q = filter.trim()
-        if (q.isEmpty()) stations
-        else stations.filter {
-            it.name.contains(q, true) || it.tags.contains(q, true) ||
-                it.country.contains(q, true) || it.language.contains(q, true)
+        stations.filter { station ->
+            (region == "全部" || station.region == region) &&
+                (q.isEmpty() || station.name.contains(q, true) || station.tags.contains(q, true) ||
+                    station.region.contains(q, true) || station.state.contains(q, true) ||
+                    station.country.contains(q, true) || station.language.contains(q, true))
         }
     }
     LaunchedEffect(kind) { MusicState.loadRadio(kind) }
@@ -1301,6 +1312,23 @@ private fun RadioPane(context: Context, modifier: Modifier) {
                     .clickable { MusicState.loadRadio(kind, force = true) }
                     .padding(horizontal = 16.dp, vertical = 11.dp))
         }
+        if (stations.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for ((name, count) in regions) {
+                    val on = region == name
+                    Text("$name $count", color = if (on) Color.White else TextGray,
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(if (on) Accent else CardBg)
+                            .clickable { region = name }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        maxLines = 1)
+                }
+            }
+        }
         when {
             MusicState.radioLoading && stations.isEmpty() -> Box(
                 Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center,
@@ -1314,7 +1342,7 @@ private fun RadioPane(context: Context, modifier: Modifier) {
             shown.isEmpty() -> Box(
                 Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center,
             ) {
-                Text(MusicState.radioError ?: "没找到台，换个词或点刷新",
+                Text(MusicState.radioError ?: if (region != "全部") "$region 暂时没台，换个地区看看" else "没找到台，换个词或点刷新",
                     color = TextGray, fontSize = 15.sp)
             }
             else -> LazyVerticalGrid(
@@ -1323,14 +1351,13 @@ private fun RadioPane(context: Context, modifier: Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                gridItemsIndexed(shown) { _, station ->
-                    val index = stations.indexOf(station)
+                gridItemsIndexed(shown) { index, station ->
                     RadioCard(station, playing = Player.current?.songmid == station.streamUrl &&
                         Player.current?.source == "radio") {
                         if (Player.current?.songmid == station.streamUrl &&
                             Player.current?.source == "radio") {
                             Player.toggle()
-                        } else MusicState.playRadioAt(context, stations, index)
+                        } else MusicState.playRadioAt(context, shown, index)
                     }
                 }
             }
@@ -1384,7 +1411,7 @@ private fun RadioCard(station: RadioStation, playing: Boolean, click: () -> Unit
             fontSize = 16.sp, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
-            listOf(station.tags, station.country, station.language)
+            listOf(station.region, station.tags, station.language)
                 .filter { it.isNotBlank() }.distinct().joinToString(" · ")
                 .ifBlank { if (station.kind == "dj") "DJ 直播" else "广播直播" },
             color = TextGray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,

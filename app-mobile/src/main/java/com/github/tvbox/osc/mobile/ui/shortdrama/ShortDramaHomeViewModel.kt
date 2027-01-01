@@ -128,7 +128,9 @@ internal class ShortDramaHomeViewModel : ViewModel() {
                     categories.add(0, DramaCategory("recommend", "精选"))
                 }
                 mutable.update { it.copy(homeLoading = false, categories = categories, homeError = "") }
-                categories.firstOrNull()?.let { selectCategory(it.id) }
+                // 默认分类选第一个短剧分类，源把听书排前面时不默认进听书。
+                (categories.firstOrNull { !isReadingDramaCategory(it) } ?: categories.firstOrNull())
+                    ?.let { selectCategory(it.id) }
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
                 if (generation == homeGeneration) mutable.update { it.copy(homeLoading = false, homeError = error.message ?: "加载失败") }

@@ -10,6 +10,8 @@ internal data class HttpResult(
     val status: Int,
     val headers: Map<String, String>,
     val body: ByteArray,
+    /** 原始 Set-Cookie 列表（登录流程要逐条收，拼一起会把过期时间里的逗号弄混） */
+    val setCookies: List<String> = emptyList(),
 ) {
     val text: String get() = String(body, Charsets.UTF_8)
 }
@@ -23,6 +25,7 @@ internal object Http {
         headers: Map<String, String> = emptyMap(),
         body: ByteArray? = null,
         timeoutMs: Int = 15000,
+        followRedirects: Boolean = true,
     ): HttpResult {
         var current = url
         var m = method.uppercase()
@@ -45,7 +48,7 @@ internal object Http {
                 conn.outputStream.use { it.write(payload) }
             }
             val status = conn.responseCode
-            if (status in 301..308 && status != 304) {
+            if (followRedirects && status in 301..308 && status != 304) {
                 val loc = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (!loc.isNullOrBlank()) {
@@ -78,11 +81,15 @@ internal object Http {
                 }
             }
             val hdrs = mutableMapOf<String, String>()
+            var setCookies: List<String> = emptyList()
             for ((k, v) in conn.headerFields) {
-                if (k != null && v != null) hdrs[k.lowercase()] = v.joinToString(", ")
+                if (k != null && v != null) {
+                    hdrs[k.lowercase()] = v.joinToString(", ")
+                    if (k.equals("Set-Cookie", true)) setCookies = v
+                }
             }
             conn.disconnect()
-            return HttpResult(status, hdrs, bytes)
+            return HttpResult(status, hdrs, bytes, setCookies)
         }
         throw IllegalStateException("重定向过多")
     }

@@ -23,6 +23,7 @@ object ChangelogData {
     }
 
     val entries: List<Entry> = listOf(
+        Entry("音乐我的歌单", "2027-01-01", "更新：音乐新增「我的」歌单，网易云、QQ音乐、酷狗、汽水四家可扫码登录拉自己的歌单，只听不下载；登录态只存本机，退出即清除，也可粘贴 Cookie 登录。", target = ChangelogTarget.MOBILE),
         Entry("强制刷新生效修复", "2027-01-01", "修复：打开软件后的强制刷新有时候看不到效果。现在刷新拉到的新首页会直接换上屏，不再被上次的首页内容盖住；刷新失败仍保留上次内容。", target = ChangelogTarget.MOBILE),
         Entry("音乐电台", "2027-01-01", "更新：音乐新增电台入口，分广播电台和 DJ 电台两类，封面卡片点开就播；播放页可暂停、上一台、下一台切台，播不了自动切下一台。", target = ChangelogTarget.MOBILE),
         Entry("版本升1.8.0", "2027-01-01", "版本提升：手机版版本号由1.7.9提升至1.8.0，在线更新可识别新版；本版含 Python 站源列表动作与接口验证失败踢回登录。", target = ChangelogTarget.MOBILE),

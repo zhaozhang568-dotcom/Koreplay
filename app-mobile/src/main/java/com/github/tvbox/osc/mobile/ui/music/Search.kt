@@ -223,12 +223,14 @@ internal object Search {
         else -> emptyList()
     }
 
-    /** 按歌单id前缀分发拉歌曲，不跨平台冒充。 */
-    fun playlistTracksById(fullId: String): List<Song> = when {
+    /** 按歌单id前缀分发拉歌曲，不跨平台冒充。cookie 为账号登录态（我的歌单私密单靠它）。 */
+    fun playlistTracksById(fullId: String, cookie: String = ""): List<Song> = when {
         fullId.startsWith("kw:") -> kuwoPlaylistTracks(fullId.removePrefix("kw:"))
-        fullId.startsWith("tx:") -> qqPlaylistTracks(fullId.removePrefix("tx:"))
+        fullId.startsWith("tx:") -> qqPlaylistTracks(fullId.removePrefix("tx:"), cookie)
+        fullId.startsWith("kg:gcid:") -> Account.kugouTracks(fullId.removePrefix("kg:gcid:"), cookie)
         fullId.startsWith("kg:") -> kugouPlaylistTracks(fullId.removePrefix("kg:"))
-        else -> playlistTracks(fullId.removePrefix("wy:"))
+        fullId.startsWith("qs:") -> Account.qishuiTracks(fullId.removePrefix("qs:"), cookie)
+        else -> chartNetease(fullId.removePrefix("wy:"), cookie)
     }
 
     private fun qqPlaylists(): List<Playlist> {
@@ -248,10 +250,12 @@ internal object Search {
         return out
     }
 
-    private fun qqPlaylistTracks(dissId: String): List<Song> {
+    private fun qqPlaylistTracks(dissId: String, cookie: String = ""): List<Song> {
         val url = "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg" +
             "?type=1&json=1&utf8=1&onlysong=0&new_format=1&disstid=$dissId"
-        var text = Http.get(url, mapOf("Referer" to "https://y.qq.com/")).text.trim()
+        val headers = if (cookie.isBlank()) mapOf("Referer" to "https://y.qq.com/")
+            else mapOf("Referer" to "https://y.qq.com/", "Cookie" to cookie)
+        var text = Http.get(url, headers).text.trim()
         if (text.startsWith("jsonCallback(")) text = text.removePrefix("jsonCallback(").removeSuffix(")")
         val list = JSONObject(text).optJSONArray("cdlist")?.optJSONObject(0)
             ?.optJSONArray("songlist") ?: return emptyList()
@@ -396,9 +400,11 @@ internal object Search {
         return songs
     }
 
-    private fun chartNetease(playlistId: String): List<Song> {
+    private fun chartNetease(playlistId: String, cookie: String = ""): List<Song> {
         val url = "https://music.163.com/api/playlist/detail?id=$playlistId"
-        val root = JSONObject(Http.get(url, mapOf("Referer" to "https://music.163.com/")).text)
+        val headers = if (cookie.isBlank()) mapOf("Referer" to "https://music.163.com/")
+            else mapOf("Referer" to "https://music.163.com/", "Cookie" to cookie)
+        val root = JSONObject(Http.get(url, headers).text)
         val list = root.optJSONObject("result")?.optJSONArray("tracks") ?: return emptyList()
         val songs = mutableListOf<Song>()
         for (i in 0 until minOf(list.length(), 50)) {

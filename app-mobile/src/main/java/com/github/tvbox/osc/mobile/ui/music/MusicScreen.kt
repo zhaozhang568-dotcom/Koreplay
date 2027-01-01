@@ -382,7 +382,7 @@ internal object MusicState {
         playSong(context, songs[index])
     }
 
-    fun openPlaylist(context: Context, playlist: Playlist) {
+    fun openPlaylist(context: Context, playlist: Playlist, cookie: String = "") {
         if (searching) return
         searching = true
         // 立刻跳歌单详情：此前只把歌曲填进 songs（只有搜索页展示），首页/歌单页点封面画面不动，
@@ -394,7 +394,7 @@ internal object MusicState {
         status = "加载歌单：${playlist.name}"
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { Search.playlistTracksById(playlist.id) }
+                val result = withContext(Dispatchers.IO) { Search.playlistTracksById(playlist.id, cookie) }
                 songs = result
                 platform = playlist.id.substringBefore(":", "wy")
                     .takeIf { it in Search.platforms.map { p -> p.first } } ?: "wy"
@@ -698,11 +698,11 @@ private fun SourceNameMarquee(name: String) {
 internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { MusicState.ensureLoaded(context); MusicState.loadChart(); MusicState.loadPlaylists() }
-    var tab by remember { mutableStateOf(0) } // 0主页 1设置 2收藏 3本地 4搜索 5电台
+    var tab by remember { mutableStateOf(0) } // 0主页 1设置 2收藏 3本地 4搜索 5电台 6我的歌单
     LaunchedEffect(MusicState.pendingTab) { MusicState.pendingTab?.let { tab = it; MusicState.pendingTab = null } }
     // 收藏/本地/搜索/设置页按手机返回先回音乐主页，不跳软件主页；播放页返回由播放页自己处理
     BackHandler(enabled = !MusicState.showPlayer && tab != 0) { tab = 0 }
-    val titles = listOf("主页", "设置", "收藏", "本地", "搜索", "电台")
+    val titles = listOf("主页", "设置", "收藏", "本地", "搜索", "电台", "我的")
     val platShort = mapOf("kw" to "酷我", "tx" to "QQ", "wy" to "网易", "kg" to "酷狗", "qs" to "汽水", "mg" to "咪咕")
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PageBgTop, PageBgBottom)))) {
         Column(
@@ -758,6 +758,7 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
                 3 -> LocalPane(context, Modifier.weight(1f)) { tab = it }
                 4 -> SearchOnlyPane(context, Modifier.weight(1f))
                 5 -> RadioPane(context, Modifier.weight(1f))
+                6 -> AccountPane(context, Modifier.weight(1f))
                 else -> SourcesPane(context, Modifier.weight(1f))
             }
         }
@@ -776,6 +777,7 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
                 NavItem("收藏", Icons.Rounded.Favorite, tab == 2) { tab = 2 }
                 NavItem("本地", Icons.Rounded.LibraryMusic, tab == 3) { tab = 3 }
                 NavItem("搜索", Icons.Rounded.Search, tab == 4) { tab = 4 }
+                NavItem("我的", Icons.Rounded.Person, tab == 6) { tab = 6 }
                 NavItem("设置", Icons.Rounded.Settings, tab == 1) { tab = 1 }
             }
         }
@@ -1105,6 +1107,12 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
                     RadioEntryCard("DJ 电台", "电子 · 舞曲 · 夜店现场", coverAt(7),
                         listOf(Color(0xFF5555A8), Color(0xFFE94A56)), Modifier.weight(1f)) {
                         MusicState.radioKind = "dj"; MusicState.loadRadio("dj"); goTab(5)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    RadioEntryCard("我的歌单", "网易云 · QQ · 酷狗 · 汽水扫码登录", coverAt(8),
+                        listOf(Color(0xFF8E3B3B), Color(0xFF2E7D5B)), Modifier.weight(1f)) {
+                        goTab(6)
                     }
                 }
             }

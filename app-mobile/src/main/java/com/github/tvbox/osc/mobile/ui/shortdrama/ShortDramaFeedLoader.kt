@@ -16,6 +16,20 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 import kotlin.random.Random
 
+/** 阅读类分类（听书/小说/漫画）：短剧推荐与默认分类不进，剧场里仍可手动点开。 */
+internal fun isReadingDramaCategory(category: DramaCategory): Boolean {
+    val id = category.id.trim().lowercase()
+    val name = category.name.trim()
+    // 只按听书 id 排：红果 comic 是漫剧、ai_comic 是 AI 剧，都是短剧不能误排。
+    return id in setOf("audio", "audiobook") ||
+        listOf("听书", "聽書", "有声书", "有聲書", "小说", "小說", "漫画", "漫畫").any { name.contains(it) }
+}
+
+/** 阅读类条目（如红果听书 audio: 前缀）：不进短剧推荐流。 */
+internal fun isReadingDramaItem(item: DramaItem): Boolean =
+    item.id.trim().lowercase().startsWith("audio:") ||
+        listOf("听书", "聽書", "有声书", "有聲書", "小说", "小說", "漫画", "漫畫").any { item.type.contains(it) }
+
 /** One recommendation generation. Sources keep their cursors when an inactive tab cancels a batch. */
 internal class ShortDramaFeedLoader(
     sourceKeys: List<String>,
@@ -120,7 +134,11 @@ internal class ShortDramaFeedLoader(
         val home = cursor.home ?: loadHome(cursor.sourceKey).also {
             coroutineContext.ensureActive()
             cursor.home = it
-            cursor.categories = it.categories.distinctBy { category -> category.id }.shuffled(random)
+            // 推荐流只抽短剧分类：红果等源带听书分类时全分类打乱抽取会默认抽到
+            // 听书，进短剧模式先出听书。阅读分类只在剧场手动点开，不进推荐。
+            val declared = it.categories.distinctBy { category -> category.id }
+            val dramaOnly = declared.filterNot(::isReadingDramaCategory)
+            cursor.categories = (dramaOnly.ifEmpty { declared }).shuffled(random)
         }
         val remaining = cursor.categories.filter { it.id !in cursor.exhausted }
         if (remaining.isEmpty()) return emptyList()
@@ -142,7 +160,10 @@ internal class ShortDramaFeedLoader(
         cursor.categoryIndex++
         cursor.failures = 0
         cursor.availableAt = 0L
-        cursor.pending += items.filter { it.id.isNotBlank() && !it.isFolder && it.tag != "action" && it.action.isEmpty() }
+        cursor.pending += items.filter {
+            it.id.isNotBlank() && !it.isFolder && it.tag != "action" && it.action.isEmpty() &&
+                !isReadingDramaItem(it)
+        }
             .distinctBy { it.key }.shuffled(random).take(MAX_PENDING_TITLES)
         return cursor.pending.take(TITLES_PER_SOURCE)
     }

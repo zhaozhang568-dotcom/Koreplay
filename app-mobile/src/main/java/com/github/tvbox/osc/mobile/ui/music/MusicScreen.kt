@@ -71,9 +71,6 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -1245,7 +1242,7 @@ private fun RadioPane(context: Context, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // 头图横幅：渐变 + 封面拼贴感 + 直播徽标
         Box(
-            Modifier.fillMaxWidth().height(128.dp).shadow(12.dp, RoundedCornerShape(26.dp))
+            Modifier.fillMaxWidth().height(92.dp).shadow(12.dp, RoundedCornerShape(26.dp))
                 .clip(RoundedCornerShape(26.dp))
                 .background(Brush.linearGradient(
                     if (kind == "dj") listOf(Color(0xFF3B2E7A), Color(0xFFE94A56))
@@ -1345,14 +1342,11 @@ private fun RadioPane(context: Context, modifier: Modifier) {
                 Text(MusicState.radioError ?: if (region != "全部") "$region 暂时没台，换个地区看看" else "没找到台，换个词或点刷新",
                     color = TextGray, fontSize = 15.sp)
             }
-            else -> LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+            else -> LazyColumn(
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(CardBg),
             ) {
-                gridItemsIndexed(shown) { index, station ->
-                    RadioCard(station, playing = Player.current?.songmid == station.streamUrl &&
+                itemsIndexed(shown) { index, station ->
+                    RadioRow(station, playing = Player.current?.songmid == station.streamUrl &&
                         Player.current?.source == "radio") {
                         if (Player.current?.songmid == station.streamUrl &&
                             Player.current?.source == "radio") {
@@ -1366,62 +1360,54 @@ private fun RadioPane(context: Context, modifier: Modifier) {
 }
 
 @Composable
-private fun RadioCard(station: RadioStation, playing: Boolean, click: () -> Unit) {
-    Column(
-        Modifier.shadow(if (playing) 14.dp else 6.dp, RoundedCornerShape(22.dp))
-            .clip(RoundedCornerShape(22.dp))
-            .background(if (playing) Color(0xFF6B3A44) else CardBg)
+private fun RadioRow(station: RadioStation, playing: Boolean, click: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (playing) Color(0xFF6B3A44) else Color.Transparent)
             .clickable { click() }
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(1.25f).clip(RoundedCornerShape(17.dp))
+            Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))
                 .background(Brush.linearGradient(
                     if (station.kind == "dj") listOf(Color(0xFF5555A8), Color(0xFFE94A56))
                     else listOf(Color(0xFF3B6EA5), Color(0xFF8E3B3B)))),
             contentAlignment = Alignment.Center,
         ) {
             if (station.cover.isNotBlank()) BigCover(station.cover, Modifier.fillMaxSize(), 0.dp)
-            else Icon(Icons.Rounded.Radio, null, tint = Color.White, modifier = Modifier.size(52.dp))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f)))))
-            Text("LIVE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black,
-                modifier = Modifier.align(Alignment.TopStart).padding(9.dp)
+            else Icon(Icons.Rounded.Radio, null, tint = Color.White, modifier = Modifier.size(28.dp))
+            Text("LIVE", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Black,
+                modifier = Modifier.align(Alignment.TopStart).padding(4.dp)
                     .clip(RoundedCornerShape(50)).background(Accent)
-                    .padding(horizontal = 7.dp, vertical = 3.dp))
-            Box(
-                Modifier.align(Alignment.BottomEnd).padding(9.dp).size(38.dp)
-                    .shadow(8.dp, CircleShape).clip(CircleShape)
-                    .background(if (playing) Accent else Color.White.copy(alpha = 0.92f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (playing && Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (playing && Player.playing) "暂停" else "播放",
-                    tint = if (playing) Color.White else Accent,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-            if (playing) Box(Modifier.align(Alignment.BottomStart).padding(10.dp).width(54.dp)) {
-                EqualizerBars(playing = Player.playing, bars = 10, heightDp = 22)
-            }
+                    .padding(horizontal = 5.dp, vertical = 2.dp))
         }
-        Text(station.name, color = if (playing) Accent else TextMain,
-            fontSize = 16.sp, fontWeight = FontWeight.Bold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(
-            listOf(station.region, station.tags, station.language)
-                .filter { it.isNotBlank() }.distinct().joinToString(" · ")
-                .ifBlank { if (station.kind == "dj") "DJ 直播" else "广播直播" },
-            color = TextGray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        if (station.codec.isNotBlank() || station.bitrate > 0) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(station.name, color = if (playing) Accent else TextMain,
+                fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                listOf(station.codec, if (station.bitrate > 0) "${station.bitrate}k" else "")
-                    .filter { it.isNotBlank() }.joinToString(" · "),
-                color = TextGray.copy(alpha = 0.75f), fontSize = 11.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                listOf(station.region, station.tags, station.language,
+                    station.codec, if (station.bitrate > 0) "${station.bitrate}k" else "")
+                    .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                    .ifBlank { if (station.kind == "dj") "DJ 直播" else "广播直播" },
+                color = TextGray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (playing) Box(Modifier.width(36.dp)) {
+            EqualizerBars(playing = Player.playing, bars = 6, heightDp = 18)
+        }
+        Box(
+            Modifier.size(38.dp).shadow(6.dp, CircleShape).clip(CircleShape)
+                .background(if (playing) Accent else Color.White.copy(alpha = 0.92f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (playing && Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = if (playing && Player.playing) "暂停" else "播放",
+                tint = if (playing) Color.White else Accent,
+                modifier = Modifier.size(24.dp),
             )
         }
     }

@@ -6,7 +6,7 @@
 
 Android 8.0+ · ARM64 · Kotlin / Jetpack Compose · [AGPL-3.0](LICENSE)
 
-[**影视车官网**](https://yingshiche.pages.dev/) · [**下载最新版**](https://github.com/zhaozhang568-dotcom/Koreplay/releases/latest) · [TV 版](https://github.com/zhaozhang568-dotcom/yingshiche-tv)
+[**影视车官网**](https://yingshiche.pages.dev/) · [**下载最新版**](https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/latest) · [TV 版](https://github.com/zhaozhang568-dotcom/yingshiche-tv)
 
 > [!IMPORTANT]
 > 本软件仅供影视车内部使用，禁止外传。首次打开会收到一封欢迎信，只弹一次，阅后即焚。
@@ -15,7 +15,7 @@ Android 8.0+ · ARM64 · Kotlin / Jetpack Compose · [AGPL-3.0](LICENSE)
 
 准备一台 **Android 8.0 及以上的 ARM64 手机或平板**（32 位老平板装不了）。影视车不内置媒体源，也不托管或分发影视及直播内容，请使用你有权使用的接口。
 
-1. **下载安装。** 从[影视车官网](https://yingshiche.pages.dev/)或本仓库 [Releases](https://github.com/zhaozhang568-dotcom/Koreplay/releases) 下载最新正式版 APK 安装。软件内支持在线更新，有新版会提示。
+1. **下载安装。** 从[影视车官网](https://yingshiche.pages.dev/)或本仓库 [Releases](https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases) 下载最新正式版 APK 安装。软件内支持在线更新，有新版会提示。
 2. **登录。** 打开软件按提示登录，登录后自动生成影视车接口并设为当前使用。进设置时会验证一次，验证失败会提示重新登录（断网不会踢，恢复后下次再验）。
 3. **开始看。** 回到首页选站源，打开详情页选集播放。短剧、直播、Emby、音乐都在底部导航里；小说、漫画、听书装上阅读插件后也在导航里。
 4. **装插件（可选）。** 「设置 → 其他 → 插件管理」打开插件市场，已预填影视车插件清单，一键下载安装：`https://yingshiche.pages.dev/plugins.json`
@@ -43,11 +43,11 @@ Android 8.0+ · ARM64 · Kotlin / Jetpack Compose · [AGPL-3.0](LICENSE)
 
 **后台播放被杀？** 「设置 → 防杀进程」按三步做：开通知权限、忽略电池优化、按品牌开完全后台 / 自启动 / 锁最近任务。
 
-**怎么更新？** 软件内在线更新，或到[官网](https://yingshiche.pages.dev/) / [Releases](https://github.com/zhaozhang568-dotcom/Koreplay/releases) 下载最新版覆盖安装，设置、分类、本地源文件都会保留。
+**怎么更新？** 软件内在线更新，或到[官网](https://yingshiche.pages.dev/) / [Releases](https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases) 下载最新版覆盖安装，设置、分类、本地源文件都会保留。
 
 ## 开发
 
-本仓库是影视车手机版源码。正式版经 GitHub Actions 云端编译，产物见 [Releases](https://github.com/zhaozhang568-dotcom/Koreplay/releases)。当前正式版 1.8.0。
+本仓库是影视车手机版源码。正式版经 GitHub Actions 云端编译，产物见 [Releases](https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases)。当前正式版 1.8.0。
 
 ## 许可
 

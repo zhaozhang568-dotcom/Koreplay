@@ -21,7 +21,7 @@ import java.net.URL
 /** 在线更新：查 GitHub Releases 最新正式版，下载 APK 后拉起系统安装器覆盖安装。 */
 object AppUpdate {
     private const val LatestApi =
-        "https://api.github.com/repos/zhaozhang568-dotcom/Koreplay/releases/latest"
+        "https://api.github.com/repos/zhaozhang568-dotcom/yingshiche-mobile/releases/latest"
 
     data class Release(
         val build: Int,

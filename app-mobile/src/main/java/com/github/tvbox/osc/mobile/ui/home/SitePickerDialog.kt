@@ -100,6 +100,8 @@ fun SitePickerDialog(
     var actionSite by remember { mutableStateOf<SiteItem?>(null) }
     var deletingSite by remember { mutableStateOf<SiteItem?>(null) }
     var removedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // 切标签/改搜索后列表回顶：否则从「本地」切回「全部」仍停在底部本地源处，要上滑很久
+    var listReset by remember { mutableStateOf(0) }
     val context = LocalContext.current
 
     val tags = remember(sites) { SiteFilter.tags(sites) }
@@ -129,7 +131,10 @@ fun SitePickerDialog(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextField(
                             value = keyword,
-                            onValueChange = { keyword = it },
+                            onValueChange = {
+                                keyword = it
+                                listReset++
+                            },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
                             placeholder = {
@@ -232,6 +237,7 @@ fun SitePickerDialog(
                                     onClick = {
                                         tag = ""
                                         Hawk.put(KEY_TAG, "")
+                                        listReset++
                                     },
                                 )
                             }
@@ -242,6 +248,7 @@ fun SitePickerDialog(
                                     onClick = {
                                         tag = item
                                         Hawk.put(KEY_TAG, item)
+                                        listReset++
                                     },
                                 )
                             }
@@ -279,6 +286,7 @@ fun SitePickerDialog(
                                         keyword = ""
                                         tag = ""
                                         Hawk.put(KEY_TAG, "")
+                                        listReset++
                                     },
                                 )
                             }
@@ -308,6 +316,7 @@ fun SitePickerDialog(
                             activeKey = activeKey,
                             firstSiteKey = firstSiteKey,
                             canDrag = canDrag,
+                            scrollReset = listReset,
                             onReorder = onReorder,
                             onPin = onPin,
                             onRequestDelete = { deletingSite = it },
@@ -317,6 +326,7 @@ fun SitePickerDialog(
                             sites = shown,
                             activeKey = activeKey,
                             canManage = canManage,
+                            scrollReset = listReset,
                             onPick = onPick,
                             onLongPress = { actionSite = it },
                         )
@@ -325,6 +335,7 @@ fun SitePickerDialog(
                             sites = shown,
                             activeKey = activeKey,
                             canManage = canManage,
+                            scrollReset = listReset,
                             onPick = onPick,
                             onLongPress = { actionSite = it },
                         )
@@ -485,6 +496,7 @@ private fun SiteList(
     sites: List<SiteItem>,
     activeKey: String,
     canManage: Boolean,
+    scrollReset: Int = 0,
     onPick: (String) -> Unit,
     onLongPress: (SiteItem) -> Unit,
 ) {
@@ -494,6 +506,9 @@ private fun SiteList(
     LaunchedEffect(activeKey) {
         val index = sites.indexOfFirst { it.key == activeKey }
         if (index > 0) listState.scrollToItem(index - 1)
+    }
+    LaunchedEffect(scrollReset) {
+        if (scrollReset > 0 && sites.isNotEmpty()) listState.scrollToItem(0)
     }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
         items(sites, key = { it.key }) { site ->
@@ -565,6 +580,7 @@ private fun SiteGrid(
     sites: List<SiteItem>,
     activeKey: String,
     canManage: Boolean,
+    scrollReset: Int = 0,
     onPick: (String) -> Unit,
     onLongPress: (SiteItem) -> Unit,
 ) {
@@ -574,6 +590,9 @@ private fun SiteGrid(
     LaunchedEffect(activeKey) {
         val index = sites.indexOfFirst { it.key == activeKey }
         if (index > 1) gridState.scrollToItem(index - 1)
+    }
+    LaunchedEffect(scrollReset) {
+        if (scrollReset > 0 && sites.isNotEmpty()) gridState.scrollToItem(0)
     }
     LazyVerticalGrid(
         state = gridState,
@@ -643,6 +662,7 @@ private fun ManageableSiteList(
     activeKey: String,
     firstSiteKey: String,
     canDrag: Boolean,
+    scrollReset: Int = 0,
     onReorder: (List<String>) -> Unit,
     onPin: (String) -> Unit,
     onRequestDelete: (SiteItem) -> Unit,
@@ -658,6 +678,9 @@ private fun ManageableSiteList(
     LaunchedEffect(Unit) {
         val index = sites.indexOfFirst { it.key == activeKey }
         if (index > 0) listState.scrollToItem(index - 1)
+    }
+    LaunchedEffect(scrollReset) {
+        if (scrollReset > 0 && sites.isNotEmpty()) listState.scrollToItem(0)
     }
 
     LazyColumn(

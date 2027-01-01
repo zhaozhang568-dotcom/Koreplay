@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.ui.graphics.graphicsLayer
@@ -172,6 +173,10 @@ internal object MusicState {
     var detailTitle by mutableStateOf("")
     var detailCover by mutableStateOf("")
     var pendingTab by mutableStateOf<Int?>(null)
+    var radioKind by mutableStateOf("broadcast") // broadcast 广播电台 / dj DJ
+    var radioStations by mutableStateOf<Map<String, List<RadioStation>>>(emptyMap())
+    var radioLoading by mutableStateOf(false)
+    var radioError by mutableStateOf<String?>(null)
     var sleepMinutes by mutableStateOf(0)
     private var sleepJob: Job? = null
     fun setSleepTimer(minutes: Int) {
@@ -202,9 +207,24 @@ internal object MusicState {
         // 回调每次都绑（用 applicationContext 防旧 Activity 失效），不依赖 loadFromStore 成功：
         // 此前只在 loadFromStore 末尾绑一次，初始化任一步抛错就永远没有自动下一首。
         val appCtx = context.applicationContext
-        Player.onNext = { if (repeatOne) { Player.seekTo(0); if (!Player.playing) Player.toggle() } else if (autoNext) playRelative(appCtx, 1) }
+        Player.onNext = {
+            if (Player.current?.source == "radio") {
+                // 直播流断开/结束：重连同一台，不跳台
+                Player.current?.let { Player.play(it, it.songmid) }
+            } else if (repeatOne) { Player.seekTo(0); if (!Player.playing) Player.toggle() }
+            else if (autoNext) playRelative(appCtx, 1)
+        }
         Player.onError = { status = it }
         Player.onPlaybackFailed = { msg ->
+            if (Player.current?.source == "radio") {
+                consecutiveFailures++
+                if (!autoNext || consecutiveFailures >= minOf(Player.queue.size, 10)) {
+                    status = "电台连续播放失败，已停止自动切台"
+                } else {
+                    status = "这台播不了，自动切下一台"
+                    playRelative(appCtx, 1)
+                }
+            } else {
             val nextUrl = if (pendingCandidates.isEmpty()) null else pendingCandidates.removeFirst()
             val song = Player.current
             if (nextUrl != null && song != null) {
@@ -227,6 +247,7 @@ internal object MusicState {
                 status = msg
                 if (autoNext) skipAfterFailure(appCtx)
             }
+            }
         }
         // 后台播放：前台服务保活+通知/锁屏控制，开关关时不启动
         MusicPlaybackService.onToggle = { Player.toggle() }
@@ -234,6 +255,7 @@ internal object MusicState {
         MusicPlaybackService.onPrevious = { playRelative(appCtx, -1) }
         MusicPlaybackService.onStopMusic = { Player.stop() }
         Player.onStateChanged = {
+            if (Player.playing) consecutiveFailures = 0
             if (backgroundPlay && Player.current != null) {
                 MusicPlaybackService.startOrRefresh(appCtx)
             }
@@ -332,6 +354,34 @@ internal object MusicState {
         }
     }
 
+    fun loadRadio(kind: String = radioKind, force: Boolean = false) {
+        radioKind = kind
+        if (radioLoading || (!force && radioStations[kind]?.isNotEmpty() == true)) return
+        radioLoading = true
+        radioError = null
+        scope.launch {
+            try {
+                val list = withContext(Dispatchers.IO) { Radio.load(kind) }
+                radioStations = radioStations + (kind to list)
+                if (list.isEmpty()) radioError = "暂时没拉到电台，点刷新再试"
+            } catch (e: Exception) {
+                radioError = "电台加载失败：${e.message}"
+            } finally {
+                radioLoading = false
+            }
+        }
+    }
+
+    fun playRadioAt(context: Context, stations: List<RadioStation>, index: Int) {
+        if (index !in stations.indices) return
+        val songs = stations.map { it.toSong() }
+        showPlayer = true
+        consecutiveFailures = 0
+        Player.queue = songs
+        Player.queueIndex = index
+        playSong(context, songs[index])
+    }
+
     fun openPlaylist(context: Context, playlist: Playlist) {
         if (searching) return
         searching = true
@@ -377,7 +427,7 @@ internal object MusicState {
 
     /** 解析/播放失败自动跳下一首；整单都失败才停，防死循环。 */
     private fun skipAfterFailure(context: Context) {
-        if (Player.queue.isEmpty() || currentSourceId == null) return
+        if (Player.queue.isEmpty() || (currentSourceId == null && Player.current?.source != "radio")) return
         consecutiveFailures++
         if (consecutiveFailures >= Player.queue.size) {
             status = "歌单连续解析/播放失败，已停止自动播放"
@@ -464,6 +514,7 @@ internal object MusicState {
     }
 
     private fun prefetchNext(context: Context) {
+        if (Player.current?.source == "radio") return
         val queue = Player.queue
         if (queue.isEmpty()) return
         val next = queue[Math.floorMod(Player.queueIndex + 1, queue.size)]
@@ -479,7 +530,7 @@ internal object MusicState {
         lyric = ""
         scope.launch {
             try {
-                val urls = if (song.source == "local") listOf(song.songmid) else resolveFast(context, song, token)
+                val urls = if (song.source == "local" || song.source == "radio") listOf(song.songmid) else resolveFast(context, song, token)
                 if (token != playToken) return@launch
                 status = null
                 consecutiveFailures = 0
@@ -487,7 +538,9 @@ internal object MusicState {
                 pendingCandidates.addAll(urls.drop(1))
                 Player.play(song, urls.first())
                 prefetchNext(context)
-                launch {
+                if (song.source == "radio") {
+                    lyric = "直播电台 · ${song.singer}"
+                } else launch {
                     // 同平台逻辑：先用当前音源按平台 ID 取自家歌词，取不到再走平台公开接口，不跨平台猜配
                     val fromSource = runCatching { runtimeFor(context).lyric(song) }.getOrNull().orEmpty()
                     val text = fromSource.ifBlank {
@@ -645,11 +698,11 @@ private fun SourceNameMarquee(name: String) {
 internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { MusicState.ensureLoaded(context); MusicState.loadChart(); MusicState.loadPlaylists() }
-    var tab by remember { mutableStateOf(0) } // 0主页 1设置 2收藏 3本地 4搜索
+    var tab by remember { mutableStateOf(0) } // 0主页 1设置 2收藏 3本地 4搜索 5电台
     LaunchedEffect(MusicState.pendingTab) { MusicState.pendingTab?.let { tab = it; MusicState.pendingTab = null } }
     // 收藏/本地/搜索/设置页按手机返回先回音乐主页，不跳软件主页；播放页返回由播放页自己处理
     BackHandler(enabled = !MusicState.showPlayer && tab != 0) { tab = 0 }
-    val titles = listOf("主页", "设置", "收藏", "本地", "搜索")
+    val titles = listOf("主页", "设置", "收藏", "本地", "搜索", "电台")
     val platShort = mapOf("kw" to "酷我", "tx" to "QQ", "wy" to "网易", "kg" to "酷狗", "qs" to "汽水", "mg" to "咪咕")
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PageBgTop, PageBgBottom)))) {
         Column(
@@ -704,6 +757,7 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
                 2 -> FavPane(context, Modifier.weight(1f))
                 3 -> LocalPane(context, Modifier.weight(1f)) { tab = it }
                 4 -> SearchOnlyPane(context, Modifier.weight(1f))
+                5 -> RadioPane(context, Modifier.weight(1f))
                 else -> SourcesPane(context, Modifier.weight(1f))
             }
         }
@@ -718,6 +772,7 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
                 horizontalArrangement = Arrangement.SpaceEvenly) {
                 NavItem("返回主页", Icons.Rounded.Home, false) { onBackHome() }
                 NavItem("主页", Icons.Rounded.MusicNote, tab == 0) { tab = 0 }
+                NavItem("电台", Icons.Rounded.Radio, tab == 5) { tab = 5; MusicState.loadRadio() }
                 NavItem("收藏", Icons.Rounded.Favorite, tab == 2) { tab = 2 }
                 NavItem("本地", Icons.Rounded.LibraryMusic, tab == 3) { tab = 3 }
                 NavItem("搜索", Icons.Rounded.Search, tab == 4) { tab = 4 }
@@ -731,7 +786,7 @@ internal fun MusicScreen(bottomPadding: Dp, onBackHome: () -> Unit = {}) {
 @Composable
 private fun NavItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, click: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(20.dp)).clickable { click() }
-        .padding(horizontal = 7.dp, vertical = 2.dp),
+        .padding(horizontal = 4.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, label, tint = if (on) Accent else Color(0xFFD8D8DC), modifier = Modifier.size(21.dp))
         Text(label, color = if (on) Accent else Color(0xFFD8D8DC), fontSize = 10.sp,
@@ -1042,6 +1097,16 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
                     ChannelCard("歌手", coverAt(4), Modifier.weight(1f)) { MusicState.viewMode = "singers" }
                     ChannelCard("喜欢", coverAt(5), Modifier.weight(1f)) { goTab(2) }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    RadioEntryCard("广播电台", "新闻 · 音乐 · 交通直播", coverAt(6),
+                        listOf(Color(0xFF8E3B3B), Color(0xFF3B6EA5)), Modifier.weight(1f)) {
+                        MusicState.radioKind = "broadcast"; MusicState.loadRadio("broadcast"); goTab(5)
+                    }
+                    RadioEntryCard("DJ 电台", "电子 · 舞曲 · 夜店现场", coverAt(7),
+                        listOf(Color(0xFF5555A8), Color(0xFFE94A56)), Modifier.weight(1f)) {
+                        MusicState.radioKind = "dj"; MusicState.loadRadio("dj"); goTab(5)
+                    }
+                }
             }
         }
         when (MusicState.viewMode) {
@@ -1107,6 +1172,223 @@ private fun SearchPane(context: Context, modifier: Modifier, goTab: (Int) -> Uni
         }
         }
         item { Spacer(Modifier.height(8.dp)) }
+    }
+}
+
+@Composable
+private fun RadioEntryCard(
+    title: String, subtitle: String, img: String, colors: List<Color>,
+    modifier: Modifier, click: () -> Unit,
+) {
+    Box(
+        modifier.height(104.dp).shadow(10.dp, RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.linearGradient(colors))
+            .clickable { click() },
+    ) {
+        if (img.isNotBlank()) {
+            Box(Modifier.fillMaxSize()) { BigCover(img, Modifier.fillMaxSize(), 0.dp) }
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+                listOf(colors.first().copy(alpha = 0.88f), Color.Black.copy(alpha = 0.25f)))))
+        }
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Radio, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("LIVE", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Accent)
+                        .padding(horizontal = 8.dp, vertical = 3.dp))
+            }
+            Column {
+                Text(title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Black,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = Color.White.copy(alpha = 0.82f), fontSize = 12.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadioPane(context: Context, modifier: Modifier) {
+    val kind = MusicState.radioKind
+    val stations = MusicState.radioStations[kind] ?: emptyList()
+    var filter by remember(kind) { mutableStateOf("") }
+    val shown = remember(stations, filter) {
+        val q = filter.trim()
+        if (q.isEmpty()) stations
+        else stations.filter {
+            it.name.contains(q, true) || it.tags.contains(q, true) ||
+                it.country.contains(q, true) || it.language.contains(q, true)
+        }
+    }
+    LaunchedEffect(kind) { MusicState.loadRadio(kind) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // 头图横幅：渐变 + 封面拼贴感 + 直播徽标
+        Box(
+            Modifier.fillMaxWidth().height(128.dp).shadow(12.dp, RoundedCornerShape(26.dp))
+                .clip(RoundedCornerShape(26.dp))
+                .background(Brush.linearGradient(
+                    if (kind == "dj") listOf(Color(0xFF3B2E7A), Color(0xFFE94A56))
+                    else listOf(Color(0xFF274B73), Color(0xFF8E3B3B)))),
+        ) {
+            stations.firstOrNull { it.cover.isNotBlank() }?.let {
+                Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(150.dp)) {
+                    BigCover(it.cover, Modifier.fillMaxSize(), 0.dp)
+                }
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+                    listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent))))
+            }
+            Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Radio, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("LIVE 直播", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(Accent)
+                            .padding(horizontal = 10.dp, vertical = 4.dp))
+                }
+                Column {
+                    Text(if (kind == "dj") "DJ 电台" else "广播电台",
+                        color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                    Text(
+                        if (kind == "dj") "电子 · 舞曲 · 派对现场，点开就播"
+                        else "全国广播 · 新闻音乐交通，点开就播",
+                        color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        // 两类点播切换
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(CardBg).padding(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for ((k, label) in listOf("broadcast" to "广播电台", "dj" to "DJ 电台")) {
+                val on = kind == k
+                Text(label, color = if (on) Color.White else TextGray,
+                    fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(50))
+                        .background(if (on) Accent else Color.Transparent)
+                        .clickable { MusicState.loadRadio(k) }
+                        .padding(vertical = 11.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.weight(1f).clip(RoundedCornerShape(50)).background(FieldBg)
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
+            ) {
+                if (filter.isEmpty()) Text("搜台名 / 风格 / 地区", color = TextGray, fontSize = 14.sp)
+                BasicTextField(
+                    value = filter, onValueChange = { filter = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = TextMain, fontSize = 14.sp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Text("刷新", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(CardBg)
+                    .clickable { MusicState.loadRadio(kind, force = true) }
+                    .padding(horizontal = 16.dp, vertical = 11.dp))
+        }
+        when {
+            MusicState.radioLoading && stations.isEmpty() -> Box(
+                Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(color = Accent)
+                    Text("正在找台…", color = TextGray, fontSize = 15.sp)
+                }
+            }
+            shown.isEmpty() -> Box(
+                Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center,
+            ) {
+                Text(MusicState.radioError ?: "没找到台，换个词或点刷新",
+                    color = TextGray, fontSize = 15.sp)
+            }
+            else -> LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                gridItemsIndexed(shown) { _, station ->
+                    val index = stations.indexOf(station)
+                    RadioCard(station, playing = Player.current?.songmid == station.streamUrl &&
+                        Player.current?.source == "radio") {
+                        if (Player.current?.songmid == station.streamUrl &&
+                            Player.current?.source == "radio") {
+                            Player.toggle()
+                        } else MusicState.playRadioAt(context, stations, index)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadioCard(station: RadioStation, playing: Boolean, click: () -> Unit) {
+    Column(
+        Modifier.shadow(if (playing) 14.dp else 6.dp, RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .background(if (playing) Color(0xFF6B3A44) else CardBg)
+            .clickable { click() }
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(1.25f).clip(RoundedCornerShape(17.dp))
+                .background(Brush.linearGradient(
+                    if (station.kind == "dj") listOf(Color(0xFF5555A8), Color(0xFFE94A56))
+                    else listOf(Color(0xFF3B6EA5), Color(0xFF8E3B3B)))),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (station.cover.isNotBlank()) BigCover(station.cover, Modifier.fillMaxSize(), 0.dp)
+            else Icon(Icons.Rounded.Radio, null, tint = Color.White, modifier = Modifier.size(52.dp))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f)))))
+            Text("LIVE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black,
+                modifier = Modifier.align(Alignment.TopStart).padding(9.dp)
+                    .clip(RoundedCornerShape(50)).background(Accent)
+                    .padding(horizontal = 7.dp, vertical = 3.dp))
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(9.dp).size(38.dp)
+                    .shadow(8.dp, CircleShape).clip(CircleShape)
+                    .background(if (playing) Accent else Color.White.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (playing && Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (playing && Player.playing) "暂停" else "播放",
+                    tint = if (playing) Color.White else Accent,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            if (playing) Box(Modifier.align(Alignment.BottomStart).padding(10.dp).width(54.dp)) {
+                EqualizerBars(playing = Player.playing, bars = 10, heightDp = 22)
+            }
+        }
+        Text(station.name, color = if (playing) Accent else TextMain,
+            fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            listOf(station.tags, station.country, station.language)
+                .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                .ifBlank { if (station.kind == "dj") "DJ 直播" else "广播直播" },
+            color = TextGray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (station.codec.isNotBlank() || station.bitrate > 0) {
+            Text(
+                listOf(station.codec, if (station.bitrate > 0) "${station.bitrate}k" else "")
+                    .filter { it.isNotBlank() }.joinToString(" · "),
+                color = TextGray.copy(alpha = 0.75f), fontSize = 11.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -1786,7 +2068,7 @@ private fun ImmersivePlayer(context: Context) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(current.singer, color = Color.White.copy(alpha = 0.65f), fontSize = 15.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val platName = Search.platforms.firstOrNull { it.first == current.source }?.second ?: ""
+                            val platName = if (current.source == "radio") "电台直播" else Search.platforms.firstOrNull { it.first == current.source }?.second ?: ""
                             if (platName.isNotBlank()) Text(platName, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp,
                                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(FieldBg)
                                     .padding(horizontal = 8.dp, vertical = 3.dp))
@@ -1799,7 +2081,7 @@ private fun ImmersivePlayer(context: Context) {
                         // 当前歌词行大字 + 下一行，不固定高度避免裁切跳动
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
                             if (lines.isEmpty()) {
-                                Text(if (MusicState.lyric.isBlank()) "暂无歌词" else "点上方「歌词」查看",
+                                Text(if (current.source == "radio") "● LIVE 直播中 · 上一台 / 下一台切台" else if (MusicState.lyric.isBlank()) "暂无歌词" else "点上方「歌词」查看",
                                     color = Color.White.copy(alpha = 0.65f), fontSize = 15.sp)
                             } else {
                                 Column(horizontalAlignment = Alignment.Start) {
@@ -1949,10 +2231,20 @@ private fun ImmersivePlayer(context: Context) {
                 }
             }
             Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth()) {
-                Text(fmtTime(Player.positionMs), color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,
-                    modifier = Modifier.weight(1f))
-                Text(fmtTime(Player.durationMs), color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (current.source == "radio") {
+                    Text("● LIVE", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Black,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp))
+                    Spacer(Modifier.weight(1f))
+                    Text("直播电台 · 已听 " + fmtTime(Player.positionMs),
+                        color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp)
+                } else {
+                    Text(fmtTime(Player.positionMs), color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,
+                        modifier = Modifier.weight(1f))
+                    Text(fmtTime(Player.durationMs), color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp)
+                }
             }
             Spacer(Modifier.height(6.dp))
             // 柱状频谱：播放时跟着节奏跳动，暂停时落平
@@ -2003,6 +2295,17 @@ private fun ImmersivePlayer(context: Context) {
                 val fav = MusicState.isFav(current)
                 PlayerAction(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "收藏",
                     if (fav) Accent else Color.White) { MusicState.toggleFav(context, current) }
+                if (current.source == "radio") {
+                    PlayerAction(Icons.Rounded.SkipPrevious, "上一台", Color.White) {
+                        MusicState.playRelative(context, -1)
+                    }
+                    PlayerAction(Icons.Rounded.Radio, "电台", Accent) {
+                        MusicState.pendingTab = 5; MusicState.showPlayer = false
+                    }
+                    PlayerAction(Icons.Rounded.SkipNext, "下一台", Color.White) {
+                        MusicState.playRelative(context, 1)
+                    }
+                } else {
                 PlayerAction(Icons.Rounded.Person, "歌手", Color.White) {
                     MusicState.keyword = current.singer.substringBefore('/').trim()
                     MusicState.platform = current.source
@@ -2019,6 +2322,7 @@ private fun ImmersivePlayer(context: Context) {
                         MusicState.selectSource(context, list[(idx + 1) % list.size].id)
                         MusicState.playAt(context, Player.queue, Player.queueIndex)
                     } else MusicState.status = "只有一个音源，先在设置里多导入几个"
+                }
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -2069,7 +2373,7 @@ private fun ImmersivePlayer(context: Context) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.QueueMusic, null, tint = Color.White, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("播放队列 ${Player.queue.size} 首", color = Color.White, fontSize = 17.sp,
+                        Text(if (current.source == "radio") "电台列表 ${Player.queue.size} 台" else "播放队列 ${Player.queue.size} 首", color = Color.White, fontSize = 17.sp,
                             fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Text("✕", color = Color.White.copy(alpha = 0.65f), fontSize = 18.sp,
                             modifier = Modifier.clickable { showQueue = false }.padding(6.dp))

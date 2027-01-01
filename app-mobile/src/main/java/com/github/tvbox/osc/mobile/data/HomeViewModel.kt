@@ -140,12 +140,14 @@ class HomeViewModel : ViewModel() {
     private var coldStartRefreshJob: Job? = null
     /** 定时刷新要用的最新 Activity：3 秒内界面重建就换成新的，旧的已销毁不能再用 */
     private var coldStartRefreshActivity: Activity? = null
+    /** 自动强制刷新失败后的重试任务；手动刷新会取消它，避免叠加触发接口。 */
+    private var forceRefreshRetryJob: Job? = null
 
     /** force 为真时重新拉取接口配置。每次打开 App（冷启动）先正常进入，
      * 3 秒后自动强制刷新一次：不用缓存重拉配置与 JAR 并清站源缓存。
      * 本进程只刷一次，从后台切回、旋转屏幕、页面重组都不会重复刷；
      * 3 秒内手动强制刷新则取消这次自动刷新。 */
-    fun load(activity: Activity, force: Boolean = false) {
+    fun load(activity: Activity, force: Boolean = false, autoAttempt: Int = 0, isAutoForce: Boolean = false) {
         val loginForce = Hawk.get(HawkConfig.API_FORCE_REFRESH, false)
         if (loginForce) Hawk.delete(HawkConfig.API_FORCE_REFRESH)
         if (force || loginForce) {
@@ -153,6 +155,11 @@ class HomeViewModel : ViewModel() {
             coldStartRefreshJob?.cancel()
             coldStartRefreshJob = null
             coldStartRefreshActivity = null
+            // 手动/登录强制刷新取消待执行的自动重试，且同样计入防封总次数。
+            if (!isAutoForce) {
+                forceRefreshRetryJob?.cancel()
+                forceRefreshRetryJob = null
+            }
         } else if (!coldStartForceRefreshDone && HistoryHelper.getApiUrl().isNotBlank()) {
             // 标记等定时器真正触发才置位：启动太快时若先置位，任务被取消/界面重建就会
             // 把这次刷新吞掉且不再补。已在排队就只更新 Activity，不重置 3 秒计时。
@@ -169,11 +176,20 @@ class HomeViewModel : ViewModel() {
                         return@launch
                     }
                     android.util.Log.i("HomeVM", "cold start delayed force refresh")
-                    load(host, force = true)
+                    load(host, force = true, autoAttempt = 0, isAutoForce = true)
                 }
             }
         }
-        val effectiveForce = force || loginForce
+        var effectiveForce = force || loginForce
+        if (effectiveForce && !claimForceRefreshSlot()) {
+            // 接口连续刷新有限制（连续五次封号）：首次+重试+手动总共不超过 3 次/10 分钟，
+            // 两次之间至少间隔 30 秒。超限直接拦下不打接口，保留现有首页。
+            forceRefreshRetryJob?.cancel()
+            forceRefreshRetryJob = null
+            effectiveForce = false
+            _actionMessage.value = "刷新太频繁，已为你拦下，请稍后再试"
+            android.util.Log.i("HomeVM", "force refresh blocked by anti-ban guard")
+        }
         if (effectiveForce) {
             // 强制刷新不铺旧快照，加载态明确可见，避免看起来没刷新
             shownSnapshot = null
@@ -208,11 +224,29 @@ class HomeViewModel : ViewModel() {
                     }
                     localConfigRefreshMessage?.let { _actionMessage.value = it }
                     _configurationReady.value = true
+                    // 只有自动强制刷新失败才重试：首次+重试总共最多 3 次，
+                    // 间隔拉开防封（第 1 次重试等 30 秒，第 2 次等 60 秒），成功即停。
+                    if (effectiveForce && isAutoForce && autoAttempt < 2) {
+                        val retryDelayMs = if (autoAttempt == 0) 30_000L else 60_000L
+                        forceRefreshRetryJob?.cancel()
+                        forceRefreshRetryJob = viewModelScope.launch {
+                            delay(retryDelayMs)
+                            forceRefreshRetryJob = null
+                            if (activity.isFinishing || activity.isDestroyed) return@launch
+                            android.util.Log.i("HomeVM", "force refresh retry ${autoAttempt + 1}/2")
+                            load(activity, force = true, autoAttempt = autoAttempt + 1, isAutoForce = true)
+                        }
+                    }
                     return@load
                 }
                 // 接口自带 lives 时自动登记成直播源
                 LiveConfigStore.syncFromApiConfig()
-                if (effectiveForce) _actionMessage.value = "接口已刷新"
+                if (effectiveForce) {
+                    // 内部成功信号：接口初始化返回成功才提示，并停掉待执行的重试。
+                    forceRefreshRetryJob?.cancel()
+                    forceRefreshRetryJob = null
+                    _actionMessage.value = "接口已刷新"
+                }
             }
             loadHome(forceRefresh = effectiveForce)
             localConfigRefreshMessage?.let { _actionMessage.value = it }
@@ -1702,5 +1736,28 @@ class HomeViewModel : ViewModel() {
         /** 本进程是否已做过打开 App 的强制刷新；进程被杀重开会重置，
          * 从后台切回、旋转屏幕、页面重组都不会重复刷。 */
         @Volatile var coldStartForceRefreshDone = false
+
+        /** 防封：强制刷新时间戳持久化，进程重启也不能绕过计数。 */
+        private const val FORCE_REFRESH_ATTEMPTS_KEY = "force_refresh_attempts_ms"
+        private const val FORCE_REFRESH_WINDOW_MS = 10L * 60 * 1000
+        private const val FORCE_REFRESH_MIN_INTERVAL_MS = 30_000L
+        private const val FORCE_REFRESH_MAX_IN_WINDOW = 3
+
+        /**
+         * 占一个强制刷新名额：10 分钟内首次+重试+手动总共不超过 3 次，
+         * 且距上次至少 30 秒。超限返回 false，调用方不得再打接口。
+         */
+        @Synchronized
+        fun claimForceRefreshSlot(now: Long = System.currentTimeMillis()): Boolean {
+            val raw = Hawk.get(FORCE_REFRESH_ATTEMPTS_KEY, "")
+            val attempts = raw.split(',').mapNotNull { it.trim().toLongOrNull() }
+                .filter { now - it < FORCE_REFRESH_WINDOW_MS }
+                .sorted()
+            val last = attempts.lastOrNull()
+            if (attempts.size >= FORCE_REFRESH_MAX_IN_WINDOW) return false
+            if (last != null && now - last < FORCE_REFRESH_MIN_INTERVAL_MS) return false
+            Hawk.put(FORCE_REFRESH_ATTEMPTS_KEY, (attempts + now).joinToString(","))
+            return true
+        }
     }
 }

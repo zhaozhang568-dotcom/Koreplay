@@ -102,7 +102,6 @@ import com.github.tvbox.osc.mobile.ui.adaptive.tabContentPadding
 import com.github.tvbox.osc.mobile.ui.adaptive.windowLayout
 import com.github.tvbox.osc.mobile.ui.danmaku.danmakuStyleSubtitle
 import com.github.tvbox.osc.mobile.ui.home.rfw.RfwThemeStore
-import com.github.tvbox.osc.mobile.ui.player.aiSubtitleSummary
 import com.github.tvbox.osc.mobile.ui.theme.ThemeState
 import com.github.tvbox.osc.mobile.ui.wallpaper.WallpaperState
 import com.github.tvbox.osc.mobile.ui.wallpaper.WallpaperStore
@@ -291,9 +290,9 @@ internal fun SettingsScreen(
                 extraLinks = if (tvMode) emptyList() else listOf(
                     SettingsSearchLink("黑屏检测自动恢复", "黑屏 有声音没画面 自动切软解 换内核"),
                 )))
-            // 手机端 AI 字幕在播放组；TV 端保留原位（服务与存储组，见下）
-            if (!tvMode) add(page("AI 字幕", Icons.Rounded.Translate, SettingsTint.Teal, Page.AiSubtitle,
-                value = aiSubtitleSummary(), keywords = "字幕翻译"))
+            // 手机端不在设置页放 AI 字幕入口：机器人（AI 助手）页开关旁齿轮已有详细设置，
+            // 设置页再放就是重复（2026-12-30 合入设置搜索时曾带回）。合上游/重构设置菜单时勿再加回；
+            // TV 端保留原位（服务与存储组，见下）。
             add(page("弹幕外观", Icons.Rounded.Subtitles, SettingsTint.Pink, Page.DanmakuStyleSetting,
                 value = danmakuSubtitle))
         },

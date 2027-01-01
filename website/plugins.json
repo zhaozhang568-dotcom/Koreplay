@@ -19,7 +19,7 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/ui-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/ui-arm64-v8a.koreplugin",
           "size": 6710041,
           "sha256": "ec51af7046b06c1a95618d1511ce80967df48437fe8c5375de0f9ced99cbb265",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
@@ -38,7 +38,7 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/media3-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/media3-arm64-v8a.koreplugin",
           "size": 14883344,
           "sha256": "53a38ee676133a2cd954b7be155951b48a00606126102d7e70bb816d330a9299",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
@@ -57,7 +57,7 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/ijk-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/ijk-arm64-v8a.koreplugin",
           "size": 6467510,
           "sha256": "2cda1414944aa30a93f893a0b73f7cd795401e97432447a621ad37bc7446ba7f",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
@@ -76,7 +76,7 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/node-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/node-arm64-v8a.koreplugin",
           "size": 37244972,
           "sha256": "3938d6c55a65cc4d0f25bb67d077ceb72694c9eb3591affd20c11c971345a87f",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
@@ -95,7 +95,7 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/nodeprojects-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/nodeprojects-arm64-v8a.koreplugin",
           "size": 227039,
           "sha256": "ad23472e2e8ee34c34e1d41c3ee8938b0217c4a3bb1a0bc8fe04eef295a0f574",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
@@ -114,7 +114,7 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/python-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/python-arm64-v8a.koreplugin",
           "size": 12947930,
           "sha256": "b09eaf925bbc6707ffb60c570a5a62cc11aa978061eba5ed4be2606587674e9b",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
@@ -133,7 +133,7 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/java-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/java-arm64-v8a.koreplugin",
           "size": 15311,
           "sha256": "28867b00ec99d3521782a0fd010c78c08b47f24a9848ed3ec86824f2310c0ff2",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
@@ -152,7 +152,7 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/quickjs-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/quickjs-arm64-v8a.koreplugin",
           "size": 931572,
           "sha256": "05c65897430c9ad3a29d9d9ba026e67978336e2e8eb45ddc5cd30b38c1590925",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
@@ -171,7 +171,7 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/zhuiju-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/zhuiju-arm64-v8a.koreplugin",
           "size": 637156,
           "sha256": "82317a48d4342eb9df15d8321833681b019d2bca074709cf3c088684b1c09e79",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
@@ -190,7 +190,7 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/novel-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/novel-arm64-v8a.koreplugin",
           "size": 250442,
           "sha256": "35290875b89df4031954432047990813de29a1dd4d67b1c31f7a1f6b282cd745",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
@@ -209,7 +209,7 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/comic-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/comic-arm64-v8a.koreplugin",
           "size": 213037,
           "sha256": "98806a2f86df3f2f03a4f7bd748c72fc8a497bb74efb498615be27f90044182e",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
@@ -228,7 +228,7 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/audio-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/audio-arm64-v8a.koreplugin",
           "size": 190085,
           "sha256": "30242d2dfbc2d80126c09d3ad7c23d628e1b7ce4c91b0b4bfa511ca61e242166",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
@@ -247,7 +247,7 @@
         {
           "version": "1.1.1",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/demo-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/demo-arm64-v8a.koreplugin",
           "size": 29340,
           "sha256": "a85c5d9b0a0dd06ce5829bba65fdfd54ba4cfef27f405504bd8a067163132895",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
@@ -266,7 +266,7 @@
         {
           "version": "0.3.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/ssh-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/ssh-arm64-v8a.koreplugin",
           "size": 528783,
           "sha256": "9646743b6a1f299e1b9149b24188abfa47361b3517dc740a5381485c612979f5",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
@@ -285,7 +285,7 @@
         {
           "version": "1.0.6",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/webpages-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/webpages-arm64-v8a.koreplugin",
           "size": 101223,
           "sha256": "4c9c388ee14e44f8ddbacec6380c954242be9c15cb274d8de32eb653d5c45c3c",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
@@ -304,7 +304,7 @@
         {
           "version": "0.1.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/Koreplay/releases/download/plugins-4/proxy-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/proxy-arm64-v8a.koreplugin",
           "size": 22328,
           "sha256": "2d184f975ee7be270787ee7629d562fa9bf533ecb8df286ec6efb01aa6cdba5a",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",

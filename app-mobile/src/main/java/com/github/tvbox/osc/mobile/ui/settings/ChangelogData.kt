@@ -23,6 +23,7 @@ object ChangelogData {
     }
 
     val entries: List<Entry> = listOf(
+        Entry("验证失败踢回登录", "2027-01-01", "修复：接口验证失败不再锁定设置。进设置时验证一次，账号失效会提示验证失败并回到登录页重新登录；离线或超时不会被踢，设置照常能用。", target = ChangelogTarget.MOBILE),
         Entry("Python列表动作", "2027-01-01", "更新：Python 站源列表动作打通，点列表里的动作按钮能正常响应。修复：列表动作点了没反应，并避免记录动作里的交互内容。", target = ChangelogTarget.MOBILE),
         Entry("版本升1.7.9", "2026-12-31", "版本提升：手机版版本号由1.7.8提升至1.7.9，在线更新可识别新版；本版含播放与启动优化。", target = ChangelogTarget.MOBILE),
         Entry("播放与启动优化", "2026-12-31", "修复：T4 接口被误判导致播放失败、分段重试位置不对的问题。更新：设置页滚动更顺，冷启动和进入首页更快，直播节目表按需加载。", target = ChangelogTarget.MOBILE),

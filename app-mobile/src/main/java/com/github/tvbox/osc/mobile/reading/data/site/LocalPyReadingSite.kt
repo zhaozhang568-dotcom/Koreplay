@@ -26,7 +26,7 @@ object LocalPyReadingSite {
 
     fun request(key: String, api: String, query: String): String {
         val params = parseQuery(query)
-        val bean = ApiConfig.get().sourceBeanList.firstOrNull { it.key == key }
+        val bean = ApiConfig.get().getSource(key)
             ?: SourceBean().apply {
                 setKey(key); setName(key); setType(3); setApi(api)
             }

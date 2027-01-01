@@ -23,6 +23,7 @@ object ChangelogData {
     }
 
     val entries: List<Entry> = listOf(
+        Entry("本地特殊源加载修复", "2027-01-02", "修复：短剧模式选本地红果源加载不到内容、小说漫画听书本地源也打不开的问题。现在本地注入源直接读取手机里的脚本文件，普通站源归类到短剧的也能进短剧模式。", target = ChangelogTarget.MOBILE),
         Entry("特殊源名称自动归类", "2027-01-01", "修复：本地注入的短剧、小说、漫画、听书源不能自动归类、要手动添加的问题。现在站源名称带对应文字标识（如含“小说”“漫画”“听书”“短剧”）注入后即自动归类，手动归类照常保留。", target = ChangelogTarget.MOBILE),
         Entry("备份文件名换影视车", "2027-01-01", "更新：本地备份和 WebDAV 云端备份改用影视车自己的 .yingshichebackup 文件名；旧版 .korebackup 本地备份和云端旧备份仍可正常恢复。", target = ChangelogTarget.MOBILE),
         Entry("设置页AI字幕去重", "2027-01-01", "修复：设置页播放组去掉重复的 AI 字幕入口，AI 字幕详细设置在 AI 助手机器人页开关旁的齿轮里，播放页开关保留。", target = ChangelogTarget.MOBILE),

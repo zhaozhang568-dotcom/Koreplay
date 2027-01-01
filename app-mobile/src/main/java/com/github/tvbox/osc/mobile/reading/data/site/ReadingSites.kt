@@ -11,7 +11,12 @@ import org.json.JSONObject
 object ReadingSites {
     fun all(kind: SpecialKind): List<ReadingSource> {
         val configUrl = Hawk.get(HawkConfig.API_URL, "")
-        val sites = kind.selected(ApiConfig.get().sourceBeanList, SpecialSources.manual(kind))
+        // 本地注入源也要进阅读三类：只看当前接口站源表时，注入快照没被
+        // applyInjectedSources 补进表（冷启动直进/切接口竞态）小说漫画听书就全空。
+        val current = ApiConfig.get().sourceBeanList
+        val keys = current.map { it.key }.toSet()
+        val merged = current + ApiConfig.get().injectedSources.filter { it.key !in keys }
+        val sites = kind.selected(merged, SpecialSources.manual(kind))
         val configured = fromBeans(sites, configUrl)
         val pushed = ReadingPushes.bridge?.sources(kind.name.lowercase()).orEmpty()
         return (configured + pushed.map { ReadingSource(it.key, it.name, it.api) }).distinctBy { it.key }

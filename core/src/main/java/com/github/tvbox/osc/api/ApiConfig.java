@@ -4,6 +4,7 @@ import static com.github.tvbox.osc.util.RegexUtils.getPattern;
 
 import android.app.Activity;
 import android.net.Uri;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
@@ -1601,19 +1602,57 @@ public class ApiConfig {
             }
         }
         String spiderApi = sourceBean.getSpiderApi();
+        // 本地注入脚本（短剧/小说/漫画/听书）直读磁盘文件，不绕本机文件服务器下载：
+        // clan/127 地址要先起服务器再 HTTP 拉脚本，服务器没起、端口变了或中文名
+        // 编码对不上时脚本加载失败，四类本地源一起空白。文件在就走 file://。
+        String scriptApi = localScriptFileApi(sourceBean.getApi());
         if (spiderApi.endsWith(".js") || spiderApi.contains(".js?")){
             currentPyKey = "";
-            return jsLoader().getSpider(sourceBean.getKey(), sourceBean.getApi(), sourceBean.getExt(), sourceBean.getJar());
+            return jsLoader().getSpider(sourceBean.getKey(), scriptApi, sourceBean.getExt(), sourceBean.getJar());
         }
         else if (spiderApi.contains(".py")) {
             currentPyKey = sourceBean.getKey();
             pyLoader().setRecentPyKey(currentPyKey);
-            return pyLoader().getSpider(sourceBean.getKey(), sourceBean.getApi(), sourceBean.getExt());
+            return pyLoader().getSpider(sourceBean.getKey(), scriptApi, sourceBean.getExt());
         }
         else {
             currentPyKey = "";
             return jarLoader().getSpider(sourceBean.getKey(), sourceBean.getApi(), sourceBean.getExt(), sourceBean.getJar());
         }
+    }
+
+
+    /** 本地 .py/.js 脚本地址统一换成磁盘 file://（文件不存在时原样返回走原链路）。 */
+    static String localScriptFileApi(String api) {
+        if (api == null) return "";
+        String value = api.trim();
+        String query = "";
+        int q = value.indexOf('?');
+        String path = q >= 0 ? value.substring(0, q) : value;
+        if (q >= 0) query = value.substring(q);
+        String lower = path.toLowerCase();
+        if (!lower.endsWith(".py") && !lower.endsWith(".js")) return api;
+        String root = Environment.getExternalStorageDirectory().getAbsolutePath();
+        String filePath = null;
+        Matcher localFile = LOCAL_FILE_URL.matcher(path);
+        if (path.startsWith("clan://localhost/")) {
+            filePath = root + "/" + Uri.decode(path.substring("clan://localhost/".length()));
+        } else if (localFile.matches()) {
+            filePath = root + "/" + Uri.decode(localFile.group(1));
+        } else if (path.startsWith("file://")) {
+            filePath = Uri.decode(path.substring("file://".length()));
+            if (!filePath.startsWith("/")) filePath = "/" + filePath;
+        } else if (path.startsWith("/")) {
+            filePath = Uri.decode(path);
+        } else if (!path.contains("://")) {
+            String bare = path.startsWith("./") ? path.substring(2) : path;
+            int idx = bare.indexOf("peekpro_sources/");
+            filePath = root + "/Yingshiche/peekpro_sources/" + Uri.decode(
+                    idx >= 0 ? bare.substring(idx + "peekpro_sources/".length())
+                            : bare.substring(bare.lastIndexOf('/') + 1));
+        }
+        if (filePath == null || !new File(filePath).isFile()) return api;
+        return "file://" + filePath + query;
     }
 
     /**

@@ -1239,37 +1239,38 @@ private fun RadioPane(context: Context, modifier: Modifier) {
         }
     }
     LaunchedEffect(kind) { MusicState.loadRadio(kind) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // 头图横幅：渐变 + 封面拼贴感 + 直播徽标
         Box(
-            Modifier.fillMaxWidth().height(92.dp).shadow(12.dp, RoundedCornerShape(26.dp))
-                .clip(RoundedCornerShape(26.dp))
+            Modifier.fillMaxWidth().height(56.dp).shadow(8.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .background(Brush.linearGradient(
                     if (kind == "dj") listOf(Color(0xFF3B2E7A), Color(0xFFE94A56))
                     else listOf(Color(0xFF274B73), Color(0xFF8E3B3B)))),
         ) {
             stations.firstOrNull { it.cover.isNotBlank() }?.let {
-                Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(150.dp)) {
+                Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(84.dp)) {
                     BigCover(it.cover, Modifier.fillMaxSize(), 0.dp)
                 }
                 Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
                     listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent))))
             }
-            Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Radio, null, tint = Color.White, modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("LIVE 直播", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black,
+                    Icon(Icons.Rounded.Radio, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("LIVE 直播", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(Accent)
-                            .padding(horizontal = 10.dp, vertical = 4.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp))
                 }
+                Spacer(Modifier.width(10.dp))
                 Column {
                     Text(if (kind == "dj") "DJ 电台" else "广播电台",
-                        color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                        color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black)
                     Text(
                         if (kind == "dj") "电子 · 舞曲 · 派对现场，点开就播"
                         else "全国广播 · 新闻音乐交通，点开就播",
-                        color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
+                        color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -1277,24 +1278,24 @@ private fun RadioPane(context: Context, modifier: Modifier) {
         }
         // 两类点播切换
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(CardBg).padding(5.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(CardBg).padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             for ((k, label) in listOf("broadcast" to "广播电台", "dj" to "DJ 电台")) {
                 val on = kind == k
                 Text(label, color = if (on) Color.White else TextGray,
-                    fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f).clip(RoundedCornerShape(50))
                         .background(if (on) Accent else Color.Transparent)
                         .clickable { MusicState.loadRadio(k) }
-                        .padding(vertical = 11.dp),
+                        .padding(vertical = 7.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 Modifier.weight(1f).clip(RoundedCornerShape(50)).background(FieldBg)
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
                 if (filter.isEmpty()) Text("搜台名 / 风格 / 地区", color = TextGray, fontSize = 14.sp)
                 BasicTextField(
@@ -1307,21 +1308,21 @@ private fun RadioPane(context: Context, modifier: Modifier) {
             Text("刷新", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clip(RoundedCornerShape(50)).background(CardBg)
                     .clickable { MusicState.loadRadio(kind, force = true) }
-                    .padding(horizontal = 16.dp, vertical = 11.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp))
         }
         if (stations.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 for ((name, count) in regions) {
                     val on = region == name
                     Text("$name $count", color = if (on) Color.White else TextGray,
-                        fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clip(RoundedCornerShape(50))
                             .background(if (on) Accent else CardBg)
                             .clickable { region = name }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
                         maxLines = 1)
                 }
             }

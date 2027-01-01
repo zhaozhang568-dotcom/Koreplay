@@ -20,9 +20,9 @@ enum class SpecialKind(
     private val tags: Set<String>,
 ) {
     Drama("短剧", "shortDrama", "[短]", emptyList(), emptySet()),
-    Novel("小说", "ext:novel.main", "[书]", listOf("[书]", "[書]", "[小说]", "[小說]"), setOf("小说", "小說", "novel")),
-    Comic("漫画", "ext:comic.main", "[画]", listOf("[画]", "[畫]", "[漫画]", "[漫畫]"), setOf("漫画", "漫畫", "comic", "manga")),
-    Audio("听书", "ext:audio.main", "[听]", listOf("[听]", "[聽]", "[听书]", "[聽書]"), setOf("听书", "聽書", "有声书", "有聲書", "audio", "audiobook"));
+    Novel("小说", "ext:novel.main", "[书]", listOf("[书]", "[書]", "[小说]", "[小說]", "小说", "小說", "novel"), setOf("小说", "小說", "novel")),
+    Comic("漫画", "ext:comic.main", "[画]", listOf("[画]", "[畫]", "[漫画]", "[漫畫]", "[漫]", "漫画", "漫畫", "comic", "manga"), setOf("漫画", "漫畫", "comic", "manga")),
+    Audio("听书", "ext:audio.main", "[听]", listOf("[听]", "[聽]", "[听书]", "[聽書]", "[有声]", "[有聲]", "听书", "聽書", "有声书", "有聲書", "audiobook"), setOf("听书", "聽書", "有声书", "有聲書", "audio", "audiobook"));
 
     fun eligible(source: SourceBean): Boolean {
         if (source.hide == 1 || source.key.isBlank()) return false
@@ -42,10 +42,14 @@ enum class SpecialKind(
 
     fun automatic(source: SourceBean): Boolean {
         if (this == Drama) return ShortDramaRepository.isAutomatic(source)
-        val name = source.name.ifBlank { source.key }
-        if (source.category.trim().lowercase() in tags || source.genre.trim().lowercase() in tags) return true
-        if (listOf("动漫", "動漫", "番剧", "番劇").any { name.contains(it) }) return false
-        return markers.any { name.contains(it) }
+        // 名称带对应文字标识就自动归类：[书]/小说、[画]/漫画、[听]/听书都认，
+        // 本地注入源名字是脚本文件名（如「七猫小说」「包子漫画」），注入后即归类不用手动。
+        // key 一并看（有的源标识只写在 key 里）；category/genre 含分类词也认，不要求整串相等。
+        val label = (source.name + " " + source.key).lowercase()
+        if (markers.any { label.contains(it.lowercase()) }) return true
+        val declared = (source.category + " " + source.genre).lowercase()
+        if (tags.any { declared.contains(it) }) return true
+        return false
     }
 
     fun selected(sources: List<SourceBean>, manual: Set<String>): List<SourceBean> =

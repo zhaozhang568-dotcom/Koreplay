@@ -95,7 +95,7 @@ fun SpecialSourceAssignments(
     val guide = if (kind == SpecialKind.Drama) {
         "名称含“短剧”“短劇”“漫短”或独立的“短”标记（如 [短]）或声明为短剧的源会自动加入。手动归类仅对当前接口生效。"
     } else {
-        "名称含 ${kind.marker} 或声明为${kind.label}的源会自动加入。支持 T4、爬虫（py/js/jar）及 Node 等站源，手动归类仅对当前配置生效。"
+        "名称含 ${kind.marker} 或“${kind.label}”文字、或声明为${kind.label}的源会自动加入，本地注入源同样自动归类。支持 T4、爬虫（py/js/jar）及 Node 等站源，手动归类仅对当前配置生效。"
     }
     val keyword = query.trim()
     fun matches(site: SourceBean) = site.name.contains(keyword, ignoreCase = true) ||

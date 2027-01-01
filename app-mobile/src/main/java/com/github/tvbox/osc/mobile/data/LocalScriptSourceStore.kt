@@ -69,7 +69,7 @@ object LocalScriptSourceStore {
      */
     fun isShortDramaScript(record: Record): Boolean {
         val label = (record.name + " " + File(record.path).name).lowercase()
-        if (label.contains("短剧") || label.contains("shortdrama") || label.contains("short_drama")) return true
+        if (listOf("短剧", "短劇", "漫短", "[短]", "shortdrama", "short_drama", "short-drama").any { label.contains(it) }) return true
         if (record.path.isBlank()) return false
         val text = runCatching {
             File(record.path).inputStream().use { input ->
@@ -88,8 +88,27 @@ object LocalScriptSourceStore {
             text.contains("dramaReview") || text.contains("dramaInfo") || text.contains("dramaActor")
     }
 
-    /** 本地脚本声明的阅读分类（小说/漫画/听书），没声明返回 null。 */
+    /**
+     * 本地脚本的阅读分类（小说/漫画/听书）：先看站源名/脚本文件名的文字标识
+     * （[书]/小说、[画]/漫画、[听]/听书，注入后即自动归类），再看脚本内
+     * category/genre 声明；都没有返回 null。方括号标记优先于裸词，
+     * 裸词按听书、漫画、小说顺序认，避免「小说听书」这类名字认错类。
+     */
     fun detectedReadingCategory(record: Record): String? {
+        val label = (record.name + " " + File(record.path).name).lowercase()
+        val bracket = listOf(
+            "[听]" to "听书", "[聽]" to "听书", "[听书]" to "听书", "[聽書]" to "听书",
+            "[有声]" to "听书", "[有聲]" to "听书",
+            "[画]" to "漫画", "[畫]" to "漫画", "[漫画]" to "漫画", "[漫畫]" to "漫画", "[漫]" to "漫画",
+            "[书]" to "小说", "[書]" to "小说", "[小说]" to "小说", "[小說]" to "小说",
+        )
+        bracket.firstOrNull { label.contains(it.first) }?.let { return it.second }
+        val plain = listOf(
+            "听书" to "听书", "聽書" to "听书", "有声书" to "听书", "有聲書" to "听书", "audiobook" to "听书",
+            "漫画" to "漫画", "漫畫" to "漫画", "manga" to "漫画", "comic" to "漫画",
+            "小说" to "小说", "小說" to "小说", "novel" to "小说",
+        )
+        plain.firstOrNull { label.contains(it.first) }?.let { return it.second }
         if (record.path.isBlank()) return null
         val text = runCatching {
             File(record.path).inputStream().use { input ->
@@ -113,7 +132,6 @@ object LocalScriptSourceStore {
 
     /** 给本地脚本记录补 category：短剧类写「短剧」，阅读类写小说/漫画/听书，其余保留原值不乱改。 */
     fun withDetectedCategory(record: Record): Record {
-        if (record.path.isBlank()) return record
         if (isShortDramaScript(record)) {
             return if (record.category != "短剧") record.copy(category = "短剧") else record
         }

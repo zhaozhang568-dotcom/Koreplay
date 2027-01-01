@@ -52,7 +52,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import com.github.tvbox.osc.mobile.ui.tv.LocalTvMode
 
-private const val ProjectUrl = "https://github.com/zhaozhang568-dotcom/Koreplay"
+private const val ProjectUrl = "https://github.com/zhaozhang568-dotcom/yingshiche-mobile"
 private const val SiteUrl = "https://yingshiche.pages.dev/"
 
 /*

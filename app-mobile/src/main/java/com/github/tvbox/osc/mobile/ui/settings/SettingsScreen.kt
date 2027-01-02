@@ -130,7 +130,7 @@ internal fun SettingsScreen(
     onExtensionEntry: (SettingsEntry, SettingsSearchLocation?) -> Unit,
     onAbout: () -> Unit,
     onPluginManager: () -> Unit,
-    // 影视车定制入口（无对应 Page 的走回调）：AI 助手、赞助荣誉墙、下载与缓存
+    // 影视车定制入口（无对应 Page 的走回调）：AI 助手、赞助荣誉墙、离线下载
     onAi: () -> Unit = {},
     onSponsors: () -> Unit = {},
     onDownloads: () -> Unit = {},
@@ -324,8 +324,12 @@ internal fun SettingsScreen(
                 value = dohSummary, keywords = "DoH DNS 加密DNS 防劫持") { showDoh = true })
             if (!tvMode) add(page("备份与同步", Icons.Rounded.Backup, SettingsTint.Blue, Page.BackupSync,
                 value = "本地备份 · WebDAV"))
-            if (!tvMode) add(custom("下载与缓存", Icons.Rounded.Download, SettingsTint.Blue,
-                value = "手动下载 · 离线播放", keywords = "下载 离线播放") { onDownloads() })
+            // 下载只留这一个入口：新离线下载任务、已完成与旧任务都在同一页（旧任务页签）；
+            // 离线下载插件不再往设置里登记第二行，合上游/重构设置菜单时勿再加回重复入口。
+            // 缓存清理与缓存策略在下方「存储与缓存」，不在本行。
+            if (!tvMode) add(custom("离线下载", Icons.Rounded.Download, SettingsTint.Blue,
+                value = "下载任务 · 已完成 · 旧任务",
+                keywords = "下载 离线下载 离线播放 我的下载 旧任务 手动下载") { onDownloads() })
             // TV 版去掉防杀进程和后台运行设置（电视上没用）；手机保留
             if (!tvMode) {
                 add(custom("防杀进程", Icons.Rounded.Shield, SettingsTint.Green,

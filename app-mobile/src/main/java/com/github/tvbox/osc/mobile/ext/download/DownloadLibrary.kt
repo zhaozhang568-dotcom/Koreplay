@@ -1,5 +1,6 @@
 package com.github.tvbox.osc.mobile.ext.download
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -111,9 +112,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.github.tvbox.osc.mobile.data.download.DownloadManager
+import com.github.tvbox.osc.mobile.data.download.DownloadTask
+import com.github.tvbox.osc.mobile.data.push.localVideoItem
 import com.github.tvbox.osc.mobile.ui.detail.LocalOfflinePlayback
+import com.github.tvbox.osc.mobile.ui.download.DownloadScreen
 import com.github.tvbox.osc.mobile.ui.settings.formatBytes
 import kotlinx.coroutines.CancellationException
+import java.io.File
 import kotlinx.coroutines.launch
 
 @Composable
@@ -140,6 +146,10 @@ internal fun DownloadLibrary(back: () -> Unit, embedded: Boolean = false, before
     val folded = remember { mutableStateMapOf<Triple<String, String, String>, Boolean>() }
     var settings by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<DownloadItem?>(null) }
+    // 旧下载任务（合并前「我的下载」那套）并入本页「旧任务」页签：可播、可继续、可删，不丢。
+    var showLegacy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { DownloadManager.init(context) }
+    val legacyTasks by DownloadManager.tasks.collectAsStateWithLifecycle()
 
     val palette = rememberDownloadPalette()
     val scope = rememberCoroutineScope()
@@ -220,6 +230,17 @@ internal fun DownloadLibrary(back: () -> Unit, embedded: Boolean = false, before
         }
     }
 
+    fun playLegacy(task: DownloadTask) {
+        // 旧任务离线播放走和原来「我的下载」一样的本地文件播放入口
+        runCatching {
+            val video = localVideoItem(context, Uri.fromFile(File(task.localPath)))
+            beforePlay()
+            play(video)
+        }.onFailure {
+            Toast.makeText(context, "离线文件打不开：${it.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun toggleAllActive() {
         if (active.isNotEmpty()) active.forEach { OfflineDownloads.pause(it.id) }
         else OfflineDownloads.resumeAll()
@@ -287,21 +308,29 @@ internal fun DownloadLibrary(back: () -> Unit, embedded: Boolean = false, before
                                 title = "任务",
                                 count = waiting.size,
                                 icon = Icons.Rounded.Downloading,
-                                selected = !library,
+                                selected = !library && !showLegacy,
                                 activeDot = active.isNotEmpty(),
-                                onClick = { selected = false },
+                                onClick = { showLegacy = false; selected = false },
                             )
                             SidebarTabItem(
                                 title = "已完成",
                                 count = saved.size,
                                 icon = Icons.Rounded.VideoLibrary,
-                                selected = library,
+                                selected = library && !showLegacy,
                                 activeDot = false,
-                                onClick = { selected = true },
+                                onClick = { showLegacy = false; selected = true },
+                            )
+                            SidebarTabItem(
+                                title = "旧任务",
+                                count = legacyTasks.size,
+                                icon = Icons.Rounded.Folder,
+                                selected = showLegacy,
+                                activeDot = false,
+                                onClick = { batchMode = false; showLegacy = true },
                             )
                         }
 
-                        if (!library && waiting.isNotEmpty() && query.isBlank()) {
+                        if (!library && !showLegacy && waiting.isNotEmpty() && query.isBlank()) {
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -323,6 +352,9 @@ internal fun DownloadLibrary(back: () -> Unit, embedded: Boolean = false, before
 
                     // Right Main Content Pane
                     Box(Modifier.weight(1f).fillMaxHeight()) {
+                      if (showLegacy) {
+                        LegacyTasks(Modifier.fillMaxSize(), onBack = { showLegacy = false }, onPlayOffline = ::playLegacy)
+                      } else {
                         Column(Modifier.fillMaxSize()) {
                             Row(
                                 Modifier.fillMaxWidth().height(42.dp),
@@ -389,9 +421,10 @@ internal fun DownloadLibrary(back: () -> Unit, embedded: Boolean = false, before
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                             )
                         }
+                      }
 
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = batchMode,
+                            visible = batchMode && !showLegacy,
                             enter = slideInVertically { it } + fadeIn(),
                             exit = slideOutVertically { it } + fadeOut(),
                             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
@@ -456,11 +489,11 @@ internal fun DownloadLibrary(back: () -> Unit, embedded: Boolean = false, before
                                         )
                                     }
                                 }
-                                if (visible.isNotEmpty() && !searching) {
+                                if (visible.isNotEmpty() && !searching && !showLegacy) {
                                     ManageModePill(active = batchMode, onClick = ::toggleBatchMode)
                                     Spacer(Modifier.width(2.dp))
                                 }
-                                if ((rows.isNotEmpty() || searching) && !batchMode) {
+                                if ((rows.isNotEmpty() || searching) && !batchMode && !showLegacy) {
                                     HeaderIconButton(
                                         icon = if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
                                         description = if (searching) "关闭搜索" else "搜索下载",
@@ -504,12 +537,26 @@ internal fun DownloadLibrary(back: () -> Unit, embedded: Boolean = false, before
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 SegmentedTabPill(
-                                    options = listOf("任务" to waiting.size, "已完成" to saved.size),
-                                    selectedIndex = if (library) 1 else 0,
-                                    onSelect = { selected = it == 1 },
+                                    options = listOf(
+                                        "任务" to waiting.size,
+                                        "已完成" to saved.size,
+                                        "旧任务" to legacyTasks.size,
+                                    ),
+                                    selectedIndex = when {
+                                        showLegacy -> 2
+                                        library -> 1
+                                        else -> 0
+                                    },
+                                    onSelect = {
+                                        when (it) {
+                                            2 -> { batchMode = false; showLegacy = true }
+                                            1 -> { showLegacy = false; selected = true }
+                                            else -> { showLegacy = false; selected = false }
+                                        }
+                                    },
                                 )
                                 Spacer(Modifier.weight(1f))
-                                if (!library && waiting.isNotEmpty() && query.isBlank()) {
+                                if (!library && !showLegacy && waiting.isNotEmpty() && query.isBlank()) {
                                     ConcurrencyPickerPill(
                                         maxConcurrent = maxConcurrent,
                                         compact = false,
@@ -519,7 +566,7 @@ internal fun DownloadLibrary(back: () -> Unit, embedded: Boolean = false, before
                             }
 
                             // Dual quick-action bar on Tasks tab (inspired by Tencent Video's 全部暂停 + 同时下载数)
-                            if (!library && waiting.isNotEmpty() && query.isBlank() && !batchMode) {
+                            if (!library && !showLegacy && waiting.isNotEmpty() && query.isBlank() && !batchMode) {
                                 Row(
                                     Modifier
                                         .fillMaxWidth()
@@ -564,7 +611,9 @@ internal fun DownloadLibrary(back: () -> Unit, embedded: Boolean = false, before
                                 }
                             }
 
-                            DownloadContentBody(
+                            if (showLegacy) {
+                                LegacyTasks(Modifier.weight(1f).fillMaxWidth(), onBack = { showLegacy = false }, onPlayOffline = ::playLegacy)
+                            } else DownloadContentBody(
                                 stateLoaded = state != null,
                                 visible = visible,
                                 library = library,
@@ -584,7 +633,7 @@ internal fun DownloadLibrary(back: () -> Unit, embedded: Boolean = false, before
                             )
                         }
 
-                        if (!batchMode) {
+                        if (!batchMode && !showLegacy) {
                             PortraitStorageFooter(
                                 totalSpeed = totalSpeed,
                                 offlineBytes = totalBytes,
@@ -598,7 +647,7 @@ internal fun DownloadLibrary(back: () -> Unit, embedded: Boolean = false, before
                     }
 
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = batchMode,
+                        visible = batchMode && !showLegacy,
                         enter = slideInVertically { it } + fadeIn(),
                         exit = slideOutVertically { it } + fadeOut(),
                         modifier = Modifier
@@ -1892,3 +1941,15 @@ private data class ButtonSpec(
     val fg: Color,
     val border: Color?,
 )
+
+/** 旧下载任务（合并前「我的下载」）：整页旧任务管理嵌入「旧任务」页签，可播、可继续、可删。 */
+@Composable
+private fun LegacyTasks(
+    modifier: Modifier = Modifier,
+    onBack: () -> Unit,
+    onPlayOffline: (DownloadTask) -> Unit,
+) {
+    Box(modifier) {
+        DownloadScreen(onBack = onBack, onPlayOffline = onPlayOffline, embedded = true)
+    }
+}

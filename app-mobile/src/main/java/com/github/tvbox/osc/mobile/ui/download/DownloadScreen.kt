@@ -61,7 +61,7 @@ import com.github.tvbox.osc.mobile.data.download.DownloadTask
  * 底部已占用/可用空间。点卡片/管理进二级看每集；编辑可多选整剧删除。
  */
 @Composable
-fun DownloadScreen(onBack: () -> Unit, onPlayOffline: (DownloadTask) -> Unit) {
+fun DownloadScreen(onBack: () -> Unit, onPlayOffline: (DownloadTask) -> Unit, embedded: Boolean = false) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { DownloadManager.init(context) }
     val tasks by DownloadManager.tasks.collectAsStateWithLifecycle()
@@ -116,17 +116,22 @@ fun DownloadScreen(onBack: () -> Unit, onPlayOffline: (DownloadTask) -> Unit) {
         else { editing = false; checked = emptySet() }
     }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize()
+        .then(if (embedded) Modifier else Modifier.statusBarsPadding())
+        .padding(horizontal = 16.dp)) {
         // 顶栏：<  我的下载（居中）  编辑
         Box(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            Text("‹", fontSize = 30.sp,
-                modifier = Modifier.align(Alignment.CenterStart)
-                    .clickable {
-                        if (selected != null) selectedTitle = null
-                        else if (editing) { editing = false; checked = emptySet() }
-                        else onBack()
-                    }
-                    .padding(horizontal = 6.dp))
+            // 嵌入离线下载页「旧任务」页签时不显示返回箭头（靠页签切回），二级/编辑照常
+            if (!embedded || selected != null || editing) {
+                Text("‹", fontSize = 30.sp,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                        .clickable {
+                            if (selected != null) selectedTitle = null
+                            else if (editing) { editing = false; checked = emptySet() }
+                            else onBack()
+                        }
+                        .padding(horizontal = 6.dp))
+            }
             Text(if (selected != null) selected.first else "我的下载",
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -188,7 +193,7 @@ fun DownloadScreen(onBack: () -> Unit, onPlayOffline: (DownloadTask) -> Unit) {
             if (groups.isEmpty()) {
                 Text(when {
                         allGroups.isNotEmpty() -> "这个分类下还没有下载。"
-                        tab == 0 -> "还没有已下载的。详情页选好集，点下载图标手动开启。"
+                        tab == 0 -> "还没有旧任务。新下载在详情页选集区点下载添加，任务在「任务 / 已完成」页签里。"
                         else -> "没有下载中的任务。"
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

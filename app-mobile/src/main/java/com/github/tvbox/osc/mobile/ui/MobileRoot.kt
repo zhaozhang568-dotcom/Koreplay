@@ -2196,8 +2196,16 @@ fun MobileRoot() {
                                     page = Page.CacheManage
                                 },
                                 onDownloads = {
-                                    navForward = true
-                                    page = Page.Downloads
+                                    // 设置只留一个下载入口：离线下载页在就进它（内含旧任务页签），
+                                    // 插件没装时兜底进旧「我的下载」页，旧任务不因缺插件打不开。
+                                    if (com.github.tvbox.osc.mobile.extension.MobileExtensions.registry
+                                            .page("download.library") != null
+                                    ) {
+                                        extensionNavigator.openPage("download.library")
+                                    } else {
+                                        navForward = true
+                                        page = Page.Downloads
+                                    }
                                 },
                                 onLogSettings = {
                                     navForward = true

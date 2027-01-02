@@ -30,7 +30,6 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
-import com.github.tvbox.osc.mobile.ui.DAILY_BG_ASSET
 import com.github.tvbox.osc.mobile.ui.FestivalCalendar
 import com.github.tvbox.osc.mobile.ui.FestivalSplashPrefs
 import com.github.tvbox.osc.mobile.ui.festivalBgAsset
@@ -55,10 +54,10 @@ fun WallpaperBackground(
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
-    // 节日/平时纯背景与启动图同节日、同窗口、同开关（电视形态不铺，TV 端不动）：
-    // 节日窗口优先节日背景（盖过自选壁纸）；非节日平时图只作默认背景，自选壁纸优先；
-    // 两个开关都关恢复原主题底色/自选壁纸。
-    val festivalAsset = if (isTv) null else FestivalBgCache.currentAsset(state.isActive)
+    // 节日纯背景与启动图同节日、同窗口、同开关（电视形态不铺，TV 端不动）：
+    // 只有节日窗口才换节日背景（盖过自选壁纸）；平时背景保持用户自己设置原样，
+    // 节日开关关/非节日都恢复原主题底色/自选壁纸。
+    val festivalAsset = if (isTv) null else FestivalBgCache.currentAsset()
     val festivalBitmap = festivalAsset?.let { FestivalBgCache.bitmap(context, it) }
 
     if (festivalBitmap == null && !state.isActive) {
@@ -145,8 +144,9 @@ fun WallpaperBackground(
 }
 
 /**
- * 节日/平时纯背景选择与解码缓存：按日期+开关+自选壁纸状态缓存选择结果，
+ * 节日纯背景选择与解码缓存：按日期+节日开关缓存选择结果，
  * 设置里拨开关、跨午夜进出节日窗口后下一次组合即生效；图只缓存一张、降采样解码。
+ * 平时返回 null，背景保持用户自己设置原样。
  */
 private object FestivalBgCache {
     private var key: String? = null
@@ -155,18 +155,13 @@ private object FestivalBgCache {
     private var bitmap: Bitmap? = null
 
     @Synchronized
-    fun currentAsset(userWallpaperActive: Boolean): String? {
+    fun currentAsset(): String? {
         val festivalOn = FestivalSplashPrefs.enabled()
-        val dailyOn = FestivalSplashPrefs.dailyEnabled()
-        val k = "${FestivalCalendar.todayKey()}|$festivalOn|$dailyOn|$userWallpaperActive"
+        val k = "${FestivalCalendar.todayKey()}|$festivalOn"
         if (k == key) return asset
         key = k
         val festival = if (festivalOn) FestivalCalendar.today() else null
-        asset = when {
-            festival != null -> festivalBgAsset(festival.kind)
-            dailyOn && !userWallpaperActive -> DAILY_BG_ASSET
-            else -> null
-        }
+        asset = festival?.let { festivalBgAsset(it.kind) }
         return asset
     }
 
@@ -342,7 +337,7 @@ fun BaseThemeOverlay(content: @Composable () -> Unit) {
 fun wallpaperSurface(fallback: Color): Color {
     val state by WallpaperStore.state.collectAsStateWithLifecycle()
     val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
-    val festivalActive = !isTv && FestivalBgCache.currentAsset(state.isActive) != null
+    val festivalActive = !isTv && FestivalBgCache.currentAsset() != null
     return if (state.isActive || festivalActive) Color.Transparent else fallback
 }
 
@@ -351,7 +346,7 @@ fun wallpaperSurface(fallback: Color): Color {
 fun wallpaperCardBorder(): Color {
     val state by WallpaperStore.state.collectAsStateWithLifecycle()
     val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
-    val festivalActive = !isTv && FestivalBgCache.currentAsset(state.isActive) != null
+    val festivalActive = !isTv && FestivalBgCache.currentAsset() != null
     return when {
         festivalActive -> Color.White.copy(alpha = 0.25f)
         state.isActive -> state.cardBorderColor()

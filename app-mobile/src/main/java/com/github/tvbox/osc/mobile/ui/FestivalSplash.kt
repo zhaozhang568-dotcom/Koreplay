@@ -378,10 +378,7 @@ private fun festivalSplashAsset(kind: FestivalKind): String = when (kind) {
     FestivalKind.CHRISTMAS -> "festival_splash/14-shengdan.jpg"
 }
 
-/** 平时纯背景（无字无 Logo、已压暗）：非节日且未启用自选壁纸时铺满全软件。 */
-const val DAILY_BG_ASSET = "festival_bg/00-default.jpg"
-
-/** 节日纯背景：与节日启动图同节日、同窗口、同开关，文件名一一对应。 */
+/** 节日纯背景：与节日启动图同节日、同窗口、同开关，文件名一一对应。平时不铺，背景保持用户自己设置原样。 */
 fun festivalBgAsset(kind: FestivalKind): String = when (kind) {
     FestivalKind.NEW_YEAR -> "festival_bg/01-yuandan.jpg"
     FestivalKind.XIAONIAN -> "festival_bg/02-xiaonian.jpg"

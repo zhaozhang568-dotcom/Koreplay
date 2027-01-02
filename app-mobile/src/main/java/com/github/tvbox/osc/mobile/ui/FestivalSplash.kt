@@ -19,8 +19,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,9 +34,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -198,6 +202,158 @@ private fun splashLayout(maxWidth: Dp, maxHeight: Dp, festival: Boolean): Splash
     }
 }
 
+
+/** 精致化共用：径向渐变光晕 + 双环刻度 + 轨道光点拖尾，平时与 14 节日同标准。 */
+private fun DrawScope.drawRefinedHalo(
+    cx: Float, cy: Float, ringA: Color, ringB: Color, glow: Color,
+    phase: Float, enter: Float, u: Float,
+) {
+    val breathe = 0.5f + 0.5f * sin(phase * 2f * PI.toFloat())
+    val baseR = size.minDimension * 0.46f
+    drawCircle(
+        brush = Brush.radialGradient(
+            listOf(glow.copy(alpha = (0.30f + 0.08f * breathe) * enter), glow.copy(alpha = 0.10f * enter), Color.Transparent),
+            center = Offset(cx, cy), radius = baseR,
+        ),
+        radius = baseR, center = Offset(cx, cy),
+    )
+    // 双环：渐变描边
+    drawCircle(
+        brush = Brush.sweepGradient(listOf(ringA, ringB, ringA), center = Offset(cx, cy)),
+        radius = size.minDimension * 0.365f, center = Offset(cx, cy),
+        style = Stroke(2.6f * u), alpha = 0.55f * enter,
+    )
+    drawCircle(
+        brush = Brush.sweepGradient(listOf(ringB, ringA, ringB), center = Offset(cx, cy)),
+        radius = size.minDimension * 0.425f, center = Offset(cx, cy),
+        style = Stroke(1.8f * u), alpha = 0.42f * enter,
+    )
+    // 外环刻度（胶片表盘感）
+    repeat(60) { i ->
+        val a = i * PI.toFloat() / 30f
+        val long = i % 5 == 0
+        val r1 = size.minDimension * 0.438f
+        val r2 = r1 + (if (long) 10f else 5f) * u
+        drawLine(
+            ringB.copy(alpha = (if (long) 0.55f else 0.30f) * enter),
+            Offset(cx + cos(a) * r1, cy + sin(a) * r1 * 0.98f),
+            Offset(cx + cos(a) * r2, cy + sin(a) * r2 * 0.98f),
+            strokeWidth = (if (long) 2.2f else 1.4f) * u, cap = StrokeCap.Round,
+        )
+    }
+    // 轨道光点 + 拖尾
+    repeat(12) { i ->
+        val a = phase * 2f * PI.toFloat() + i * PI.toFloat() / 6f
+        val r = size.minDimension * 0.395f
+        val c = if (i % 3 == 0) ringA else ringB
+        repeat(4) { t ->
+            val ta = a - t * 0.055f
+            drawCircle(
+                c, radius = (3.4f - t * 0.7f) * u,
+                center = Offset(cx + cos(ta) * r, cy + sin(ta) * r * 0.92f),
+                alpha = (0.85f - t * 0.20f) * (0.55f + 0.45f * breathe) * enter,
+            )
+        }
+    }
+}
+
+/** 四角星芒（闪烁），替代部分圆点粒子。 */
+private fun DrawScope.drawSparkle(center: Offset, r: Float, color: Color, alpha: Float, u: Float) {
+    val path = Path().apply {
+        moveTo(center.x, center.y - r)
+        quadraticBezierTo(center.x, center.y, center.x + r, center.y)
+        quadraticBezierTo(center.x, center.y, center.x, center.y + r)
+        quadraticBezierTo(center.x, center.y, center.x - r, center.y)
+        quadraticBezierTo(center.x, center.y, center.x, center.y - r)
+        close()
+    }
+    drawPath(path, color.copy(alpha = alpha))
+    drawCircle(Color.White.copy(alpha = alpha * 0.9f), radius = 1.6f * u, center = center)
+}
+
+/** 暗角：四周压暗衬中央。 */
+private fun DrawScope.drawVignette(enter: Float) {
+    drawRect(
+        brush = Brush.radialGradient(
+            listOf(Color.Transparent, Color.Black.copy(alpha = 0.34f * enter)),
+            center = Offset(size.width / 2f, size.height * 0.42f),
+            radius = size.maxDimension * 0.72f,
+        ),
+    )
+}
+
+/** 标题下菱形分隔线。 */
+@Composable
+private fun SplashDivider(color: Color, alpha: Float) {
+    Canvas(Modifier.width(190.dp).height(14.dp)) {
+        val cy = size.height / 2f; val cx = size.width / 2f
+        drawLine(
+            brush = Brush.horizontalGradient(listOf(Color.Transparent, color.copy(alpha = 0.85f * alpha))),
+            start = Offset(0f, cy), end = Offset(cx - 16f, cy), strokeWidth = 2f,
+        )
+        drawLine(
+            brush = Brush.horizontalGradient(listOf(color.copy(alpha = 0.85f * alpha), Color.Transparent)),
+            start = Offset(cx + 16f, cy), end = Offset(size.width, cy), strokeWidth = 2f,
+        )
+        val d = 7f
+        drawPath(Path().apply {
+            moveTo(cx, cy - d); lineTo(cx + d, cy); lineTo(cx, cy + d); lineTo(cx - d, cy); close()
+        }, color.copy(alpha = alpha))
+        drawCircle(color.copy(alpha = 0.8f * alpha), radius = 2.6f, center = Offset(cx - 24f, cy))
+        drawCircle(color.copy(alpha = 0.8f * alpha), radius = 2.6f, center = Offset(cx + 24f, cy))
+    }
+}
+
+/** 精致标题：渐变字 + 字距 + 柔影。 */
+@Composable
+private fun SplashTitle(text: String, sizeSp: Float, glow: Color, alpha: Float) {
+    Text(
+        text,
+        style = TextStyle(
+            brush = Brush.horizontalGradient(listOf(Color.White, glow, Color.White)),
+            fontSize = sizeSp.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
+            shadow = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 3f), 10f),
+        ),
+        modifier = Modifier.alpha(alpha),
+    )
+}
+
+/** 渐变进度条 + 尖端光点。 */
+@Composable
+private fun SplashProgress(progress: Float, from: Color, to: Color) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(9.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.20f)))
+        val p = progress.coerceIn(0f, 1f)
+        if (p > 0f) {
+            Box(
+                Modifier.fillMaxWidth(p).height(5.dp).clip(RoundedCornerShape(3.dp))
+                    .background(Brush.horizontalGradient(listOf(from, to, Color.White))),
+            )
+            Box(
+                Modifier.offset(x = maxWidth * p - 5.dp).size(9.dp).clip(RoundedCornerShape(5.dp))
+                    .background(Brush.radialGradient(listOf(Color.White, to.copy(alpha = 0.35f)))),
+            )
+        }
+    }
+}
+
+/** 机器人底影 + 光圈（原形象不动，只衬托）。 */
+@Composable
+private fun RobotHalo(color: Color, alpha: Float) {
+    Canvas(Modifier.fillMaxSize()) {
+        val cx = size.width * 0.52f; val cy = size.height * 0.94f
+        drawOval(
+            brush = Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.38f * alpha), Color.Transparent), center = Offset(cx, cy), radius = size.width * 0.42f),
+            topLeft = Offset(cx - size.width * 0.42f, cy - size.height * 0.07f),
+            size = androidx.compose.ui.geometry.Size(size.width * 0.84f, size.height * 0.14f),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(listOf(color.copy(alpha = 0.20f * alpha), Color.Transparent), center = Offset(cx, size.height * 0.48f), radius = size.width * 0.58f),
+            radius = size.width * 0.58f, center = Offset(cx, size.height * 0.48f),
+        )
+    }
+}
+
 /**
  * 平时启动图叠层：原启动图（含原 Logo/图标/机器人形象）在下层保留不动，
  * 这里只叠动态光效：中央粉蓝呼吸光晕与轨道光点衬 Logo、两侧胶片孔滚动、
@@ -235,31 +391,24 @@ fun DailySplashOverlay(progress: Float, onSkip: () -> Unit) {
             val cx = size.width / 2f
             val cy = size.height * (if (size.width > size.height) 0.32f else 0.36f)
             val breathe = 0.5f + 0.5f * sin(phase * 2f * PI.toFloat())
-            // 中央呼吸光晕 + 双轨道环（衬原 Logo，不遮挡）
-            // 粉蓝双色光晕衬原 Logo：左粉右蓝交叠，不遮挡原图
-            drawCircle(Color(0xFFFF8FC7).copy(alpha = (0.13f + 0.06f * breathe) * enter), radius = size.minDimension * (0.32f + 0.02f * breathe), center = Offset(cx - size.minDimension * 0.07f, cy))
-            drawCircle(Color(0xFF7EC8FF).copy(alpha = (0.14f + 0.07f * breathe) * enter), radius = size.minDimension * (0.32f + 0.02f * breathe), center = Offset(cx + size.minDimension * 0.07f, cy))
-            drawCircle(Color(0xFFBFE3FF).copy(alpha = 0.08f * enter), radius = size.minDimension * 0.45f, center = Offset(cx, cy))
-            drawCircle(Color(0xFFFF8FC7).copy(alpha = 0.32f * enter), radius = size.minDimension * 0.36f, center = Offset(cx, cy), style = Stroke(2.5f))
-            drawCircle(Color(0xFF7EC8FF).copy(alpha = 0.32f * enter), radius = size.minDimension * 0.42f, center = Offset(cx, cy), style = Stroke(2f))
-            // 轨道光点：沿环绕行
-            repeat(10) { i ->
-                val a = phase * 2f * PI.toFloat() + i * PI.toFloat() / 5f
-                val r = size.minDimension * 0.39f
-                drawCircle(
-                    if (i % 3 == 0) Color(0xFFFFD54F) else Color(0xFF9FD8FF),
-                    radius = (3.5f + (i % 3)) * (size.minDimension / 1080f).coerceIn(0.75f, 2.4f),
-                    center = Offset(cx + cos(a) * r, cy + sin(a) * r * 0.92f),
-                    alpha = (0.45f + 0.4f * breathe) * enter,
-                )
-            }
+            val u = (size.minDimension / 1080f).coerceIn(0.75f, 2.4f)
+            // 粉蓝双色侧光 + 精致双环刻度光晕衬原 Logo
+            drawCircle(Color(0xFFFF8FC7).copy(alpha = (0.10f + 0.05f * breathe) * enter), radius = size.minDimension * 0.30f, center = Offset(cx - size.minDimension * 0.09f, cy))
+            drawCircle(Color(0xFF7EC8FF).copy(alpha = (0.11f + 0.05f * breathe) * enter), radius = size.minDimension * 0.30f, center = Offset(cx + size.minDimension * 0.09f, cy))
+            drawRefinedHalo(cx, cy, Color(0xFFFF8FC7), Color(0xFF7EC8FF), Color(0xFFBFE3FF), phase, enter, u)
             // 两侧胶片孔：竖向滚动，呼应影视
             listOf(0.055f, 0.945f).forEach { fx ->
                 repeat(12) { i ->
                     val y = (((i / 12f) + phase * 0.5f) % 1f) * size.height
                     val u = (size.minDimension / 1080f).coerceIn(0.75f, 2.4f)
                     drawRoundRect(
-                        Color.White.copy(alpha = 0.20f * enter),
+                        Color(0xFF9FD8FF).copy(alpha = 0.10f * enter),
+                        topLeft = Offset(size.width * fx - 9f * u, y),
+                        size = androidx.compose.ui.geometry.Size(18f * u, 26f * u),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(5f * u, 5f * u),
+                    )
+                    drawRoundRect(
+                        Color.White.copy(alpha = 0.28f * enter),
                         topLeft = Offset(size.width * fx - 9f * u, y),
                         size = androidx.compose.ui.geometry.Size(18f * u, 26f * u),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(5f * u, 5f * u),
@@ -281,34 +430,51 @@ fun DailySplashOverlay(progress: Float, onSkip: () -> Unit) {
                 val x = sx * size.width + sin((phase * 2f + i) * PI.toFloat()) * 10f
                 val y = size.height * (1f - drift)
                 val alpha = (0.20f + 0.50f * (1f - kotlin.math.abs(drift - 0.5f) * 2f)).coerceIn(0f, 0.75f) * enter
-                drawCircle(if (i % 4 == 0) Color(0xFFFFD54F) else Color(0xFF9FD8FF), radius = 2f + (i % 4), center = Offset(x, y), alpha = alpha)
+                if (i % 5 == 0) drawSparkle(Offset(x, y), (7f + (i % 3) * 2.5f) * u, Color(0xFFFFE9A8), alpha, u)
+                else drawCircle(if (i % 4 == 0) Color(0xFFFFD54F) else Color(0xFF9FD8FF), radius = (2f + (i % 4)) * u, center = Offset(x, y), alpha = alpha)
             }
             // 底部光波
             repeat(3) { row ->
                 val baseY = size.height * (0.79f + row * 0.04f)
                 repeat(9) { i ->
-                    val x = size.width * (i / 8f) + sin(phase * 2f * PI.toFloat() + i + row) * 8f
+                    val x = size.width * (i / 8f) + sin(phase * 2f * PI.toFloat() + i + row) * 8f * u
                     drawArc(
                         Color(0xFF7EC8FF),
                         180f, 180f, false,
-                        topLeft = Offset(x - 36f, baseY - 16f),
-                        size = androidx.compose.ui.geometry.Size(72f, 32f),
-                        style = Stroke(3.5f),
+                        topLeft = Offset(x - 36f * u, baseY - 16f * u),
+                        size = androidx.compose.ui.geometry.Size(72f * u, 32f * u),
+                        style = Stroke(3.5f * u),
                         alpha = (0.45f - row * 0.12f) * enter,
                     )
                 }
             }
+            // 流星：周期划过右上星空，带渐隐尾迹
+            val meteor = (phase * 1.4f) % 1f
+            if (meteor < 0.45f) {
+                val mp = meteor / 0.45f
+                val mx = size.width * (0.92f - mp * 0.42f); val my = size.height * (0.06f + mp * 0.16f)
+                val tail = size.minDimension * 0.16f
+                drawLine(
+                    brush = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.9f * enter), Color.Transparent), start = Offset(mx, my), end = Offset(mx + tail, my - tail * 0.38f)),
+                    start = Offset(mx, my), end = Offset(mx + tail, my - tail * 0.38f),
+                    strokeWidth = 3f * u, cap = StrokeCap.Round,
+                )
+                drawSparkle(Offset(mx, my), 9f * u, Color.White, 0.9f * enter, u)
+            }
+            drawVignette(enter)
         }
         Column(Modifier.align(Alignment.BottomCenter).padding(bottom = layout.textBottom), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("好片开场", color = Color.White.copy(alpha = enter), fontSize = layout.titleSp.sp, fontWeight = FontWeight.Bold)
-            Text("即刻启程 · 精彩相伴", color = Color.White.copy(alpha = 0.85f * enter), fontSize = layout.subtitleSp.sp, modifier = Modifier.padding(top = 6.dp))
+            SplashTitle("好片开场", layout.titleSp, Color(0xFFBFE3FF), enter)
+            SplashDivider(Color(0xFFFFD54F), enter)
+            Text("即刻启程 · 精彩相伴", color = Color.White.copy(alpha = 0.88f * enter), fontSize = layout.subtitleSp.sp, letterSpacing = 2.sp, modifier = Modifier.padding(top = 4.dp))
         }
         // 机器人默认原形象右下角探头（平时不加配饰、不改形象）
         Box(Modifier.align(Alignment.BottomEnd).padding(end = layout.robotEnd, bottom = layout.robotBottom).size(layout.robotSize).alpha(enter)) {
+            RobotHalo(Color(0xFF7EC8FF), enter)
             AiMascot(Modifier.fillMaxSize(), waving = true)
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = layout.progressPadding, end = layout.progressPadding, bottom = layout.progressBottom)) {
-            LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)), color = Color(0xFFFFD54F), trackColor = Color.White.copy(alpha = 0.25f))
+            SplashProgress(progress, Color(0xFFFF8FC7), Color(0xFFFFD54F))
             Text("点按跳过", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, modifier = Modifier.align(Alignment.End).padding(top = 6.dp))
         }
     }
@@ -350,31 +516,24 @@ fun FestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> U
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val u = (size.minDimension / 1080f).coerceIn(0.75f, 2.4f)
-            // 中央光晕（衬原 Logo，不遮挡）
+            // 中央精致光晕：平时与 14 节日同标准（春节金红、其余主题色双环刻度）
             val logoCy = size.height * (if (size.width > size.height) 0.32f else 0.36f)
-            drawCircle(theme.glow.copy(alpha = (0.20f + 0.05f * sin(phase * 2f * PI.toFloat())) * enter), radius = size.minDimension * 0.34f, center = Offset(size.width / 2f, logoCy))
-            drawCircle(theme.glow.copy(alpha = 0.10f * enter), radius = size.minDimension * 0.46f, center = Offset(size.width / 2f, logoCy))
             if (spring) {
-                // 定版：原 Logo 金描边双环 + 轨道金点（与平时版同标准）
-                val cx = size.width / 2f; val cy = logoCy
-                val breathe = 0.5f + 0.5f * sin(phase * 2f * PI.toFloat())
-                drawCircle(Color(0xFFFFC107).copy(alpha = (0.16f + 0.07f * breathe) * enter), radius = size.minDimension * (0.33f + 0.015f * breathe), center = Offset(cx, cy))
-                drawCircle(Color(0xFFFFD54F).copy(alpha = 0.55f * enter), radius = size.minDimension * 0.365f, center = Offset(cx, cy), style = Stroke(3f * u))
-                drawCircle(Color(0xFFE53935).copy(alpha = 0.45f * enter), radius = size.minDimension * 0.425f, center = Offset(cx, cy), style = Stroke(2.2f * u))
-                repeat(12) { i ->
-                    val a = phase * 2f * PI.toFloat() + i * PI.toFloat() / 6f
-                    val r = size.minDimension * 0.395f
-                    drawCircle(
-                        if (i % 3 == 0) Color(0xFFFF8A80) else Color(0xFFFFD54F),
-                        radius = (3.2f + (i % 3)) * u,
-                        center = Offset(cx + cos(a) * r, cy + sin(a) * r * 0.92f),
-                        alpha = (0.5f + 0.4f * breathe) * enter,
-                    )
-                }
+                drawRefinedHalo(size.width / 2f, logoCy, Color(0xFFFFD54F), Color(0xFFFF8A80), Color(0xFFFFC107), phase, enter, u)
+            } else {
+                drawRefinedHalo(size.width / 2f, logoCy, theme.secondary, theme.glow, theme.glow, phase, enter, u)
             }
             if (theme.kind == FestivalKind.MID_AUTUMN) {
-                drawCircle(Color(0xFFFFF8E1), radius = size.minDimension * 0.11f, center = Offset(size.width * 0.78f, size.height * 0.16f))
-                drawCircle(theme.glow.copy(alpha = 0.25f), radius = size.minDimension * 0.16f, center = Offset(size.width * 0.78f, size.height * 0.16f))
+                val moonC = Offset(size.width * 0.78f, size.height * 0.16f)
+                drawCircle(brush = Brush.radialGradient(listOf(theme.glow.copy(alpha = 0.45f * enter), Color.Transparent), center = moonC, radius = size.minDimension * 0.20f), radius = size.minDimension * 0.20f, center = moonC)
+                drawCircle(brush = Brush.radialGradient(listOf(Color(0xFFFFFEF5), Color(0xFFFFE9A8)), center = Offset(moonC.x - size.minDimension * 0.03f, moonC.y - size.minDimension * 0.03f), radius = size.minDimension * 0.13f), radius = size.minDimension * 0.11f, center = moonC)
+                listOf(-0.035f to 0.01f, 0.03f to -0.04f, 0.045f to 0.045f).forEach { (dx, dy) ->
+                    drawCircle(Color(0xFFE8D9A8).copy(alpha = 0.55f * enter), radius = size.minDimension * 0.018f, center = Offset(moonC.x + size.minDimension * dx, moonC.y + size.minDimension * dy))
+                }
+                repeat(3) { i ->
+                    val cloudY = moonC.y + size.minDimension * (0.07f + i * 0.035f)
+                    drawArc(Color.White, 180f, 180f, false, topLeft = Offset(moonC.x - size.minDimension * 0.13f + i * 14f * u, cloudY), size = androidx.compose.ui.geometry.Size(size.minDimension * 0.26f, size.minDimension * 0.07f), style = Stroke(3.5f * u), alpha = (0.55f - i * 0.13f) * enter)
+                }
             }
             // 轻粒子：上浮闪烁
             particles.forEachIndexed { i, (sx, sy) ->
@@ -382,7 +541,8 @@ fun FestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> U
                 val x = sx * size.width + sin((phase * 2f + i) * PI.toFloat()) * 10f
                 val y = size.height * (1f - drift)
                 val alpha = (0.25f + 0.55f * (1f - kotlin.math.abs(drift - 0.5f) * 2f)).coerceIn(0f, 0.85f)
-                drawCircle(if (i % 3 == 0) theme.secondary else theme.glow, radius = (2f + (i % 4)) * u, center = Offset(x, y), alpha = alpha * enter)
+                if (i % 5 == 0) drawSparkle(Offset(x, y), (7f + (i % 3) * 2.5f) * u, theme.glow, alpha * enter, u)
+                else drawCircle(if (i % 3 == 0) theme.secondary else theme.glow, radius = (2f + (i % 4)) * u, center = Offset(x, y), alpha = alpha * enter)
             }
             // 春节/元宵/除夕：两侧精细灯笼（灯骨、灯盖、流苏、光晕，尺寸随屏宽自适应）
             if (theme.kind == FestivalKind.SPRING || theme.kind == FestivalKind.LANTERN || theme.kind == FestivalKind.CHUXI) {
@@ -515,6 +675,7 @@ fun FestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> U
                     }
                 }
             }
+            drawVignette(enter)
         }
         // 灯笼上的字（春节「福」/元宵「灯」/除夕「守」），与灯笼同位置同比例
         if (theme.kind == FestivalKind.SPRING || theme.kind == FestivalKind.LANTERN || theme.kind == FestivalKind.CHUXI) {
@@ -529,20 +690,24 @@ fun FestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> U
             }
         }
         Column(Modifier.align(Alignment.BottomCenter).padding(bottom = layout.textBottom), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(theme.greeting, color = Color.White.copy(alpha = enter), fontSize = layout.titleSp.sp, fontWeight = FontWeight.Bold)
-            Text(theme.subtitle, color = Color.White.copy(alpha = 0.85f * enter), fontSize = layout.subtitleSp.sp, modifier = Modifier.padding(top = 6.dp))
+            SplashTitle(theme.greeting, layout.titleSp, theme.glow, enter)
+            SplashDivider(theme.secondary, enter)
+            Text(theme.subtitle, color = Color.White.copy(alpha = 0.88f * enter), fontSize = layout.subtitleSp.sp, letterSpacing = 2.sp, modifier = Modifier.padding(top = 4.dp))
         }
         // 机器人原形象右下角探头 + 节日配饰牌
         Box(Modifier.align(Alignment.BottomEnd).padding(end = layout.robotEnd, bottom = layout.robotBottom).size(layout.robotSize).alpha(enter)) {
+            RobotHalo(theme.glow, enter)
             AiMascot(Modifier.fillMaxSize(), waving = true)
             FestivalRobotAccessory(theme)
             Box(
-                Modifier.align(Alignment.TopStart).size(layout.badgeSize).clip(RoundedCornerShape(10.dp)).background(theme.primary),
+                Modifier.align(Alignment.TopStart).size(layout.badgeSize).clip(RoundedCornerShape(10.dp))
+                    .background(Brush.verticalGradient(listOf(theme.primary, theme.primary.copy(alpha = 0.78f))))
+                    .border(1.5.dp, theme.secondary.copy(alpha = 0.9f), RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center,
             ) { Text(theme.accessory, color = theme.secondary, fontSize = layout.badgeSp.sp, fontWeight = FontWeight.Bold) }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = layout.progressPadding, end = layout.progressPadding, bottom = layout.progressBottom)) {
-            LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)), color = theme.secondary, trackColor = Color.White.copy(alpha = 0.25f))
+            SplashProgress(progress, theme.primary, theme.secondary)
             Text("点按跳过", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, modifier = Modifier.align(Alignment.End).padding(top = 6.dp))
         }
     }
@@ -556,6 +721,9 @@ private fun FestivalRobotAccessory(theme: FestivalTheme) {
     Canvas(Modifier.fillMaxSize()) {
         val cx = size.width * 0.52f
         val top = size.height * 0.06f
+        // 配饰随机器人尺寸等比缩放（手机定版 104dp≈312px 为基准），平板不显小
+        val accScale = (size.minDimension / 312f).coerceIn(0.8f, 2.2f)
+        withTransform({ scale(accScale, accScale, Offset(cx, size.height * 0.42f)) }) {
         when (theme.kind) {
             FestivalKind.SPRING, FestivalKind.LANTERN, FestivalKind.CHUXI -> {
                 // 提福灯笼/花灯/守岁灯：精细灯笼（灯骨流苏光晕），随机器人尺寸缩放
@@ -634,6 +802,7 @@ private fun FestivalRobotAccessory(theme: FestivalTheme) {
                 }
                 drawCircle(theme.glow, radius = 7f, center = Offset(sx, sy))
             }
+        }
         }
     }
 }

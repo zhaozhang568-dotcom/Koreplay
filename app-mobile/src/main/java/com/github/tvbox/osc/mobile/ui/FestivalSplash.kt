@@ -148,7 +148,7 @@ object FestivalCalendar {
             if (!leap && lm == 9 && ld in 8..10) return theme(FestivalKind.CHONGYANG)
         }
         if (m == 10 && d in 1..7) return theme(FestivalKind.NATIONAL)
-        if ((m == 12 && d == 31) || (m == 1 && d <= 2)) return theme(FestivalKind.NEW_YEAR)
+        if (m == 1 && d == 1) return theme(FestivalKind.NEW_YEAR)
         if (m == 12 && d in 24..26) return theme(FestivalKind.CHRISTMAS)
         if (m == 4 && d in 4..6) return theme(FestivalKind.QINGMING)
         if (m == 12 && d in 21..23) return theme(FestivalKind.WINTER)

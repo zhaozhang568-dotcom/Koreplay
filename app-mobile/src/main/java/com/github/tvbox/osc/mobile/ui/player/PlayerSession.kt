@@ -30,6 +30,7 @@ import com.github.tvbox.osc.bean.DanmuSearchResult
 import com.github.tvbox.osc.cache.CacheManager
 import com.github.tvbox.osc.mobile.data.ExternalSubtitle
 import com.github.tvbox.osc.mobile.data.keepalive.KeepAlive
+import com.github.tvbox.osc.mobile.data.BlindBoxQuota
 import com.github.tvbox.osc.mobile.data.PlayRequest
 import com.github.tvbox.osc.mobile.data.Segment
 import com.github.tvbox.osc.mobile.data.SegmentRepository
@@ -280,6 +281,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     private var preloadPreparedOnce = false
     private var lastPreloadHitSummary = ""
     private var episodeWatchedMs = 0L
+    private var blindBoxCountedKey: String? = null
     private var lastWatchTickElapsedMs = 0L
     private var queuedSeamlessToken: String? = null
     private var queuedSeamlessRequest: PlayRequest? = null
@@ -3116,6 +3118,34 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
             lastWatchTickElapsedMs = nowElapsed
         } else {
             lastWatchTickElapsedMs = 0L
+        }
+        // 盲盒奖励：实际播放满 30 秒（短视频满一半）算看过一个视频，
+        // 每满 3 个奖励 1 次永久盲盒次数；同集同日只算一次，换源/切画质不重复。
+        val blindReq = request
+        if (blindReq != null && !blindReq.isLive && blindReq.autoplay && userStartedPlayback &&
+            !pauseOnPrepared && duration > 0
+        ) {
+            val threshold = minOf(30_000L, duration / 2).coerceAtLeast(1_000L)
+            if (episodeWatchedMs >= threshold) {
+                val entry = blindReq.historyEntry
+                val showName = entry?.name.orEmpty().ifBlank { blindReq.title.substringBefore(" · ") }
+                val episodeKey = if (entry != null) {
+                    BlindBoxQuota.normalizeEpisode(
+                        entry.watchedEpisodeName.orEmpty(),
+                        if (entry.watchedEpisodeIndex >= 0) entry.watchedEpisodeIndex else entry.playIndex,
+                        entry.watchedEpisodeCount,
+                    )
+                } else {
+                    BlindBoxQuota.normalizeEpisode(blindReq.title.substringAfter(" · ", ""), 0, 2)
+                }
+                val key = "vod|" + BlindBoxQuota.normalizeTitle(showName) + "|" + episodeKey
+                if (key != blindBoxCountedKey) {
+                    blindBoxCountedKey = key
+                    if (BlindBoxQuota.recordWatchedVideo(appContext, key)) {
+                        Toast.makeText(appContext, "看满3个视频，盲盒+1次（永久有效）", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
         }
         val activeReq = request
         if (activeReq != null && duration > 0) {

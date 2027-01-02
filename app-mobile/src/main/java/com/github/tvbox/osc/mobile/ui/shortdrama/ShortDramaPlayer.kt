@@ -82,6 +82,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.compose.AsyncImage
+import com.github.tvbox.osc.mobile.data.BlindBoxQuota
 import com.github.tvbox.osc.mobile.data.shortdrama.*
 import com.github.tvbox.osc.mobile.ui.detail.VodLinkSpan
 import com.github.tvbox.osc.mobile.ui.detail.VodLinkText
@@ -485,6 +486,30 @@ fun ShortDramaPlayer(
         }
         delay(1000)
         if (commentAvailable) episodes.getOrNull(currentIndex + 1)?.let { ShortDramaRepository.commentPreview(detail, it) }
+    }
+    // 盲盒奖励：短剧实际播放满 30 秒（短集满一半）算看过一个视频，
+    // 每满 3 个奖励 1 次永久盲盒次数；同集同日只算一次。
+    LaunchedEffect(detail, currentIndex, sourceIndex, activeNow, activeDecoder) {
+        val decoder = activeDecoder?.takeUnless { it.released } ?: return@LaunchedEffect
+        if (!activeNow) return@LaunchedEffect
+        var watchedMs = 0L
+        while (true) {
+            delay(1000)
+            if (decoder.released) break
+            if (!decoder.playing) continue
+            watchedMs += 1000L
+            val threshold = if (decoder.duration > 0) {
+                minOf(30_000L, decoder.duration / 2).coerceAtLeast(1_000L)
+            } else 30_000L
+            if (watchedMs >= threshold) {
+                val key = "short|" + BlindBoxQuota.normalizeTitle(detail.item.name) +
+                    "|ep" + (currentIndex + 1)
+                if (BlindBoxQuota.recordWatchedVideo(context, key)) {
+                    Toast.makeText(context, "看满3个视频，盲盒+1次（永久有效）", Toast.LENGTH_SHORT).show()
+                }
+                break
+            }
+        }
     }
     // 把后面两集的播放地址先要到，切集时只剩本机 prepare
     LaunchedEffect(currentIndex, sourceIndex, active) {

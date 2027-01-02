@@ -1,6 +1,5 @@
 package com.github.tvbox.osc.mobile.ui.blindbox
 
-import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -71,6 +70,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.github.tvbox.osc.mobile.data.BlindBoxQuota
 import com.github.tvbox.osc.mobile.data.HomeUiState
 import com.github.tvbox.osc.mobile.data.LoadPhase
 import com.github.tvbox.osc.mobile.data.VodItem
@@ -85,8 +85,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.asin
@@ -97,7 +95,6 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-private const val DAILY_LIMIT = 5
 private val Bg = Color(0xFF101014)
 private val CardBg = Color(0xFF1C1C24)
 private val Accent = Color(0xFFFF4D6D)
@@ -193,23 +190,6 @@ return url.startsWith("http://") || url.startsWith("https://") ||
 url.startsWith("//") || url.startsWith("data:image")
 }
 
-private fun remainingToday(context: Context): Int {
-val prefs = context.getSharedPreferences("blind_box", Context.MODE_PRIVATE)
-val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-if (prefs.getString("date", "")!= today) {
-prefs.edit().putString("date", today).putInt("used", 0).apply()
-return DAILY_LIMIT
-}
-return (DAILY_LIMIT - prefs.getInt("used", 0)).coerceAtLeast(0)
-}
-
-private fun consumeToday(context: Context): Int {
-val prefs = context.getSharedPreferences("blind_box", Context.MODE_PRIVATE)
-val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-val used = if (prefs.getString("date", "") == today) prefs.getInt("used", 0) else 0
-prefs.edit().putString("date", today).putInt("used", used + 1).apply()
-return (DAILY_LIMIT - used - 1).coerceAtLeast(0)
-}
 
 /** TMDB 热门池：全部走趋势+热门多页，心情走 discover 按类型多页拉；
  * 每页单独容错（一页失败不丢整池），池子扩到足够铺墙；失败自动重试。 */
@@ -345,7 +325,7 @@ return emptyList()
 * 随机开歌、点封面直接播放）。
 * 切页只点顶部切换，墙面不做滑动切页/切歌，防误触。
 * 入口在推荐页顶部（推荐/电影盲盒/音乐盲盒），底栏不再单独占入口；
-* 每日开启次数有限，顶部小卡显示今日剩余。
+* 每日默认 5 次，看满 3 个视频奖励 1 次永久次数（不清零），顶部小卡显示剩余与看剧进度。
 */
 @Composable
 internal fun BlindBoxScreen(
@@ -360,12 +340,15 @@ val context = LocalContext.current
 var page by remember { mutableIntStateOf(embeddedPage ?: 0)}
 // 嵌入推荐页时由顶部三切换驱动电影/音乐，只点切换不滑动
 LaunchedEffect(embeddedPage) { if (embeddedPage != null) page = embeddedPage }
-var remaining by remember { mutableIntStateOf(remainingToday(context))}
+var quota by remember { mutableStateOf(BlindBoxQuota.snapshot(context))}
+val remaining = quota.remaining
 var mood by remember { mutableStateOf(Moods.first())}
 var status by remember { mutableStateOf<String?>(null)}
 var reloadTick by remember { mutableIntStateOf(0)}
 
 LaunchedEffect(Unit) { onEnsureSections(); MusicState.ensureLoaded(context)}
+// 从看剧回来或切电影/音乐页时刷新次数，奖励次数和看剧进度实时对上
+LaunchedEffect(page, embeddedPage) { quota = BlindBoxQuota.snapshot(context)}
 
 // 首页池：推荐+当前列表+各分区（带分类名做类型感知），按片名/海报去重
 val homeCards = remember(homeState) {
@@ -491,9 +474,13 @@ val scope = rememberCoroutineScope()
 // 盲盒计数统一入口：顶部随机开启、点电影卡、点音乐封面都算开启一次；
 // 随机开启内部再打开结果时走 openCard/playSongAt，不重复扣次。
 fun tryConsumeBlindBox(): Boolean {
-remaining = remainingToday(context)
-if (remaining <= 0) { status = "今日盲盒开完啦，明天再来开启未知"; return false }
-remaining = consumeToday(context)
+quota = BlindBoxQuota.snapshot(context)
+val next = BlindBoxQuota.consume(context)
+if (next == null) {
+status = "盲盒次数用完啦，看满3个视频得1次永久奖励（已看${quota.watchProgress}/3）"
+return false
+}
+quota = next
 return true
 }
 fun openCard(card: WallCard) {
@@ -674,7 +661,7 @@ Icon(Icons.Rounded.CardGiftcard, null, tint = Color.White, modifier = Modifier.s
 Spacer(Modifier.width(12.dp))
 Column(Modifier.weight(1f)) {
 Text("开启未知", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
-Text("今日剩余 $remaining 次 · 心情选影，随机开歌", color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp)
+Text("剩余 $remaining 次 · 每日5次+奖励${quota.bonusBalance}次 · 看视频 ${quota.watchProgress}/3 得1次", color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp)
 }
 if (embeddedPage == null) Row(
 Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.25f)).padding(3.dp),

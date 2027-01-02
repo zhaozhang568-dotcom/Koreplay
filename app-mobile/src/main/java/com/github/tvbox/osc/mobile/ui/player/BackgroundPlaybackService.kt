@@ -479,6 +479,42 @@ internal class BackgroundPlaybackService : Service() {
             }
         }
 
+        /** 短剧等没有 PlayerSession 的播放器共用同一后台服务与开关。 */
+        fun enable(
+            context: Context,
+            owner: Any,
+            title: () -> String,
+            isPlaying: () -> Boolean,
+            duration: () -> Long,
+            position: () -> Long,
+            play: () -> Unit,
+            pause: () -> Unit,
+            seekTo: (Long) -> Unit,
+            previous: () -> Unit,
+            next: () -> Unit,
+        ) {
+            val appContext = context.applicationContext
+            val nextTarget = Target(
+                owner = owner,
+                currentTitle = title,
+                isPlaying = isPlaying,
+                currentDuration = duration,
+                currentPosition = position,
+                play = play,
+                pause = pause,
+                seekTo = seekTo,
+                disableBackground = {
+                    PlaybackPrefs.backgroundPlay = false
+                    disable(appContext, owner)
+                },
+            )
+            start(context, playerSession = null, nextTarget = nextTarget, previous = previous, next = next)
+        }
+
+        fun disable(context: Context, owner: Any) {
+            disableOwner(context, owner)
+        }
+
         fun disable(context: Context, session: PlayerSession) {
             disableOwner(context, session)
         }

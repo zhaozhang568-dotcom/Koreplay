@@ -87,6 +87,9 @@ import com.github.tvbox.osc.mobile.data.shortdrama.*
 import com.github.tvbox.osc.mobile.ui.detail.VodLinkSpan
 import com.github.tvbox.osc.mobile.ui.detail.VodLinkText
 import com.github.tvbox.osc.mobile.ui.image.rememberPicModel
+import com.github.tvbox.osc.mobile.ui.player.BackgroundPlaybackService
+import com.github.tvbox.osc.mobile.ui.player.PipController
+import com.github.tvbox.osc.mobile.ui.player.PlaybackPrefs
 import com.github.tvbox.osc.mobile.ui.player.PlayerMiniProgress
 import com.github.tvbox.osc.mobile.ui.player.showPlayerMiniProgress
 import com.github.tvbox.osc.mobile.ui.theme.SystemBarIconClaim
@@ -182,7 +185,9 @@ fun ShortDramaPlayer(
     var fullscreen by remember(detail) { mutableStateOf(false) }
     var locked by remember(detail) { mutableStateOf(false) }
     var lifecycleResumed by remember { mutableStateOf(lifecycle.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
-    val prepareNow = prepare && lifecycleResumed
+    // 与主播放器共用后台/小窗开关：后台播放或自动小窗开着时，切后台/进小窗不暂停、不释放解码器
+    val keepBackground = !feedMode && (PlaybackPrefs.backgroundPlay || PlaybackPrefs.autoPip)
+    val prepareNow = prepare && (lifecycleResumed || keepBackground)
     val preparationIntent by rememberUpdatedState(prepareNow)
     val speculativeIntent by rememberUpdatedState(preloadOnly)
     val activeNow by rememberUpdatedState(active && prepareNow)
@@ -190,7 +195,10 @@ fun ShortDramaPlayer(
     val latestStarted by rememberUpdatedState(onPlaybackStarted)
     val latestReadiness by rememberUpdatedState(onReadyForPreload)
     val latestComplete by rememberUpdatedState<() -> Unit> {
-        if (!feedMode && currentIndex + 1 < episodes.size) scope.launch { pager.animateScrollToPage(currentIndex + 1) }
+        if (!feedMode && currentIndex + 1 < episodes.size) {
+            if (lifecycleResumed) scope.launch { pager.animateScrollToPage(currentIndex + 1) }
+            else { activeDecoder?.let { ShortDramaRepository.saveProgress(detail, sourceIndex, currentIndex, it.position, it.duration) }; currentIndex += 1 } // 后台/小窗里没有帧动画，直接切集接着播
+        }
         else if (!feedMode) Toast.makeText(context, "已经是最后一集了", Toast.LENGTH_SHORT).show()
     }
 
@@ -217,7 +225,9 @@ fun ShortDramaPlayer(
     }
     fun selectEpisode(index: Int) {
         panel = ""
-        if (feedMode) onOpenPlayer(detail, index) else scope.launch { pager.scrollToPage(index) }
+        if (feedMode) onOpenPlayer(detail, index)
+        else if (!lifecycleResumed) { saveProgress(); currentIndex = index.coerceIn(0, (episodes.size - 1).coerceAtLeast(0)) }
+        else scope.launch { pager.scrollToPage(index) }
     }
     fun changeSource(index: Int) {
         if (sourceIndex == index) return
@@ -239,9 +249,20 @@ fun ShortDramaPlayer(
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) lifecycleResumed = true
-            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+            if (event == Lifecycle.Event.ON_PAUSE) {
                 lifecycleResumed = false
-                activeDecoder?.activate(false)
+                // 共用开关：后台播放/自动小窗开着就继续播（进小窗也会先走 ON_PAUSE）
+                if (feedMode || !(PlaybackPrefs.backgroundPlay || PlaybackPrefs.autoPip || PipController.inPip)) {
+                    activeDecoder?.activate(false)
+                }
+                saveProgress()
+            }
+            if (event == Lifecycle.Event.ON_STOP) {
+                lifecycleResumed = false
+                // 只开自动小窗却没进成小窗（关窗/被系统拦）就停；后台播放开着才继续听
+                if (feedMode || !(PlaybackPrefs.backgroundPlay || PipController.inPip)) {
+                    activeDecoder?.activate(false)
+                }
                 saveProgress()
             }
         }
@@ -250,6 +271,7 @@ fun ShortDramaPlayer(
     }
     DisposableEffect(detail) {
         onDispose {
+            BackgroundPlaybackService.disable(context, owner)
             saveProgress()
             decoders.values.toSet().forEach(pool::release)
             activeDecoder?.let(pool::release)
@@ -317,7 +339,7 @@ fun ShortDramaPlayer(
     }
     // 手指还在拖的时候继续放当前这一集，翻到新一集再由它接手，声音不中断
     LaunchedEffect(active, lifecycleResumed, prepare, pager.isScrollInProgress, panel, handingOff) {
-        activeDecoder?.activate(activeNow && (feedMode || pager.settledPage == currentIndex) &&
+        activeDecoder?.activate(activeNow && (feedMode || pager.settledPage == currentIndex || !lifecycleResumed) &&
             activeDecoder === decoders[currentIndex] && (!feedMode || panel.isEmpty()), normalSpeed)
         if (!activeNow) saveProgress()
     }
@@ -387,7 +409,7 @@ fun ShortDramaPlayer(
                     }
                 }
             } else decoder.endHandoff()
-            decoder.activate(activeNow && !pager.isScrollInProgress && (feedMode || pager.settledPage == requestEpisode) &&
+            decoder.activate(activeNow && !pager.isScrollInProgress && (feedMode || pager.settledPage == requestEpisode || !lifecycleResumed) &&
                 (!feedMode || panel.isEmpty()), normalSpeed)
             qualities = play.qualities
             qualityName = play.quality.ifBlank { play.qualities.firstOrNull()?.name.orEmpty() }
@@ -576,13 +598,71 @@ fun ShortDramaPlayer(
         activeDecoder?.takeUnless { it.released }?.changeSpeed(normalSpeed)
     }
     fun nextEpisode() {
-        if (currentIndex + 1 < episodes.size) scope.launch { pager.animateScrollToPage(currentIndex + 1) }
+        if (currentIndex + 1 < episodes.size) {
+            if (lifecycleResumed) scope.launch { pager.animateScrollToPage(currentIndex + 1) }
+            else selectEpisode(currentIndex + 1)
+        }
         else Toast.makeText(context, "已经是最后一集了", Toast.LENGTH_SHORT).show()
     }
     fun toggleDanmaku() {
         options = options.copy(enabled = !options.enabled)
         saveDramaDanmakuOptions(options)
     }
+    // 短剧小窗/后台播放与主播放器共用开关：自动小窗走 PipController，后台播放走同一前台服务
+    val pipDecoder by rememberUpdatedState(activeDecoder)
+    val pipIndex by rememberUpdatedState(currentIndex)
+    val pipEpisodes by rememberUpdatedState(episodes)
+    val pipActive by rememberUpdatedState(active && prepare && !feedMode)
+    val pipTarget = remember(detail, sourceIndex) {
+        PipController.Target(
+            aspect = {
+                val d = pipDecoder?.takeUnless { it.released }
+                if (d != null && d.videoWidth > 0 && d.videoHeight > 0)
+                    d.videoWidth.toFloat() / d.videoHeight else 9f / 16f
+            },
+            playing = { pipActive && pipDecoder?.takeUnless { it.released }?.let { it.wanted && !it.pausedByUser } == true },
+            hasPrev = { pipIndex > 0 },
+            hasNext = { pipIndex + 1 < pipEpisodes.size },
+            onToggle = { pipDecoder?.takeUnless { it.released }?.toggle(); PipController.refresh() },
+            onPrev = { if (pipIndex > 0) selectEpisode(pipIndex - 1) },
+            onNext = { if (pipIndex + 1 < pipEpisodes.size) selectEpisode(pipIndex + 1) },
+            onSeekBack = { pipDecoder?.takeUnless { it.released }?.let { it.seek((it.position - 10_000L).coerceAtLeast(0L)) } },
+            onSeekForward = {
+                pipDecoder?.takeUnless { it.released }?.let { d ->
+                    val target = d.position + 10_000L
+                    d.seek(if (d.duration > 0) target.coerceAtMost(d.duration) else target)
+                }
+            },
+            sourceView = { pipDecoder?.takeUnless { it.released }?.view },
+        )
+    }
+    DisposableEffect(active, prepare, feedMode, pipTarget) {
+        if (active && prepare && !feedMode) PipController.register(pipTarget)
+        onDispose { PipController.unregister(pipTarget) }
+    }
+    LaunchedEffect(activeDecoder, currentIndex, decoder?.playing, decoder?.pausedByUser, active, PlaybackPrefs.autoPip) {
+        if (!feedMode && active) PipController.refresh()
+    }
+    LaunchedEffect(active, prepare, feedMode, PlaybackPrefs.backgroundPlay, detail, sourceIndex) {
+        if (active && prepare && !feedMode && PlaybackPrefs.backgroundPlay) {
+            BackgroundPlaybackService.enable(
+                context = context,
+                owner = owner,
+                title = { detail.item.name + " · 第" + (pipIndex + 1) + "集" },
+                isPlaying = { pipDecoder?.takeUnless { it.released }?.let { it.wanted && !it.pausedByUser } == true },
+                duration = { pipDecoder?.takeUnless { it.released }?.duration ?: 0L },
+                position = { pipDecoder?.takeUnless { it.released }?.position ?: 0L },
+                play = { pipDecoder?.takeUnless { it.released }?.let { if (it.pausedByUser) it.toggle() } },
+                pause = { pipDecoder?.takeUnless { it.released }?.let { if (!it.pausedByUser) it.toggle() } },
+                seekTo = { pipDecoder?.takeUnless { it.released }?.seek(it) },
+                previous = { if (pipIndex > 0) selectEpisode(pipIndex - 1) },
+                next = { if (pipIndex + 1 < pipEpisodes.size) selectEpisode(pipIndex + 1) },
+            )
+        } else {
+            BackgroundPlaybackService.disable(context, owner)
+        }
+    }
+    val inPip = PipController.inPip
     // An episode that turns out portrait leaves full screen once its size is known.
     LaunchedEffect(decoder?.videoWidth, decoder?.videoHeight) {
         if (fullscreen && decoder != null && decoder.videoWidth > 0 && !decoder.landscape) fullscreen = false
@@ -683,7 +763,7 @@ fun ShortDramaPlayer(
         ) { index ->
             DramaVideoSurface(detail.item.pic, decoders[index], Modifier.fillMaxSize())
         }
-        if (!feedMode && decoder != null) ShortDramaDanmaku(
+        if (!feedMode && decoder != null && !(inPip && PlaybackPrefs.pipHideDanmaku)) ShortDramaDanmaku(
             items = danmaku, options = options,
             position = { decoder.position }, playing = { decoder.playing && activeNow },
             speed = { decoder.playbackSpeed }, seekGeneration = { decoder.seekGeneration },
@@ -696,13 +776,13 @@ fun ShortDramaPlayer(
         // Top and bottom scrims keep overlay copy readable on bright frames.
         if (!fullscreen) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.42f)
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .62f)))))
-        if (!feedMode && !fullscreen) AnimatedVisibility(controls, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
+        if (!feedMode && !fullscreen) AnimatedVisibility(controls && !inPip, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxWidth().height(140.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .55f), Color.Transparent))))
         }
         if (spinner) CircularProgressIndicator(Modifier.align(Alignment.Center).size(30.dp), color = Color.White.copy(.7f),
             strokeWidth = 2.5.dp, trackColor = Color.White.copy(alpha = .12f))
         // 只有用户自己按了暂停才亮大播放键；切集、起播都不该闪出来
-        if (decoder?.pausedByUser == true && displayedError == null && (controls || feedMode) && !locked) {
+        if (decoder?.pausedByUser == true && displayedError == null && (controls || feedMode) && !locked && !inPip) {
             Box(Modifier.align(Alignment.Center).size(76.dp).clip(CircleShape).clickable { decoder.toggle() }, contentAlignment = Alignment.Center) {
                 DramaShadowIcon(Icons.Rounded.PlayArrow, "播放", 68.dp, Color.White.copy(alpha = .78f))
             }
@@ -715,7 +795,7 @@ fun ShortDramaPlayer(
                 DramaPillButton("重新加载", ::retryPlayback, icon = Icons.Rounded.Refresh)
             }
         }
-        if (!feedMode && !fullscreen) AnimatedVisibility(controls, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
+        if (!feedMode && !fullscreen) AnimatedVisibility(controls && !inPip, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
             Row(Modifier.fillMaxWidth().statusBarsPadding().height(52.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { DramaShadowIcon(Icons.AutoMirrored.Rounded.ArrowBackIos, "返回", 20.dp, Color.White) }
                 Column(Modifier.weight(1f)) {
@@ -729,10 +809,15 @@ fun ShortDramaPlayer(
                     Spacer(Modifier.width(4.dp))
                     Text(if (normalSpeed == 1f) "倍速" else dramaSpeedLabel(normalSpeed), color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                 }
+                if (PipController.isSupported(context)) {
+                    IconButton(onClick = { PipController.enter(context) }) {
+                        DramaShadowIcon(Icons.Rounded.PictureInPictureAlt, "小窗播放", 22.dp, Color.White)
+                    }
+                }
                 IconButton(onClick = { panel = "settings" }) { DramaShadowIcon(Icons.Rounded.MoreHoriz, "播放设置", 24.dp, Color.White) }
             }
         }
-        if (!fullscreen) AnimatedVisibility(controls || feedMode, Modifier.align(Alignment.BottomEnd)
+        if (!fullscreen) AnimatedVisibility((controls || feedMode) && !inPip, Modifier.align(Alignment.BottomEnd)
             .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.End))
             .padding(end = 8.dp, bottom = when {
                 landscape -> bottomInset + if (feedMode) 72.dp else 96.dp
@@ -755,7 +840,7 @@ fun ShortDramaPlayer(
                 if (!feedMode && detail.sources.size > 1) DramaSideAction(Icons.Rounded.Layers, detail.sources[sourceIndex].name.take(5)) { panel = "sources" }
             }
         }
-        if (feedMode) {
+        if (feedMode && !inPip) {
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 80.dp, bottom = bottomInset + 62.dp)) {
                 Text(detail.item.name, color = Color.White, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, style = DramaVideoText, modifier = Modifier.clickable { onOpenPlayer(detail, 0) })
@@ -788,7 +873,7 @@ fun ShortDramaPlayer(
             }
         } else if (fullscreen) {
             DramaFullscreenControls(
-                visible = controls, locked = locked, title = detail.item.name,
+                visible = controls && !inPip, locked = locked, title = detail.item.name,
                 episodeLabel = episodes.getOrNull(currentIndex)?.name.orEmpty().ifBlank { "第${currentIndex + 1}集" },
                 decoder = decoder, progress = progress, favorite = favorite, danmakuOn = options.enabled,
                 commentTotal = commentTotal.takeIf { commentAvailable }, speed = normalSpeed,
@@ -816,7 +901,7 @@ fun ShortDramaPlayer(
                     Text("全屏观看", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
                 }
             }
-            AnimatedVisibility(controls, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(controls && !inPip, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 60.dp + bottomInset)) {
                     Column(Modifier.padding(end = 64.dp)) {
                         Text(detail.item.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1,
@@ -847,7 +932,7 @@ fun ShortDramaPlayer(
         if (!feedMode) {
             val bottomProgress = remember { Hawk.get<Int>("mobile_btm_progress", 0) }
             if (showPlayerMiniProgress(bottomProgress, fullscreen,
-                    controlsVisible = controls && !locked, pip = false, duration = decoder?.duration ?: 0L)) {
+                    controlsVisible = controls && !locked && !inPip, pip = inPip, duration = decoder?.duration ?: 0L)) {
                 val inlinePadding = if (fullscreen) Modifier else {
                     Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                         .padding(bottom = bottomInset)

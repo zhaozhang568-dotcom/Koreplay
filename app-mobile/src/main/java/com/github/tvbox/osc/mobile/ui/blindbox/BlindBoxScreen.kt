@@ -19,6 +19,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -86,7 +87,13 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 private const val DAILY_LIMIT = 5
@@ -762,89 +769,123 @@ if (attempt < 1) attempt++ else failed = true
 }
 
 /**
-* 热门卡片墙（参考效果）：小封面 3D 静止不动，手指拖动跟随方向旋转整墙
-* （横拖绕 Y 轴可 360 度转，竖拖绕 X 轴俯仰），竖向位移按一整圈周期取模
-* 无限回绕，拖多久都不走空变空白。拖动超过触摸阈值才旋转，点卡打开不误触：
-* 轻点走卡片点击，拖动被墙面手势接管后点击自动取消。
+* 热门卡片墙（参考球面效果）：每张小封面是球面上一个点（斐波那契球面均布），
+* 静止不动；手指拖动用四元数旋转整个球（横拖绕 Y、竖拖绕 X，可 360 度转），
+* 透视投影到屏幕，近大远小、背面隐藏、按深度排序。拖多久都不走空变空白。
+* 轻点卡打开，拖动被墙面手势接管后点击自动取消，不误触。
 */
+private data class SphereVec(val x: Float, val y: Float, val z: Float)
+private data class SphereQuat(val w: Float, val x: Float, val y: Float, val z: Float) {
+    operator fun times(o: SphereQuat) = SphereQuat(
+        w * o.w - x * o.x - y * o.y - z * o.z,
+        w * o.x + x * o.w + y * o.z - z * o.y,
+        w * o.y - x * o.z + y * o.w + z * o.x,
+        w * o.z + x * o.y - y * o.x + z * o.w,
+    )
+    fun normalized(): SphereQuat {
+        val n = sqrt(w * w + x * x + y * y + z * z).coerceAtLeast(1e-6f)
+        return SphereQuat(w / n, x / n, y / n, z / n)
+    }
+    fun rotate(v: SphereVec): SphereVec {
+        val qv = SphereQuat(0f, v.x, v.y, v.z)
+        val inv = SphereQuat(w, -x, -y, -z)
+        val r = this * qv * inv
+        return SphereVec(r.x, r.y, r.z)
+    }
+    companion object {
+        fun axisAngle(ax: Float, ay: Float, az: Float, angle: Float): SphereQuat {
+            val half = angle / 2f
+            val s = sin(half)
+            return SphereQuat(cos(half), ax * s, ay * s, az * s)
+        }
+    }
+}
+
+/** 斐波那契球面均布点：卡片在球面上不重叠、不扎堆。 */
+private fun sphereBasePoint(index: Int, count: Int): SphereVec {
+    if (count <= 1) return SphereVec(0f, 0f, 1f)
+    val golden = PI.toFloat() * (3f - sqrt(5f))
+    val y = 1f - (index.toFloat() / (count - 1)) * 2f
+    val r = sqrt((1f - y * y).coerceAtLeast(0f))
+    val theta = golden * index
+    return SphereVec(cos(theta) * r, y, sin(theta) * r)
+}
+
 @Composable
 private fun PosterWall(cards: List<WallCard>, square: Boolean, onCardClick: (WallCard) -> Unit) {
-if (cards.isEmpty()) return
-val wallCards = remember(cards) { cards.take(40) }
-val columns = minOf(4, wallCards.size)
-val tileH = if (square) 110 else 152
-var rotationY by remember { mutableFloatStateOf(-8f) }
-var rotationX by remember { mutableFloatStateOf(6f) }
-var dragTotalY by remember { mutableFloatStateOf(0f) }
-Box(
-Modifier.fillMaxSize()
-.pointerInput(wallCards) {
-detectDragGestures { change, dragAmount ->
-change.consume()
-rotationY += dragAmount.x * 0.45f
-rotationX = (rotationX - dragAmount.y * 0.30f).coerceIn(-70f, 70f)
-dragTotalY += dragAmount.y * 1.4f
-}
-}
-.graphicsLayer {
-this.rotationX = rotationX
-this.rotationY = rotationY % 360f
-cameraDistance = 16f * density
-scaleX = 1.08f; scaleY = 1.08f
-},
-) {
-Row(
-Modifier.fillMaxSize().padding(horizontal = 8.dp),
-horizontalArrangement = Arrangement.spacedBy(8.dp),
-) {
-repeat(columns) { col ->
-// 每列旋转错位：同屏横向不撞同一张
-val step = maxOf(1, wallCards.size / columns)
-val rotated = wallCards.drop((col * step) % wallCards.size) +
-wallCards.take((col * step) % wallCards.size)
-// 铺满行数：一圈 + 一屏余量，位移取模后底部永远有卡接上
-val rows = maxOf(wallCards.size * 2, 12)
-val tiles = List(rows) { rotated[it % rotated.size] }
-val cyclePx = with(LocalDensity.current) { ((tileH + 8) * wallCards.size).dp.toPx() }
-val offsetY = if (cyclePx > 0f) {
-val raw = dragTotalY + col * 120f
-((raw % cyclePx) + cyclePx) % cyclePx - cyclePx
-} else {
-0f
-}
-Column(
-Modifier.weight(1f)
-.offset { IntOffset(0, offsetY.roundToInt()) },
-verticalArrangement = Arrangement.spacedBy(8.dp),
-) {
-tiles.forEach { card ->
-WallTile(card, tileH, square) { onCardClick(card) }
-}
-}
-}
-}
-Box(
-Modifier.fillMaxSize().background(
-Brush.verticalGradient(
-listOf(Bg.copy(alpha = 0.45f), Color.Transparent, Bg.copy(alpha = 0.55f)),
-),
-),
-)
-Box(
-Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
-.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f))
-.padding(horizontal = 12.dp, vertical = 5.dp),
-) {
-Text("拖动旋转整墙 · 停下点卡直接打开", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp)
-}
-}
+    if (cards.isEmpty()) return
+    val wallCards = remember(cards) { cards.take(48) }
+    var quat by remember {
+        mutableStateOf(
+            SphereQuat.axisAngle(0f, 1f, 0f, -0.14f) *
+                SphereQuat.axisAngle(1f, 0f, 0f, 0.10f)
+        )
+    }
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .pointerInput(wallCards) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    // 拖动增量转四元数：横拖绕 Y 轴、竖拖绕 X 轴，跟随手指方向
+                    val qy = SphereQuat.axisAngle(0f, 1f, 0f, dragAmount.x * 0.006f)
+                    val qx = SphereQuat.axisAngle(1f, 0f, 0f, dragAmount.y * 0.006f)
+                    quat = (qy * qx * quat).normalized()
+                }
+            },
+    ) {
+        val density = LocalDensity.current
+        val widthPx = with(density) { maxWidth.toPx() }
+        val heightPx = with(density) { maxHeight.toPx() }
+        val radius = minOf(widthPx, heightPx) * 0.44f
+        val baseW = widthPx / 4.6f
+        val projected = wallCards.mapIndexed { index, card ->
+            val p = quat.rotate(sphereBasePoint(index, wallCards.size))
+            Triple(card, p, index)
+        }.filter { it.second.z > -0.25f }
+            .sortedBy { it.second.z }
+        projected.forEach { (card, p, _) ->
+            val persp = 1f / (1f - p.z * 0.38f)
+            val depthScale = 0.62f + 0.38f * ((p.z + 1f) / 2f)
+            val cardW = baseW * persp * depthScale
+            val cardH = if (square) cardW else cardW * 1.38f
+            val cx = widthPx / 2f + p.x * radius * persp
+            val cy = heightPx / 2f + p.y * radius * persp
+            Box(
+                Modifier
+                    .offset { IntOffset((cx - cardW / 2f).roundToInt(), (cy - cardH / 2f).roundToInt()) }
+                    .size(with(density) { cardW.toDp() }, with(density) { cardH.toDp() })
+                    .graphicsLayer {
+                        rotationY = Math.toDegrees(atan2(p.x, p.z).toDouble()).toFloat()
+                        rotationX = -Math.toDegrees(asin(p.y.coerceIn(-1f, 1f)).toDouble()).toFloat()
+                        cameraDistance = 14f * density.density
+                        alpha = 0.35f + 0.65f * ((p.z + 1f) / 2f)
+                    },
+            ) {
+                WallTile(card, 0, square) { onCardClick(card) }
+            }
+        }
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    listOf(Bg.copy(alpha = 0.35f), Color.Transparent, Bg.copy(alpha = 0.45f)),
+                ),
+            ),
+        )
+        Box(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
+                .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f))
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+        ) {
+            Text("拖动旋转海报球 · 停下点卡直接打开", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp)
+        }
+    }
 }
 
 @Composable
 private fun WallTile(card: WallCard, tileH: Int, square: Boolean, onClick: () -> Unit) {
 val tileInteraction = remember { MutableInteractionSource() }
 Box(
-Modifier.fillMaxWidth().height(tileH.dp)
+if (tileH > 0) Modifier.fillMaxWidth().height(tileH.dp) else Modifier.fillMaxSize()
 .clip(RoundedCornerShape(14.dp))
 .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
 .clickable(

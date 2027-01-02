@@ -488,15 +488,28 @@ var highlight by remember { mutableStateOf<WallCard?>(null)}
 var revealed by remember { mutableStateOf<WallCard?>(null)}
 val scope = rememberCoroutineScope()
 
+// 盲盒计数统一入口：顶部随机开启、点电影卡、点音乐封面都算开启一次；
+// 随机开启内部再打开结果时走 openCard/playSongAt，不重复扣次。
+fun tryConsumeBlindBox(): Boolean {
+remaining = remainingToday(context)
+if (remaining <= 0) { status = "今日盲盒开完啦，明天再来开启未知"; return false }
+remaining = consumeToday(context)
+return true
+}
 fun openCard(card: WallCard) {
 val vod = card.vod
 if (vod!= null) onOpenDetail(vod)
 else card.searchTitle?.takeIf { it.isNotBlank()}?.let(onSearchTitle)
 }
+fun openCardCounted(card: WallCard) {
+if (spinning) return
+if (!tryConsumeBlindBox()) return
+status = null
+openCard(card)
+}
 
 fun openMovie() {
 if (spinning) return
-if (remaining <= 0) { status = "今日盲盒开完啦，明天再来开启未知"; return}
 if (moviePool.isEmpty()) {
 status = if (mood.label == "全部") {
 "海报墙还没内容，正在重新加载"
@@ -506,7 +519,7 @@ status = if (mood.label == "全部") {
 reloadTick++
 return
 }
-remaining = consumeToday(context)
+if (!tryConsumeBlindBox()) return
 spinning = true; revealed = null; status = null
 scope.launch {
 val shuffled = moviePool.shuffled()
@@ -536,10 +549,14 @@ musicIndex = index
 status = null
 MusicState.playAt(context, songs, index)
 }
+fun playSongCounted(index: Int) {
+if (index!in songs.indices) return
+if (!tryConsumeBlindBox()) return
+playSongAt(index)
+}
 fun openMusic() {
 if (songs.isEmpty()) { status = "音乐盲盒还没装好歌，正在重新加载"; reloadTick++; return}
-if (remaining <= 0) { status = "今日盲盒开完啦，明天再来开启未知"; return}
-remaining = consumeToday(context)
+if (!tryConsumeBlindBox()) return
 // 随机开一首且不与当前重复
 var next = Random.nextInt(songs.size)
 if (songs.size > 1) while (next == musicIndex) next = Random.nextInt(songs.size)
@@ -563,7 +580,7 @@ modifier = Modifier.fillMaxSize(),
 ) { current ->
 if (current == 0) {
 Box(Modifier.fillMaxSize()) {
-PosterWall(moviePool, square = false, bottomPadding = bottomPadding, onCardClick =::openCard)
+PosterWall(moviePool, square = false, bottomPadding = bottomPadding, onCardClick =::openCardCounted)
 val shown = revealed?: highlight
 if (shown!= null) {
 Column(
@@ -602,7 +619,7 @@ modifier = Modifier.align(Alignment.Center),
 }
 } else {
 Box(Modifier.fillMaxSize()) {
-PosterWall(songCards, square = true, bottomPadding = bottomPadding, onCardClick = { playSongAt(it.songIndex)})
+PosterWall(songCards, square = true, bottomPadding = bottomPadding, onCardClick = { playSongCounted(it.songIndex)})
 val currentSong = Player.current
 if (currentSong!= null && musicIndex >= 0) {
 Column(
@@ -649,6 +666,7 @@ Modifier.align(Alignment.TopCenter).fillMaxWidth()
 Row(
 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
 .background(Brush.horizontalGradient(listOf(Accent, Accent2)))
+.clickable { if (page == 0) openMovie() else openMusic() }
 .padding(horizontal = 16.dp, vertical = 12.dp),
 verticalAlignment = Alignment.CenterVertically,
 ) {
@@ -954,3 +972,4 @@ Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size
 }
 }
 }
+

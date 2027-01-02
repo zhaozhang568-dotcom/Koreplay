@@ -157,7 +157,7 @@ object FestivalCalendar {
 
 /**
  * 平时启动图叠层：原启动图（含原 Logo/图标/机器人形象）在下层保留不动，
- * 这里只叠动态光效：中央呼吸光晕与轨道光点衬 Logo、两侧胶片孔滚动、
+ * 这里只叠动态光效：中央粉蓝呼吸光晕与轨道光点衬 Logo、两侧胶片孔滚动、
  * 斜向光扫、上升微粒、底部光波，机器人原形象右下探头挥手。
  * 时长由调用方保持原平时约 1.2 秒，点按跳过、底部进度。
  */
@@ -191,10 +191,12 @@ fun DailySplashOverlay(progress: Float, onSkip: () -> Unit) {
             val cy = size.height * 0.42f
             val breathe = 0.5f + 0.5f * sin(phase * 2f * PI.toFloat())
             // 中央呼吸光晕 + 双轨道环（衬原 Logo，不遮挡）
-            drawCircle(Color(0xFF7EC8FF).copy(alpha = (0.14f + 0.07f * breathe) * enter), radius = size.minDimension * (0.32f + 0.02f * breathe), center = Offset(cx, cy))
-            drawCircle(Color(0xFFBFE3FF).copy(alpha = 0.10f * enter), radius = size.minDimension * 0.45f, center = Offset(cx, cy))
-            drawCircle(Color(0xFF7EC8FF).copy(alpha = 0.35f * enter), radius = size.minDimension * 0.36f, center = Offset(cx, cy), style = Stroke(2.5f))
-            drawCircle(Color(0xFFFFD54F).copy(alpha = 0.28f * enter), radius = size.minDimension * 0.42f, center = Offset(cx, cy), style = Stroke(2f))
+            // 粉蓝双色光晕衬原 Logo：左粉右蓝交叠，不遮挡原图
+            drawCircle(Color(0xFFFF8FC7).copy(alpha = (0.13f + 0.06f * breathe) * enter), radius = size.minDimension * (0.32f + 0.02f * breathe), center = Offset(cx - size.minDimension * 0.07f, cy))
+            drawCircle(Color(0xFF7EC8FF).copy(alpha = (0.14f + 0.07f * breathe) * enter), radius = size.minDimension * (0.32f + 0.02f * breathe), center = Offset(cx + size.minDimension * 0.07f, cy))
+            drawCircle(Color(0xFFBFE3FF).copy(alpha = 0.08f * enter), radius = size.minDimension * 0.45f, center = Offset(cx, cy))
+            drawCircle(Color(0xFFFF8FC7).copy(alpha = 0.32f * enter), radius = size.minDimension * 0.36f, center = Offset(cx, cy), style = Stroke(2.5f))
+            drawCircle(Color(0xFF7EC8FF).copy(alpha = 0.32f * enter), radius = size.minDimension * 0.42f, center = Offset(cx, cy), style = Stroke(2f))
             // 轨道光点：沿环绕行
             repeat(10) { i ->
                 val a = phase * 2f * PI.toFloat() + i * PI.toFloat() / 5f

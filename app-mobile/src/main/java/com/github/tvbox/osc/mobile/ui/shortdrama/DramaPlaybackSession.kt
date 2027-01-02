@@ -308,7 +308,7 @@ internal class DramaDecoder(
                 it.setSurface(next)
             }
             // 切集/回前台/退全屏后画布是新的：正在播的把帧顶到新画布上，别只出声不出画
-            if (!released && wanted && !pausedByUser) view.start()
+            if (!released && wanted && !pausedByUser) this@DramaDecoder.view.start()
         }
 
         override fun onSurfaceTextureSizeChanged(surfaceTexture: SurfaceTexture, width: Int, height: Int) {

@@ -165,11 +165,13 @@ class MobileApp : App() {
         NodeJsSpiderService.onDanmuPush = { url ->
             NodeUiEvents.emitDanmu(url)
         }
-        // 上次用的 node 接口：只预热运行时，站点由首页/接口页拉取后合并。
+        // 防堵：不在 Application 阶段预热 Node。libnode 在同进程运行，猫源
+        // 启动时若原生崩溃，预热会让软件还没进首页就强退、每次打开都堵死。
+        // 只登记当前接口，真正启动等首页界面出来后由首页发起，用户随时能
+        // 点顶栏进接口页切换；上次启动中途强退的接口首页会暂停自动启动。
         val active = NodeJsApiStore.activeUrl()
         if (active.isNotEmpty()) {
             NodeJsApiStore.setActive(active)
-            appScope.launch { runCatching { NodeJsSpiderService.warmup(this@MobileApp) } }
         } else {
             NodeJsApiStore.clearActive()
         }

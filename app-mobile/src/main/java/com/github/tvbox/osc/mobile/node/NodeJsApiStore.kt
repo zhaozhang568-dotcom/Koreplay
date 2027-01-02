@@ -23,6 +23,40 @@ data class NodeJsApi(val name: String, val url: String) {
  */
 object NodeJsApiStore {
     private const val CACHE_ROOT = "nodejs_cache"
+    private const val KEY_START_PENDING = "nodejs_start_pending_url"
+
+    // 防堵标记：Node 真正开始启动前落盘，成功或正常失败后清除。若下次冷启动
+    // 还看到标记，说明上个进程是在启动中途强退/被杀的（libnode 在同进程，
+    // 原生崩溃救不回来），本次就暂停自动启动这个接口，先让用户进首页/设置
+    // 切换接口；手动在接口页点它重试时再解除。只拦自动启动，不删接口。
+    @Volatile private var startGuardChecked = false
+    @Volatile private var startBlockedUrl = ""
+
+    fun consumeCrashedStartup(url: String): Boolean {
+        if (url.isBlank()) return false
+        if (startGuardChecked) return startBlockedUrl == url
+        startGuardChecked = true
+        val pending = Hawk.get<String>(KEY_START_PENDING, "").orEmpty()
+        if (pending.isNotEmpty()) Hawk.delete(KEY_START_PENDING)
+        if (pending == url) startBlockedUrl = url
+        return startBlockedUrl == url
+    }
+
+    fun markStartupPending(url: String) {
+        if (url.isNotBlank()) Hawk.put(KEY_START_PENDING, url)
+    }
+
+    fun clearStartupPending(url: String) {
+        if (Hawk.get<String>(KEY_START_PENDING, "").orEmpty() == url) {
+            Hawk.delete(KEY_START_PENDING)
+        }
+    }
+
+    /** 用户在接口页手动重试：解除本次暂停，允许再启动一次。 */
+    fun clearStartupBlock(url: String) {
+        if (startBlockedUrl == url) startBlockedUrl = ""
+        clearStartupPending(url)
+    }
 
     private fun cachePolicyKey(url: String) = "nodejs_cache_duration_${md5(normalizeUrlForCache(url))}"
 

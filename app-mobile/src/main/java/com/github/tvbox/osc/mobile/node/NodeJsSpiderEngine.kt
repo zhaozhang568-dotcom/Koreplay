@@ -243,10 +243,22 @@ object NodeJsSpiderEngine : NodePlugin {
     } }
 
     /** 切到普通接口时解除 Node 绑定，但让已启动的各 Node Worker 留在进程内。 */
-    override suspend fun deactivateActive() = withContext(Dispatchers.IO) { lifecycleMutex.withLock {
-        clearActiveBinding()
-        setState(NodePhase.Idle, step = "已停止", url = "", port = 0, siteCount = 0, error = null)
-    } }
+    override suspend fun deactivateActive() = withContext(Dispatchers.IO) {
+        // 防堵：启动中途切走时不排队等 lifecycleMutex（首启最长等满预算，
+        // 用户会被堵在切换弹窗里）。只解除绑定；启动流程收尾时会发现当前
+        // 接口已切换并自己停掉 Worker，不会把站点合并回新接口。
+        if (!lifecycleMutex.tryLock()) {
+            clearActiveBinding()
+            setState(NodePhase.Idle, step = "已停止", url = "", port = 0, siteCount = 0, error = null)
+            return@withContext
+        }
+        try {
+            clearActiveBinding()
+            setState(NodePhase.Idle, step = "已停止", url = "", port = 0, siteCount = 0, error = null)
+        } finally {
+            lifecycleMutex.unlock()
+        }
+    }
 
     override suspend fun fetchAndMergeSites(context: Context, forceRefresh: Boolean): Int =
         withContext(Dispatchers.IO) {
@@ -415,6 +427,8 @@ object NodeJsSpiderEngine : NodePlugin {
             perf = emptyMap(),
         )
 
+        // 防堵标记：从这里到就绪/正常失败之间进程若强退，下次冷启动暂停自动启动
+        NodeJsApiStore.markStartupPending(target)
         generation++
         configUrl = target
         serverPort = 0
@@ -526,8 +540,11 @@ object NodeJsSpiderEngine : NodePlugin {
                 error = null,
                 perf = perf,
             )
+            NodeJsApiStore.clearStartupPending(target)
             Log.i(TAG, "ready port=${instance.port} sites=$count perf=$perf")
         } catch (error: Throwable) {
+            // 正常失败/取消都清标记：只有进程没来得及走到这里（强退）才留标记
+            NodeJsApiStore.clearStartupPending(target)
             val message = buildErrorMessage(context, dir, error)
             Log.e(TAG, "start failed: $message", error)
             withContext(NonCancellable) {

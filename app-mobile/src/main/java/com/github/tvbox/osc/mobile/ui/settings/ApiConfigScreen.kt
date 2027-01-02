@@ -145,6 +145,7 @@ fun ApiConfigScreen(
     var draggingIndex by remember { mutableIntStateOf(-1) }
     var dragDelta by remember { mutableFloatStateOf(0f) }
     var cardHeight by remember { mutableIntStateOf(0) }
+    var loadingDialogDismissed by remember { mutableStateOf(false) }
     var showCustomSourceDialog by remember { mutableStateOf(false) }
     var showCustomSourcesDialog by remember { mutableStateOf(false) }
     var showScriptStoragePermission by remember { mutableStateOf(false) }
@@ -667,7 +668,10 @@ fun ApiConfigScreen(
         )
         }
     }
-    if (status is ApiStatus.Loading) {
+    LaunchedEffect(status is ApiStatus.Loading) {
+        if (status !is ApiStatus.Loading) loadingDialogDismissed = false
+    }
+    if (status is ApiStatus.Loading && !loadingDialogDismissed) {
         val loading = status as ApiStatus.Loading
         val nodeStep = nodeState.step
         val stepText = if (
@@ -675,7 +679,9 @@ fun ApiConfigScreen(
                 nodeState.phase == com.github.tvbox.osc.mobile.node.NodePhase.Starting) &&
             nodeStep.isNotBlank()
         ) nodeStep else loading.step
-        com.github.tvbox.osc.mobile.ui.node.NodeLoadingDialog(stepText)
+        com.github.tvbox.osc.mobile.ui.node.NodeLoadingDialog(
+            stepText + "\n点空白处可返回，换其他接口会取消这次启动",
+        ) { loadingDialogDismissed = true }
     }
 
     failMessage?.let { message ->

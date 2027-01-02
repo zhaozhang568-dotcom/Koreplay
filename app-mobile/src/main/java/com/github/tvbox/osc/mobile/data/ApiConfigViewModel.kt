@@ -14,10 +14,10 @@ import com.orhanobut.hawk.Hawk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -40,7 +40,13 @@ data class ApiLine(val name: String, val url: String, val raw: String) {
 class ApiConfigViewModel : ViewModel() {
     // Shared across page/view-model recreation. A late stop/rollback must never
     // tear down a service started by a subsequent selection.
-    companion object { private val activationMutex = Mutex() }
+    companion object {
+        private val activationMutex = Mutex()
+        // 防堵：正在启动的切换可以被下一次切换取消。Node 首启最长等满预算，
+        // 若切换不可取消，用户点错猫源就被堵在弹窗里连原接口都切不回去。
+        @Volatile private var activationJob: Job? = null
+        @Volatile private var activationGeneration = 0
+    }
 
     private val _lines = MutableStateFlow<List<ApiLine>>(emptyList())
     val lines: StateFlow<List<ApiLine>> = _lines.asStateFlow()
@@ -419,8 +425,13 @@ class ApiConfigViewModel : ViewModel() {
     }
 
     private fun activate(activity: Activity, target: String, onDone: () -> Unit) {
-        viewModelScope.launch {
-          withContext(NonCancellable) { activationMutex.withLock {
+        val generation = ++activationGeneration
+        activationJob?.cancel()
+        activationJob = viewModelScope.launch {
+          try {
+          activationMutex.withLock {
+            // 排队期间已被更新的切换取代：直接让路，不写接口、不回滚新选择
+            if (generation != activationGeneration) return@withLock
             val previous = HistoryHelper.getApiUrl().orEmpty().trim()
             rememberHome(previous)
             restoreHome(target)
@@ -431,15 +442,23 @@ class ApiConfigViewModel : ViewModel() {
             refresh()
 
             val result = if (isNode) activateNodeJs(activity, target) else activateTraditional(activity)
+            // 已被更新的切换取代：不报状态、不回滚，用户的新选择说了算
+            if (generation != activationGeneration) return@withLock
             if (result.first) {
                 _status.value = ApiStatus.Ok(result.second.trim())
                 onDone()
             } else {
                 _status.value = ApiStatus.Loading("正在恢复上一个接口...")
                 restorePrevious(activity, previous, target)
-                _status.value = ApiStatus.Fail(result.second)
+                if (generation == activationGeneration) {
+                    _status.value = ApiStatus.Fail(result.second)
+                }
             }
-          } }
+          }
+          } catch (cancelled: CancellationException) {
+            // 被下一次切换取消是正常逃生路径，不当失败处理
+            if (generation == activationGeneration) throw cancelled
+          }
         }
     }
 
@@ -457,6 +476,8 @@ class ApiConfigViewModel : ViewModel() {
             }
         }
         return try {
+            // 手动点选重试：解除冷启动防堵暂停，允许这次启动
+            NodeJsApiStore.clearStartupBlock(target)
             NodeJsApiStore.setActive(target)
             val count = NodeJsSpiderService.fetchAndMergeSites(activity)
             NodeJsApiStore.preferredSource()?.let { ApiConfig.get().setSourceBean(it) }

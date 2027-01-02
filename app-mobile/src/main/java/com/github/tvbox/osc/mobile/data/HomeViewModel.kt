@@ -160,7 +160,12 @@ class HomeViewModel : ViewModel() {
                 forceRefreshRetryJob?.cancel()
                 forceRefreshRetryJob = null
             }
-        } else if (!coldStartForceRefreshDone && HistoryHelper.getApiUrl().isNotBlank()) {
+        } else if (!coldStartForceRefreshDone && HistoryHelper.getApiUrl().isNotBlank() &&
+            !com.github.tvbox.osc.mobile.node.NodeJsApiStore.isNodeUrl(HistoryHelper.getApiUrl())
+        ) {
+            // Node 接口不吃冷启动 3 秒强制刷新：那会把刚开始的首启启动取消掉
+            // 重来一遍（引导壳下载本体被掐断），失败重试还会连环重启 Worker。
+            // Node 的配置刷新走手动刷新/接口页切换，不在冷启动自动连刷。
             // 标记等定时器真正触发才置位：启动太快时若先置位，任务被取消/界面重建就会
             // 把这次刷新吞掉且不再补。已在排队就只更新 Activity，不重置 3 秒计时。
             coldStartRefreshActivity = activity
@@ -230,7 +235,9 @@ class HomeViewModel : ViewModel() {
                     // 登录后 3 秒刷第一次，有内部成功信号就不再刷；
                     // 没有信号马上刷第二次，还是没有等 2 秒刷第三次就停止。
                     // 首次+重试总共最多 3 次，手动刷新计入同一防封计数。
-                    if (effectiveForce && (isAutoForce || loginForce) && autoAttempt < 2) {
+                    if (effectiveForce && (isAutoForce || loginForce) && autoAttempt < 2 &&
+                        !com.github.tvbox.osc.mobile.node.NodeJsApiStore.isNodeUrl(HistoryHelper.getApiUrl())
+                    ) {
                         val retryDelayMs = if (autoAttempt == 0) 0L else 2_000L
                         forceRefreshRetryJob?.cancel()
                         forceRefreshRetryJob = viewModelScope.launch {
@@ -1613,6 +1620,15 @@ class HomeViewModel : ViewModel() {
         }
         if (com.github.tvbox.osc.mobile.node.NodeJsApiStore.isNodeUrl(apiUrl)) {
             com.github.tvbox.osc.mobile.node.NodeJsApiStore.setActive(apiUrl)
+            // 防堵：上次这个 Node 接口启动中途软件强退过，本次不再自动启动，
+            // 直接落到错误页让用户点「切换接口」换回原接口，或去接口页手动
+            // 点这个接口重试。不自动重试，就不会每次打开都被堵死在启动。
+            if (com.github.tvbox.osc.mobile.node.NodeJsApiStore.consumeCrashedStartup(apiUrl)) {
+                initError = "上次 Node 接口启动时软件异常退出，已暂停自动启动，避免每次打开都进不去。" +
+                    "请点「切换接口」换回原来的接口；想再试这个接口，去接口页手动点它。"
+                _actionMessage.value = initError
+                return false
+            }
             // 上次成功的站点先铺出来，node 启动期间首页不空白
             val cached = com.github.tvbox.osc.mobile.node.NodeJsSpiderService.applyCachedSites(activity)
             // 首启要下载源文件并启动 Node 服务：把引擎步骤接到首页加载文案，

@@ -19,10 +19,12 @@ import androidx.compose.ui.window.DialogProperties
 
 /** One startup presentation for cold launch and interface switching. */
 @Composable
-fun NodeLoadingDialog(step: String) {
+fun NodeLoadingDialog(step: String, onDismiss: () -> Unit = {}) {
+    // 防堵：弹窗可关。Node 首启要等一会儿，用户能先关掉弹窗去点其他接口，
+    // 新的切换会取消这次启动，不再被不可关闭的弹窗堵死在接口页。
     Dialog(
-        onDismissRequest = {},
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true),
     ) {
         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface) {
             Row(

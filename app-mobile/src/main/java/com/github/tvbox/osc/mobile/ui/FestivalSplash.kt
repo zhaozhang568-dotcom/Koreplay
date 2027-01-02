@@ -497,6 +497,8 @@ fun FestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> U
     val spring = theme.kind == FestivalKind.SPRING
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val layout = splashLayout(maxWidth, maxHeight, festival = true)
+    val splashMaxWidth = maxWidth
+    val splashMaxHeight = maxHeight
     Box(
         Modifier.fillMaxSize()
             .background(
@@ -679,10 +681,10 @@ fun FestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> U
         }
         // 灯笼上的字（春节「福」/元宵「灯」/除夕「守」），与灯笼同位置同比例
         if (theme.kind == FestivalKind.SPRING || theme.kind == FestivalKind.LANTERN || theme.kind == FestivalKind.CHUXI) {
-            val lanternW = minOf(maxWidth, maxHeight) * (if (spring) 0.15f else 0.13f)
+            val lanternW = minOf(splashMaxWidth, splashMaxHeight) * (if (spring) 0.15f else 0.13f)
             listOf(0.14f, 0.86f).forEach { fx ->
                 Box(
-                    Modifier.offset(x = maxWidth * fx - lanternW / 2, y = maxHeight * 0.17f - lanternW / 2).size(lanternW),
+                    Modifier.offset(x = splashMaxWidth * fx - lanternW / 2, y = splashMaxHeight * 0.17f - lanternW / 2).size(lanternW),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(theme.accessory, color = theme.secondary.copy(alpha = enter), fontSize = (lanternW.value * 0.42f).sp, fontWeight = FontWeight.Bold)
@@ -953,3 +955,4 @@ private fun DrawScope.drawSpringScene(phase: Float, enter: Float, u: Float) {
         }
     }
 }
+

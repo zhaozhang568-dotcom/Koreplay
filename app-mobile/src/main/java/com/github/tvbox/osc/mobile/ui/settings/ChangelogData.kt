@@ -23,6 +23,7 @@ object ChangelogData {
     }
 
     val entries: List<Entry> = listOf(
+        Entry("盲盒球面视觉打磨", "2027-01-02", "更新：盲盒电影和音乐的球面海报墙视觉打磨，封面更小更密、球面更满，近大远小和明暗层次更强，卡片带阴影更立体，墙面只留干净封面不堆文字。", target = ChangelogTarget.MOBILE),
         Entry("壳子弹幕走LogVar逻辑", "2027-01-02", "修复：弹幕地址填在上方影视车弹幕框里提示未搜到、填到下方 LogVar 却秒加载的问题。现在上方框与下方 LogVar 走同一套搜索逻辑，本地自建弹幕服务也给足响应时间，不用再挪地址。", target = ChangelogTarget.MOBILE),
         Entry("弹幕自动匹配重试", "2027-01-02", "修复：播放时自动搜不到弹幕、要播放很久手动再搜才有的问题。现在自动匹配优先走下方 LogVar 地址，没找到会延迟自动重试几次，标题匹配也更准，不用手动搜。", target = ChangelogTarget.MOBILE),
         Entry("盲盒球面海报墙", "2027-01-02", "更新：盲盒电影和音乐改成球面海报墙，小封面静止排在球面上，手指拖动跟随方向旋转整个球，可360度转，近大远小不空白；停下点哪部进哪部详情、点哪首播哪首。", target = ChangelogTarget.MOBILE),

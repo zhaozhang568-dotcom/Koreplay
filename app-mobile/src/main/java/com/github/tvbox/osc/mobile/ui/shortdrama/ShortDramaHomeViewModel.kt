@@ -83,7 +83,8 @@ internal class ShortDramaHomeViewModel : ViewModel() {
         // 签名带上 ext/type/jar：同 key 站源定义被接口版/本地版互换时也要认出变化并刷新，
         // 否则底部显示已选本地源、推荐流却还播着旧定义的内容。
         val signature = Hawk.get(HawkConfig.API_URL, "") + "|" + sources.joinToString("|") {
-            "${it.key}:${it.api}:${it.name}:${it.ext}:${it.type}:${it.jar}"
+            "${it.key}:${it.api}:${it.name}:${it.ext}:${it.type}:${it.jar}:" +
+                "${it.category}:${it.genre}:${it.style}:${it.categories.orEmpty().joinToString(",")}"
         }
         val changed = force || !initialized || signature != sourceSignature || selected?.key.orEmpty() != mutable.value.sourceKey
         initialized = true
@@ -284,7 +285,12 @@ internal class ShortDramaHomeViewModel : ViewModel() {
                     }
                 }
                 if (generation == feedGeneration && request == feedRequest && mutable.value.feed.isEmpty()) {
-                    mutable.update { it.copy(feedError = if (it.sources.isEmpty()) "没有可用的短剧源" else "未能加载到短剧内容") }
+                    val reason = loader.lastFailure.takeIf { it.isNotBlank() }
+                    mutable.update { it.copy(feedError = when {
+                        it.sources.isEmpty() -> "没有可用的短剧源"
+                        reason != null -> "未能加载到短剧内容（$reason）"
+                        else -> "未能加载到短剧内容"
+                    }) }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

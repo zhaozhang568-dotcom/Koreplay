@@ -40,6 +40,8 @@ object ShortDramaRepository {
         .readTimeout(30, TimeUnit.SECONDS).build()
     private data class PlayKey(val interfaceUrl: String, val sourceKey: String, val sourceIdentity: String, val runtime: String, val flag: String, val id: String)
     private const val PLAY_CACHE_TTL_MS = 120_000L
+    private const val HOME_CACHE_TTL_MS = 120_000L
+    private val serializedMethods = setOf("home", "homeVod", "category", "search")
     private val playRequests = SharedRequestCache<PlayKey, DramaPlay>(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         capacity = 32,
@@ -52,6 +54,18 @@ object ShortDramaRepository {
     private val _sourceRevision = MutableStateFlow(0)
     val sourceRevision = _sourceRevision.asStateFlow()
     private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // 冷启动进短剧时剧场和推荐流会同时向同一个本地 py 源要 home：两个 homeContent
+    // 并发打在同一个蜘蛛实例上（Python 桥全局状态、初始化还未完成）会互相踩，
+    // 推荐流先超时报未能加载、要重启才好。home 结果短时缓存共用一份，
+    // 同源的 home/category/search 调用串行排队，详情/播放不排队不拖慢起播。
+    private val homeMutexes = ConcurrentHashMap<String, Mutex>()
+    private val sourceCallMutexes = ConcurrentHashMap<String, Mutex>()
+    private data class HomeCache(val identity: String, val at: Long, val home: DramaHome)
+    private val homeCache = ConcurrentHashMap<String, HomeCache>()
+    private fun mutexFor(map: ConcurrentHashMap<String, Mutex>, key: String): Mutex {
+        val created = Mutex()
+        return map.putIfAbsent(key, created) ?: created
+    }
     private fun scope() = Hawk.get(HawkConfig.API_URL, "").trim().ifEmpty { "__default__" }
     private fun scoped(key: String) = "short_drama_${key}_${NodeJsApiStore.md5(scope())}"
 
@@ -305,6 +319,26 @@ object ShortDramaRepository {
     }
 
     suspend fun home(sourceKey: String): DramaHome {
+        val source = resolveSource(sourceKey)
+        val identity = listOf(scope(), source?.api.orEmpty(), source?.ext.orEmpty(),
+            source?.jar.orEmpty(), source?.type?.toString().orEmpty()).joinToString("|")
+        homeCache[sourceKey]?.takeIf {
+            it.identity == identity && System.currentTimeMillis() - it.at < HOME_CACHE_TTL_MS
+        }?.let { return it.home }
+        return mutexFor(homeMutexes, sourceKey).withLock {
+            homeCache[sourceKey]?.takeIf {
+                it.identity == identity && System.currentTimeMillis() - it.at < HOME_CACHE_TTL_MS
+            }?.let { return@withLock it.home }
+            val result = fetchHome(sourceKey)
+            // 空 home 不缓存：源还没就绪时下一次重试要能重新去取
+            if (result.categories.isNotEmpty() || result.items.isNotEmpty()) {
+                homeCache[sourceKey] = HomeCache(identity, System.currentTimeMillis(), result)
+            }
+            result
+        }
+    }
+
+    private suspend fun fetchHome(sourceKey: String): DramaHome {
         val json = call(sourceKey, "home", mapOf("filter" to true))
         var items = items(json.optJSONArray("list"), sourceKey)
         if (items.isEmpty()) items = optional { items(call(sourceKey, "homeVod").optJSONArray("list"), sourceKey) }.orEmpty()
@@ -594,6 +628,12 @@ object ShortDramaRepository {
         return withShortDramaRequestTimeout(90_000, method) {
             val result = if (ApiConfig.isNodeJsSource(source)) {
                 NodeJsSpiderService.callSpider(sourceKey, source.type, method, args, source.api, NodeJsApiStore.activeUrl()).toString()
+            } else if (source.type == 3 && method in serializedMethods) {
+                // 同一个蜘蛛实例的 home/category/search 串行：并发初始化/调用会互相踩，
+                // 冷启动推荐流和剧场同时要数据时最容易把源打到未加载成功。
+                mutexFor(sourceCallMutexes, sourceKey).withLock {
+                    withContext(Dispatchers.IO) { spiderCall(source, method, args) }
+                }
             } else withContext(Dispatchers.IO) {
                 if (source.type == 3) spiderCall(source, method, args) else httpCall(source, method, args)
             }

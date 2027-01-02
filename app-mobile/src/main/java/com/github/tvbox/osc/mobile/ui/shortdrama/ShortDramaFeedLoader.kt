@@ -37,8 +37,10 @@ internal class ShortDramaFeedLoader(
     private val loadCategory: suspend (String, String, Int) -> DramaPage,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val random: Random = Random.Default,
-    private val requestTimeoutMs: Long = 12_000,
-    private val batchTimeoutMs: Long = 20_000,
+    // 冷启动本地脚本源初始化本身最长可达30秒，推荐还要 home+category 两轮，
+    // 旧的12秒请求上限会在源还没就绪时先把推荐判死、只剩未能加载。
+    private val requestTimeoutMs: Long = 35_000,
+    private val batchTimeoutMs: Long = 45_000,
 ) {
     private class Cursor(val sourceKey: String) {
         var home: DramaHome? = null
@@ -53,6 +55,9 @@ internal class ShortDramaFeedLoader(
         val hasMore: Boolean get() = home == null || pending.isNotEmpty() || categories.any { it.id !in exhausted }
     }
 
+    /** 最近一次失败原因，空推荐时带给界面，别只剩一句未能加载无从下手。 */
+    var lastFailure: String = ""
+        private set
     private val cursors = sourceKeys.distinct().map(::Cursor)
     private val seen = mutableSetOf<String>()
     private val batchLock = Mutex()
@@ -107,7 +112,8 @@ internal class ShortDramaFeedLoader(
                             ?: throw IllegalStateException("推荐源请求超时")
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (_: Exception) {
+                    } catch (failure: Exception) {
+                        lastFailure = failure.message.orEmpty()
                         cursor.failures = (cursor.failures + 1).coerceAtMost(4)
                         cursor.availableAt = now() + (5_000L shl cursor.failures).coerceAtMost(60_000L)
                         emptyList()
@@ -136,6 +142,11 @@ internal class ShortDramaFeedLoader(
             cursor.home = it
             // 推荐流只抽短剧分类：红果等源带听书分类时全分类打乱抽取会默认抽到
             // 听书，进短剧模式先出听书。阅读分类只在剧场手动点开，不进推荐。
+            // home 什么都没返回（分类和条目都空）是源还没就绪，不是推荐已抽完：
+            // 抛出去走失败重试，别把空当成抽完钉死在未能加载。
+            if (it.categories.isEmpty() && it.items.isEmpty()) {
+                throw IllegalStateException("源未返回短剧分类")
+            }
             val declared = it.categories.distinctBy { category -> category.id }
             val dramaOnly = declared.filterNot(::isReadingDramaCategory)
             cursor.categories = (dramaOnly.ifEmpty { declared }).shuffled(random)

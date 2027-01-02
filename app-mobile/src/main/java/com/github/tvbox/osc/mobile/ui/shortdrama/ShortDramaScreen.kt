@@ -140,7 +140,9 @@ fun ShortDramaScreen(active: Boolean, onExit: () -> Unit, onOpenApi: () -> Unit)
             }
         }
     }
-    LaunchedEffect(Unit) { NodeUiEvents.sitesMerged.collect { vm.syncSources(force = true) } }
+    // 站源合并事件只做签名比对：短剧源没变就不刷新，别把正在加载的推荐流
+    // 反复取消重来（冷启动接口刷新时最容易把首次加载打断到未能加载）。
+    LaunchedEffect(Unit) { NodeUiEvents.sitesMerged.collect { vm.syncSources() } }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, _ -> resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
         lifecycle.addObserver(observer)

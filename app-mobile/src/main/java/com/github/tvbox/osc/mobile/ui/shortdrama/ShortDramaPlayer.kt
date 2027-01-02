@@ -393,7 +393,7 @@ fun ShortDramaPlayer(
             val decoder = pool.acquire(DramaDecoderKey(owner, requestSource, requestEpisode), foreground = !preloadOnly) {
                 DramaDecoder(context, play, feedMode, resumePositions[requestEpisode] ?: if (refresh == 0 && requestEpisode == initialEpisode && !feedMode)
                     ShortDramaRepository.progress(sourceKey, detail.item.id)?.takeIf { it.sourceIndex == requestSource && it.episodeIndex == requestEpisode }?.positionMs ?: 0 else 0,
-                    resolutionId = episode.url)
+                    resolutionId = episode.url, useSurfaceView = !feedMode)
             } ?: return@LaunchedEffect
             decoders[requestEpisode] = decoder
             activeDecoder = decoder
@@ -493,7 +493,7 @@ fun ShortDramaPlayer(
             if (!activeNow || !preparationIntent || requestSource != sourceIndex || requestCurrent != currentIndex ||
                 requestDecoder !== activeDecoder || requestDecoder?.released != false || latestPredictedIndex != next) return@LaunchedEffect
             pool.acquire(DramaDecoderKey(owner, requestSource, next), foreground = false) {
-                DramaDecoder(context, resolved, false, resumePositions[next] ?: 0, resolutionId = episode.url)
+                DramaDecoder(context, resolved, false, resumePositions[next] ?: 0, resolutionId = episode.url, useSurfaceView = true)
             }?.let { decoders[next] = it }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { /* Current episode remains usable if its successor cannot preload. */ }
@@ -575,7 +575,7 @@ fun ShortDramaPlayer(
             DramaDecoder(
                 context,
                 base.copy(url = quality.url, headers = base.headers + quality.headers, quality = quality.name),
-                false, seek, resolutionId = quality.url,
+                false, seek, resolutionId = quality.url, useSurfaceView = true,
             )
         } ?: return
         decoders[requestEpisode] = next

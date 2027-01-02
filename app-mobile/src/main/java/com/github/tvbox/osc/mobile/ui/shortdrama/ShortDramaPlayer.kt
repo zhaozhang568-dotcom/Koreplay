@@ -185,8 +185,9 @@ fun ShortDramaPlayer(
     var fullscreen by remember(detail) { mutableStateOf(false) }
     var locked by remember(detail) { mutableStateOf(false) }
     var lifecycleResumed by remember { mutableStateOf(lifecycle.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
-    // 与主播放器共用后台/小窗开关：后台播放或自动小窗开着时，切后台/进小窗不暂停、不释放解码器
-    val keepBackground = !feedMode && (PlaybackPrefs.backgroundPlay || PlaybackPrefs.autoPip)
+    // 与主播放器共用后台/小窗开关：后台播放或自动小窗开着时，切后台/进小窗不暂停、不释放解码器；
+    // 顶栏手动点进小窗也算——不然 lifecycleResumed 一落、prepareNow 变假，解码器当场被释放，小窗画面冻住
+    val keepBackground = !feedMode && (PlaybackPrefs.backgroundPlay || PlaybackPrefs.autoPip || PipController.inPip)
     val prepareNow = prepare && (lifecycleResumed || keepBackground)
     val preparationIntent by rememberUpdatedState(prepareNow)
     val speculativeIntent by rememberUpdatedState(preloadOnly)

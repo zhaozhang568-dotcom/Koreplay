@@ -1,11 +1,15 @@
 package com.github.tvbox.osc.mobile.ui.shortdrama
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.Surface
+import android.view.TextureView
+import android.view.View
 import android.view.ViewGroup
 import androidx.compose.runtime.*
 import com.github.tvbox.osc.mobile.data.shortdrama.DramaPlay
@@ -14,8 +18,8 @@ import xyz.doikki.videoplayer.player.AbstractPlayer
 import xyz.doikki.videoplayer.player.PlayerFactory
 import xyz.doikki.videoplayer.player.VideoView
 import xyz.doikki.videoplayer.render.IRenderView
+import xyz.doikki.videoplayer.render.MeasureHelper
 import xyz.doikki.videoplayer.render.RenderViewFactory
-import xyz.doikki.videoplayer.render.TextureRenderView
 
 internal data class DramaDecoderKey(val owner: Any, val source: Int, val episode: Int)
 internal class DramaPlaybackPool {
@@ -239,16 +243,87 @@ internal class DramaDecoder(
         (view.parent as? ViewGroup)?.removeView(view)
     }
 
-    /** 只关心"这块画布上出现过画面"，用来决定封面什么时候让位 */
-    private inner class FrameRenderView(context: Context) : TextureRenderView(context) {
-        override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-            super.onSurfaceTextureAvailable(surface, width, height)
-            // 已经出过画的画布重新挂上来时保留上一帧，只有还没出画才需要露封面
-            if (!released && !firstFrame) frameShown = false
+    /**
+     * 短剧画布：与主播放器 SurfaceView 同一套摘挂语义。
+     * 切后台、切集翻页、全屏进出都会销毁/重建 SurfaceTexture；旧实现把已销毁的
+     * SurfaceTexture 留着复用、重挂时又不重新把 Surface 交给播放器，解码器就往
+     * 一块没人消费的画布里出帧——有声音、卡封面、画面冻住。这里销毁时摘掉
+     * 播放器 Surface 并交还系统释放，重挂时用新 SurfaceTexture 重新接上，
+     * 正在播的顺手再 start 一下把首帧顶出来；frameShown 只认当前这块画布
+     * 真正更新过，封面才让位。
+     */
+    private inner class FrameRenderView(context: Context) :
+        TextureView(context), IRenderView, TextureView.SurfaceTextureListener {
+        private val measureHelper = MeasureHelper()
+        private var player: AbstractPlayer? = null
+        private var surface: Surface? = null
+
+        init { surfaceTextureListener = this }
+
+        override fun attachToPlayer(player: AbstractPlayer) {
+            this.player = player
+            surface?.let { player.setSurface(it) }
         }
 
-        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
-            super.onSurfaceTextureUpdated(surface)
+        override fun setVideoSize(videoWidth: Int, videoHeight: Int) {
+            if (videoWidth > 0 && videoHeight > 0) {
+                measureHelper.setVideoSize(videoWidth, videoHeight)
+                requestLayout()
+            }
+        }
+
+        override fun setVideoRotation(degree: Int) {
+            measureHelper.setVideoRotation(degree)
+            rotation = degree.toFloat()
+        }
+
+        override fun setScaleType(scaleType: Int) {
+            measureHelper.setScreenScale(scaleType)
+            requestLayout()
+        }
+
+        override fun getView(): View = this
+
+        override fun doScreenShot(): Bitmap? = bitmap
+
+        override fun release() {
+            player?.setSurface(null)
+            player = null
+            surface?.release()
+            surface = null
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val size = measureHelper.doMeasure(widthMeasureSpec, heightMeasureSpec)
+            setMeasuredDimension(size[0], size[1])
+        }
+
+        override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+            if (!released) frameShown = false
+            surface?.release()
+            val next = Surface(surfaceTexture)
+            surface = next
+            player?.let {
+                it.setSurfaceSize(width, height)
+                it.setSurface(next)
+            }
+            // 切集/回前台/退全屏后画布是新的：正在播的把帧顶到新画布上，别只出声不出画
+            if (!released && wanted && !pausedByUser) view.start()
+        }
+
+        override fun onSurfaceTextureSizeChanged(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+            player?.setSurfaceSize(width, height)
+        }
+
+        override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
+            if (!released) frameShown = false
+            player?.setSurface(null)
+            surface?.release()
+            surface = null
+            return true
+        }
+
+        override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
             if (!released && !frameShown) frameShown = true
         }
     }

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "name": "影视车插件市场",
-  "description": "影视车自己的插件市场。内嵌插件随本体更新，也可在此单独下载安装修复；小说、漫画、听书、SSH 管理、网页、代理、计算器为单独插件，自己选择装不装，一键下载安装。未签插件仍可在插件管理里手动安装。",
-  "updatedAt": "2026-12-28T19:51:04Z",
+  "description": "影视车自己的插件市场。内嵌插件随本体更新，也可在此单独下载安装修复；离线下载、小说、漫画、听书、SSH 管理、网页、代理、计算器为单独插件，自己选择装不装，一键下载安装。未签插件仍可在插件管理里手动安装。",
+  "updatedAt": "2027-01-02T04:02:50Z",
   "mirrors": [
     {
       "name": "GH Proxy · com",
@@ -19,11 +19,11 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/ui-arm64-v8a.koreplugin",
-          "size": 6710041,
-          "sha256": "ec51af7046b06c1a95618d1511ce80967df48437fe8c5375de0f9ced99cbb265",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/ui-arm64-v8a.koreplugin",
+          "size": 7064686,
+          "sha256": "ed80be96302a09815a606022a85811eddfeb5341c80b8e64a9755d994d896968",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
@@ -38,11 +38,11 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/media3-arm64-v8a.koreplugin",
-          "size": 14883344,
-          "sha256": "53a38ee676133a2cd954b7be155951b48a00606126102d7e70bb816d330a9299",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/media3-arm64-v8a.koreplugin",
+          "size": 15099232,
+          "sha256": "c5c8287132cd25fa607bff0d5ffb58bc6d7280a7731e71be01f1fdd7de7bdb24",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
@@ -57,11 +57,11 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/ijk-arm64-v8a.koreplugin",
-          "size": 6467510,
-          "sha256": "2cda1414944aa30a93f893a0b73f7cd795401e97432447a621ad37bc7446ba7f",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/ijk-arm64-v8a.koreplugin",
+          "size": 6252235,
+          "sha256": "a969b0efbb64f112b733489d6098ae157e07067b991357a5a3495e06dd4873c4",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
@@ -76,11 +76,11 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/node-arm64-v8a.koreplugin",
-          "size": 37244972,
-          "sha256": "3938d6c55a65cc4d0f25bb67d077ceb72694c9eb3591affd20c11c971345a87f",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/node-arm64-v8a.koreplugin",
+          "size": 37244919,
+          "sha256": "b3bbac7ea04a6b884ef02112d495c15218b05bbdd8a66967129916a282049d91",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
@@ -95,11 +95,11 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/nodeprojects-arm64-v8a.koreplugin",
-          "size": 227039,
-          "sha256": "ad23472e2e8ee34c34e1d41c3ee8938b0217c4a3bb1a0bc8fe04eef295a0f574",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/nodeprojects-arm64-v8a.koreplugin",
+          "size": 233799,
+          "sha256": "0cbb09f262c2692f8e2fa57caeb6ee36dee41a88090e0749013de111db50106d",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
@@ -114,11 +114,11 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/python-arm64-v8a.koreplugin",
-          "size": 12947930,
-          "sha256": "b09eaf925bbc6707ffb60c570a5a62cc11aa978061eba5ed4be2606587674e9b",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/python-arm64-v8a.koreplugin",
+          "size": 12948097,
+          "sha256": "54d2b70c0fbb635b6535f19200cd6f33314ffd1ddc372f050a64a29ee8d5f029",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
@@ -133,11 +133,11 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/java-arm64-v8a.koreplugin",
-          "size": 15311,
-          "sha256": "28867b00ec99d3521782a0fd010c78c08b47f24a9848ed3ec86824f2310c0ff2",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/java-arm64-v8a.koreplugin",
+          "size": 15307,
+          "sha256": "f730e69aee2336603425ffe9e3e3daaf53ea1b6b349b179237bf8b96eb353da6",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
@@ -152,11 +152,30 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/quickjs-arm64-v8a.koreplugin",
-          "size": 931572,
-          "sha256": "05c65897430c9ad3a29d9d9ba026e67978336e2e8eb45ddc5cd30b38c1590925",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/quickjs-arm64-v8a.koreplugin",
+          "size": 931570,
+          "sha256": "a65a686539e8b3607059d34ec6a0b343eb135dbe19b8265954b3e4cec81b6072",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
+          "minSdk": 26,
+          "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
+        }
+      ]
+    },
+    {
+      "id": "download",
+      "name": "离线下载",
+      "kind": "plugin",
+      "description": "按剧集和画质缓存视频，支持多任务并发、多线程加速、断点续传、边下边播与空间管理，下载可存公共目录 Movies/Yingshiche。",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "abi": "arm64-v8a",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/download-arm64-v8a.koreplugin",
+          "size": 221728,
+          "sha256": "794ddb857e45457e03fa9dc2bd93624e6f99e9c776b758d0ed113b0ee473de0e",
+          "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
@@ -171,11 +190,11 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/zhuiju-arm64-v8a.koreplugin",
-          "size": 637156,
-          "sha256": "82317a48d4342eb9df15d8321833681b019d2bca074709cf3c088684b1c09e79",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/zhuiju-arm64-v8a.koreplugin",
+          "size": 658801,
+          "sha256": "5b8ba179345c67399792108e9a076c08a52aa955a4aa8d8cbd533fdb718fea63",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
@@ -190,11 +209,11 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/novel-arm64-v8a.koreplugin",
-          "size": 250442,
-          "sha256": "35290875b89df4031954432047990813de29a1dd4d67b1c31f7a1f6b282cd745",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/novel-arm64-v8a.koreplugin",
+          "size": 252978,
+          "sha256": "8f394bc7d1e6946a8fc85c93befd9180ffb174df35a13e8e9b686f18da35417b",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
@@ -209,11 +228,11 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/comic-arm64-v8a.koreplugin",
-          "size": 213037,
-          "sha256": "98806a2f86df3f2f03a4f7bd748c72fc8a497bb74efb498615be27f90044182e",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/comic-arm64-v8a.koreplugin",
+          "size": 216676,
+          "sha256": "c206f6fc939632cafdc26196a5d028461e2533063440bf7b8aa41dfe5b595703",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
@@ -228,11 +247,11 @@
         {
           "version": "1.0.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/audio-arm64-v8a.koreplugin",
-          "size": 190085,
-          "sha256": "30242d2dfbc2d80126c09d3ad7c23d628e1b7ce4c91b0b4bfa511ca61e242166",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/audio-arm64-v8a.koreplugin",
+          "size": 194295,
+          "sha256": "0e7389b220ac3ee99bf9f68be0f3bfd39252354d13169dd90f569d7f14142f62",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
@@ -247,11 +266,11 @@
         {
           "version": "1.1.1",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/demo-arm64-v8a.koreplugin",
-          "size": 29340,
-          "sha256": "a85c5d9b0a0dd06ce5829bba65fdfd54ba4cfef27f405504bd8a067163132895",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/demo-arm64-v8a.koreplugin",
+          "size": 29342,
+          "sha256": "7c523f950f211ba690a1650b60b51b979ce2ff8ca5ed21d941da05abae6e341a",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
@@ -266,11 +285,11 @@
         {
           "version": "0.3.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/ssh-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/ssh-arm64-v8a.koreplugin",
           "size": 528783,
-          "sha256": "9646743b6a1f299e1b9149b24188abfa47361b3517dc740a5381485c612979f5",
+          "sha256": "2b29288b47a0385e2505c40d6f87e63a17bfd8ef33aadcab48de53c32dab038c",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
@@ -285,11 +304,11 @@
         {
           "version": "1.0.6",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/webpages-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/webpages-arm64-v8a.koreplugin",
           "size": 101223,
-          "sha256": "4c9c388ee14e44f8ddbacec6380c954242be9c15cb274d8de32eb653d5c45c3c",
+          "sha256": "37c4eeea953a39902bbe8320fb6f21a2c1a901056960e22381d77bcc46b82527",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }
@@ -304,11 +323,11 @@
         {
           "version": "0.1.0",
           "abi": "arm64-v8a",
-          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-4/proxy-arm64-v8a.koreplugin",
+          "url": "https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases/download/plugins-5/proxy-arm64-v8a.koreplugin",
           "size": 22328,
-          "sha256": "2d184f975ee7be270787ee7629d562fa9bf533ecb8df286ec6efb01aa6cdba5a",
+          "sha256": "007634a3eb7aa225d622d8be36eadbc888e004695ce96ef1df41a41810d25915",
           "notes": "影视车插件包，CI 编译发布；未签包同在发布页可手动安装。",
-          "publishedAt": "2026-12-28T19:51:04Z",
+          "publishedAt": "2027-01-02T04:02:50Z",
           "minSdk": 26,
           "guardSha256": "5f80365d719f551fbfcdce39cbf944047db4834bee66a0761a0cf6993db6b38a"
         }

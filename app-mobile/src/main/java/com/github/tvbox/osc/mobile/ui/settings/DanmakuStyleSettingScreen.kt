@@ -93,10 +93,10 @@ private fun DanmakuShellGroup(onScanDone: () -> Unit = {}) {
     }
     DisposableEffect(Unit) { onDispose { save() } }
 
-    SettingsGroup("影视车弹幕", footer = "弹幕降级链（播放自动加载与手动搜索一致）：① 此处填写的壳子弹幕地址（不预置，没填就是空）→ ② 接口自带弹幕地址 → ③ 下方「LogVar 弹幕地址」列表的第一个。前一处连不上、超时或没结果就自动试下一处；三处都没有则不启用弹幕服务。电视上点扫码输入先选壳子弹幕地址或 LogVar 地址，再用手机扫码填地址推送。") {
+    SettingsGroup("影视车弹幕", footer = "弹幕降级链（播放自动加载与手动搜索一致）：① 下方「LogVar 弹幕地址」列表的第一个 → ② 此处填写的壳子弹幕地址（不预置，没填就是空）→ ③ 接口自带弹幕地址。前一处连不上、超时或没结果就自动试下一处；三处都没有则不启用弹幕服务。电视上点扫码输入先选壳子弹幕地址或 LogVar 地址，再用手机扫码填地址推送。") {
         SettingsRow(
             title = "影视车弹幕地址",
-            subtitle = "降级链①影视车填的 → ②接口自带 → ③下方新建第一个，连不上自动试下一处",
+            subtitle = "降级链①下方 LogVar 第一个 → ②影视车填的 → ③接口自带，连不上自动试下一处",
             icon = Icons.Rounded.Subtitles,
             iconColor = SettingsTint.Pink,
             trailing = {

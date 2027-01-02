@@ -188,7 +188,7 @@ fun DailySplashOverlay(progress: Float, onSkip: () -> Unit) {
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val cx = size.width / 2f
-            val cy = size.height * 0.42f
+            val cy = size.height * 0.36f
             val breathe = 0.5f + 0.5f * sin(phase * 2f * PI.toFloat())
             // 中央呼吸光晕 + 双轨道环（衬原 Logo，不遮挡）
             // 粉蓝双色光晕衬原 Logo：左粉右蓝交叠，不遮挡原图
@@ -239,7 +239,7 @@ fun DailySplashOverlay(progress: Float, onSkip: () -> Unit) {
             }
             // 底部光波
             repeat(3) { row ->
-                val baseY = size.height * (0.86f + row * 0.04f)
+                val baseY = size.height * (0.79f + row * 0.04f)
                 repeat(9) { i ->
                     val x = size.width * (i / 8f) + sin(phase * 2f * PI.toFloat() + i + row) * 8f
                     drawArc(
@@ -253,15 +253,15 @@ fun DailySplashOverlay(progress: Float, onSkip: () -> Unit) {
                 }
             }
         }
-        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 148.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("好片开场", color = Color.White.copy(alpha = enter), fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Text("即刻启程 · 精彩相伴", color = Color.White.copy(alpha = 0.85f * enter), fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
         }
         // 机器人默认原形象右下角探头（平时不加配饰、不改形象）
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 54.dp).size(104.dp)) {
+        Box(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 110.dp).size(104.dp)) {
             AiMascot(Modifier.fillMaxSize(), waving = true)
         }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 28.dp, vertical = 22.dp)) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 28.dp, end = 28.dp, bottom = 78.dp)) {
             LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)), color = Color(0xFFFFD54F), trackColor = Color.White.copy(alpha = 0.25f))
             Text("点按跳过", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, modifier = Modifier.align(Alignment.End).padding(top = 6.dp))
         }
@@ -287,8 +287,8 @@ fun FestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> U
     ) {
         Canvas(Modifier.fillMaxSize()) {
             // 中央光晕（衬原 Logo，不遮挡）
-            drawCircle(theme.glow.copy(alpha = 0.20f + 0.05f * sin(phase * 2f * PI.toFloat())), radius = size.minDimension * 0.34f, center = Offset(size.width / 2f, size.height * 0.42f))
-            drawCircle(theme.glow.copy(alpha = 0.10f), radius = size.minDimension * 0.46f, center = Offset(size.width / 2f, size.height * 0.42f))
+            drawCircle(theme.glow.copy(alpha = 0.20f + 0.05f * sin(phase * 2f * PI.toFloat())), radius = size.minDimension * 0.34f, center = Offset(size.width / 2f, size.height * 0.36f))
+            drawCircle(theme.glow.copy(alpha = 0.10f), radius = size.minDimension * 0.46f, center = Offset(size.width / 2f, size.height * 0.36f))
             if (theme.kind == FestivalKind.MID_AUTUMN) {
                 drawCircle(Color(0xFFFFF8E1), radius = size.minDimension * 0.11f, center = Offset(size.width * 0.78f, size.height * 0.16f))
                 drawCircle(theme.glow.copy(alpha = 0.25f), radius = size.minDimension * 0.16f, center = Offset(size.width * 0.78f, size.height * 0.16f))
@@ -432,12 +432,12 @@ fun FestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> U
                 }
             }
         }
-        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 148.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(theme.greeting, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
             Text(theme.subtitle, color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
         }
         // 机器人原形象右下角探头 + 节日配饰牌
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 54.dp).size(104.dp)) {
+        Box(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 110.dp).size(104.dp)) {
             AiMascot(Modifier.fillMaxSize(), waving = true)
             FestivalRobotAccessory(theme)
             Box(
@@ -445,7 +445,7 @@ fun FestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> U
                 contentAlignment = Alignment.Center,
             ) { Text(theme.accessory, color = theme.secondary, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
         }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 28.dp, vertical = 22.dp)) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 28.dp, end = 28.dp, bottom = 78.dp)) {
             LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)), color = theme.secondary, trackColor = Color.White.copy(alpha = 0.25f))
             Text("点按跳过", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, modifier = Modifier.align(Alignment.End).padding(top = 6.dp))
         }

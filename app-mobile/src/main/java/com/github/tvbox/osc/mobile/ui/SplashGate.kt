@@ -12,6 +12,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -96,7 +97,8 @@ fun SplashGate(content: @Composable () -> Unit) {
                         Image(
                             bitmap = it.asImageBitmap(),
                             contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
+                            // 整体上移：原 Logo 随原启动图上移 56dp，与文案/机器人/进度同步（TV 不动）
+                            modifier = Modifier.fillMaxSize().offset(y = (-56).dp),
                             contentScale = ContentScale.Crop,
                         )
                     }

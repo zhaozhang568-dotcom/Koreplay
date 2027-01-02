@@ -94,7 +94,6 @@ import com.github.tvbox.osc.mobile.extension.MobileExtensions
 import com.github.tvbox.osc.mobile.extension.SettingsEntry
 import com.github.tvbox.osc.mobile.plugins.PluginPackageInstaller
 import com.github.tvbox.osc.mobile.tmdb.TmdbApi
-import com.github.tvbox.osc.mobile.ui.FestivalSplashPrefs
 import com.github.tvbox.osc.mobile.ui.Page
 import com.github.tvbox.osc.mobile.ui.adaptive.NavigationScrollToTop
 import com.github.tvbox.osc.mobile.ui.adaptive.bottomNavClearance
@@ -300,19 +299,6 @@ internal fun SettingsScreen(
         "个性化" to buildList {
             add(page("主题与外观", Icons.Rounded.Palette, SettingsTint.Purple, Page.ThemeSetting,
                 value = themeSubtitle(themeConfig), keywords = "界面 皮肤"))
-            // 个性化启动页在设置「个性化」组单独露一行（手机独有，TV 启动视频不变、不加此行）；
-            // 点进去直达「主题与外观」里的个性化启动页组（开关 + 平时/14 节日预览），
-            // 不再埋在主题页里让用户找不到入口。合上游/重构设置菜单时勿删此行。
-            if (!tvMode) add(custom("个性化启动页", Icons.Rounded.SmartToy, SettingsTint.Amber,
-                value = when {
-                    FestivalSplashPrefs.dailyEnabled() && FestivalSplashPrefs.enabled() -> "平时 · 14 个节日"
-                    FestivalSplashPrefs.enabled() -> "节日主题"
-                    FestivalSplashPrefs.dailyEnabled() -> "平时启动图"
-                    else -> "已关闭"
-                },
-                keywords = "启动页 启动图 节日启动页 平时启动图 预览启动页") {
-                onOpenPage(Page.ThemeSetting, SettingsSearchLocation("个性化启动页"))
-            })
             // TV 砍独立「首页DIY」入口，首页布局合并进「主题与外观」；手机保留完整 DIY
             if (!tvMode) add(page("首页DIY", Icons.Rounded.DashboardCustomize, SettingsTint.Pink, Page.RfwTheme,
                 keywords = "首页布局 首页主题"))

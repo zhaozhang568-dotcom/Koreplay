@@ -223,6 +223,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.outlined.CardGiftcard
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.tvbox.osc.mobile.plugins.vpm.VpmEvents
 import com.github.tvbox.osc.mobile.plugins.vpm.VpmMenu
@@ -260,10 +265,13 @@ private class Tab private constructor(
         val Music = Tab("music", "音乐", Icons.Outlined.MusicNote, Icons.Rounded.MusicNote, 27)
         val Channel = Tab("channel", "频道", Icons.Outlined.LiveTv, Icons.Rounded.LiveTv, 30)
         val ShortDrama = Tab("shortDrama", "短剧", Icons.Outlined.Movie, Icons.Rounded.Movie, 40)
+        val BlindBox = Tab("blindBox", "盲盒", Icons.Outlined.CardGiftcard, Icons.Rounded.CardGiftcard, 45)
+        /** 经典底栏「更多」伪入口：盲盒默认收在这里，不进 Tab.all */
+        val More = Tab("__more", "更多", Icons.Rounded.MoreHoriz, Icons.Rounded.MoreHoriz, 99)
         val Settings = Tab("settings", "设置", Icons.Outlined.Settings, Icons.Rounded.Settings, 100)
         /** VPM「扩展」页标识：不进底栏、设置页也不单列入口，VPM 只从插件管理顶部「VPM 模块」进。 */
         val Extensions = Tab("vpmExtensions", "扩展", Icons.Rounded.Extension, Icons.Rounded.Extension, 50)
-        private val builtins = listOf(Home, Emby, Music, Channel, ShortDrama, Settings) // AI 不进底栏，从设置/AI助手进；VPM 扩展也不进底栏，只从插件管理顶部进
+        private val builtins = listOf(Home, Emby, Music, Channel, ShortDrama, BlindBox, Settings) // AI 不进底栏，从设置/AI助手进；VPM 扩展也不进底栏，只从插件管理顶部进
 
         fun of(tab: com.github.tvbox.osc.mobile.extension.NavTab) =
             Tab("ext:" + tab.id, tab.label, tab.icon, tab.activeIcon, tab.order, tab)
@@ -2122,6 +2130,13 @@ fun MobileRoot() {
                                 active = tab == Tab.ShortDrama && page == Page.Tabs && !showApiPicker && tmdbStack.isEmpty(),
                                 onExit = { tab = Tab.Home },
                                 onOpenApi = { showApiPicker = true },
+                            )
+
+                            Tab.BlindBox -> com.github.tvbox.osc.mobile.ui.blindbox.BlindBoxScreen(
+                                homeState = homeState,
+                                bottomPadding = (bottomInset ?: (systemBottom + 76.dp)) + 8.dp,
+                                onOpenDetail = { item -> openVodItem(item) },
+                                onEnsureSections = homeVm::ensureSections,
                             )
 
                             Tab.Settings -> SettingsScreen(
@@ -4411,6 +4426,10 @@ private fun BottomNavBar(
 ) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
+    // 盲盒默认收进「更多」，经典底栏不直接摆
+    val directEntries = entries.filter { it.key != "blindBox" }
+    val moreEntries = entries.filter { it.key == "blindBox" }
+    var moreOpen by remember { mutableStateOf(false) }
     val themeConfig = com.github.tvbox.osc.mobile.ui.theme.LocalThemeConfig.current
     if (themeConfig.uiStyle == com.github.tvbox.osc.mobile.ui.theme.UiStyle.MODERN) {
         ModernLiquidNavBar(hazeState, current, entries, themeConfig.navLabels, onSelect, modifier)
@@ -4462,7 +4481,7 @@ private fun BottomNavBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // 扩展 tab 按扩展自己的条件显示
-                entries.forEach { entry ->
+                directEntries.forEach { entry ->
                     val selected = entry == current
                     val tint = if (selected) scheme.primary else inactiveTint
                     Column(
@@ -4494,6 +4513,34 @@ private fun BottomNavBar(
                         }
                     }
                 }
+                if (moreEntries.isNotEmpty()) {
+                    val selected = current.key == "blindBox"
+                    val tint = if (selected) scheme.primary else inactiveTint
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        Column(
+                            Modifier.fillMaxSize().clickable(interactionSource = interaction, indication = null) { moreOpen = true },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(Icons.Rounded.MoreHoriz, contentDescription = "更多", tint = tint, modifier = Modifier.size(22.dp))
+                            if (themeConfig.navLabels) {
+                                Spacer(Modifier.height(5.dp))
+                                Text("更多", fontSize = 10.sp, lineHeight = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = tint)
+                            }
+                        }
+                        DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+                            moreEntries.forEach { entry ->
+                                DropdownMenuItem(
+                                    text = { Text(entry.label) },
+                                    leadingIcon = { Icon(entry.activeIcon, contentDescription = null) },
+                                    onClick = { moreOpen = false; onSelect(entry) },
+                                )
+                            }
+                        }
+                    }
+                }
+
             }
         }
     }
@@ -4520,7 +4567,12 @@ private fun ModernLiquidNavBar(
     val accent = if (glassLight) tones.light else tones.dark
     val idle = if (glassLight) Color.Black.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.7f)
     val shape = RoundedCornerShape(50)
-    val selectedIndex = entries.indexOf(current).coerceAtLeast(0)
+    val directEntries = entries.filter { it.key != "blindBox" }
+    val moreEntries = entries.filter { it.key == "blindBox" }
+    val displayEntries = if (moreEntries.isEmpty()) directEntries else directEntries + Tab.More
+    var moreOpen by remember { mutableStateOf(false) }
+    val selectedIndex = if (current.key == "blindBox") displayEntries.lastIndex
+        else displayEntries.indexOf(current).coerceAtLeast(0)
 
     com.github.tvbox.osc.mobile.ui.glass.LiquidGlass(
         hazeState = hazeState,
@@ -4539,7 +4591,7 @@ private fun ModernLiquidNavBar(
     ) {
         // 高光描边由 LiquidGlass 画；内部留 4 给镜片
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp)) {
-            val itemWidth = maxWidth / entries.size.coerceAtLeast(1)
+            val itemWidth = maxWidth / displayEntries.size.coerceAtLeast(1)
             val lensX by androidx.compose.animation.core.animateDpAsState(
                 itemWidth * selectedIndex,
                 androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 380f),
@@ -4555,16 +4607,30 @@ private fun ModernLiquidNavBar(
                     .border(0.6.dp, Color.White.copy(alpha = if (glassLight) 0.6f else 0.16f), shape),
             )
             Row(Modifier.fillMaxSize()) {
-                entries.forEach { entry ->
-                    val selected = entry == current
-                    LiquidNavItem(
-                        entry = entry,
-                        selected = selected,
-                        tint = if (selected) accent else idle,
-                        showLabel = showLabels,
-                        onClick = { onSelect(entry) },
-                        modifier = Modifier.weight(1f),
-                    )
+                displayEntries.forEach { entry ->
+                    val isMore = entry.key == "__more"
+                    val selected = if (isMore) current.key == "blindBox" else entry == current
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        LiquidNavItem(
+                            entry = entry,
+                            selected = selected,
+                            tint = if (selected) accent else idle,
+                            showLabel = showLabels,
+                            onClick = { if (isMore) moreOpen = true else onSelect(entry) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (isMore) {
+                            DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+                                moreEntries.forEach { moreEntry ->
+                                    DropdownMenuItem(
+                                        text = { Text(moreEntry.label) },
+                                        leadingIcon = { Icon(moreEntry.activeIcon, contentDescription = null) },
+                                        onClick = { moreOpen = false; onSelect(moreEntry) },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -4613,6 +4679,9 @@ private fun SideNavRail(
         .width(NavRailWidth - 18.dp)
         .shadow(16.dp, shape, ambientColor = Color.Black.copy(alpha = 0.12f), spotColor = Color.Black.copy(alpha = 0.2f))
 
+    val directEntries = entries.filter { it.key != "blindBox" }
+    val moreEntries = entries.filter { it.key == "blindBox" }
+    var moreOpen by remember { mutableStateOf(false) }
     val items: @Composable () -> Unit = {
         Column(
             Modifier
@@ -4621,7 +4690,7 @@ private fun SideNavRail(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            entries.forEach { entry ->
+            directEntries.forEach { entry ->
                 val selected = entry == current
                 val tint = if (selected) accent else idle
                 Column(
@@ -4683,6 +4752,38 @@ private fun SideNavRail(
             modifier = railModifier,
         ) {
             Box(Modifier.border(1.dp, scheme.outlineVariant, shape)) { items() }
+            if (moreEntries.isNotEmpty()) {
+                val selected = current.key == "blindBox"
+                Box(Modifier.fillMaxWidth()) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(if (modern) 22.dp else 16.dp))
+                            .background(if (selected) accent.copy(alpha = if (glassLight) 0.14f else 0.22f) else Color.Transparent)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { moreOpen = true }
+                            .padding(vertical = if (showLabels) 8.dp else 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(Icons.Rounded.MoreHoriz, contentDescription = "更多",
+                            tint = if (selected) accent else idle, modifier = Modifier.size(22.dp))
+                        if (showLabels) {
+                            Text("更多", fontSize = 10.sp, lineHeight = 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) accent else idle, modifier = Modifier.padding(top = 3.dp))
+                        }
+                    }
+                    DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+                        moreEntries.forEach { entry ->
+                            DropdownMenuItem(
+                                text = { Text(entry.label) },
+                                leadingIcon = { Icon(entry.activeIcon, contentDescription = null) },
+                                onClick = { moreOpen = false; onSelect(entry) },
+                            )
+                        }
+                    }
+                }
+            }
+
         }
     }
 }

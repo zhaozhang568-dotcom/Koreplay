@@ -1,284 +1,357 @@
 package com.github.tvbox.osc.mobile.ui.theme
 
-enum class NavLayout(val label: String) { FLOATING("悬浮圆角"), CAPSULE("悬浮胶囊"), DOCKED("贴底通栏"), ISLANDS("分离按钮"), SPLIT("分体导航") }
-enum class NavMaterial(val label: String) { SOLID("纯色"), TRANSLUCENT("半透明"), FROSTED("磨砂"), LIQUID("液态玻璃"), GRADIENT("渐变") }
-enum class NavLabels(val label: String) { ALWAYS("始终显示"), SELECTED("仅选中显示"), NEVER("只显示图标") }
-enum class NavIconStyle(val label: String) { ADAPTIVE("选中实心"), OUTLINED("始终线框"), FILLED("始终实心") }
-enum class NavIndicator(val label: String) { LENS("滑动镜片"), PILL("胶囊"), CIRCLE("圆形"), LINE("下划线"), DOT("圆点"), NONE("仅颜色") }
-enum class NavPosition(val label: String) { AUTO("自动适配"), BOTTOM("始终底部"), SIDE("始终侧栏") }
-enum class NavAlignment(val label: String) { CENTER("居中"), START("靠左"), END("靠右") }
-enum class NavColorMode(val label: String) { THEME("跟随主题"), WALLPAPER("跟随壁纸"), CUSTOM("自定义") }
-enum class NavMotion(val label: String) { FOLLOW("跟随全局"), OFF("关闭"), SOFT("轻柔"), STANDARD("标准"), LIVELY("活泼") }
-enum class NavQuickAction(val label: String) { SEARCH("搜索"), HISTORY("历史"), FAVORITES("收藏"), PUSH("推送") }
+import androidx.compose.ui.graphics.Color
+import com.github.tvbox.osc.mobile.ui.navigation.contrastRatio
+import com.github.tvbox.osc.mobile.ui.navigation.resolveForeground
+import com.github.tvbox.osc.mobile.ui.navigation.resolveNavRawColors
+import com.google.gson.JsonParser
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
-data class NavGlass(
-    val transmission: Float = 0.65f,
-    val frost: Float = 0.45f,
-    val tintStrength: Float = 0.2f,
-    val refraction: Float = 0.55f,
-    val thickness: Float = 0.45f,
-    val edgeWidth: Float = 0.45f,
-    val highlight: Float = 0.35f,
-    val lightAngle: Int = 315,
-    val edgeLight: Float = 0.45f,
-    val dispersion: Float = 0.12f,
-    val innerShadow: Float = 0.15f,
-    val shadow: Float = 0.35f,
-    val grain: Float = 0f,
-)
-
-/** Null colors inherit the current theme; opacity is deliberately stored separately. */
-data class NavColors(
-    val background: Int? = null,
-    val gradientEnd: Int? = null,
-    val selected: Int? = null,
-    val inactive: Int? = null,
-    val selectedLabel: Int? = null,
-    val label: Int? = null,
-    val indicator: Int? = null,
-    val border: Int? = null,
-)
-
-data class NavItemOverride(val label: String = "", val icon: String = "")
-
-/** Stable IDs survive plugin updates, localization and unavailable modules. */
-data class NavigationConfig(
-    val enabled: Boolean = false,
-    val layout: NavLayout = NavLayout.CAPSULE,
-    val material: NavMaterial = NavMaterial.LIQUID,
-    val labels: NavLabels = NavLabels.ALWAYS,
-    val iconStyle: NavIconStyle = NavIconStyle.ADAPTIVE,
-    val indicator: NavIndicator = NavIndicator.LENS,
-    val position: NavPosition = NavPosition.AUTO,
-    val alignment: NavAlignment = NavAlignment.CENTER,
-    val railOnRight: Boolean = false,
-    val heightDp: Int = 60,
-    val sideMarginDp: Int = 20,
-    val bottomGapDp: Int = 8,
-    val widthPercent: Int = 100,
-    val maxWidthDp: Int = 560,
-    val cornerDp: Int = 24,
-    val railWidthDp: Int = 76,
-    val iconSizeDp: Int = 22,
-    val labelSizeSp: Int = 10,
-    val labelGapDp: Int = 3,
-    val itemGapDp: Int = 2,
-    val horizontalLabels: Boolean = false,
-    val expandSelected: Boolean = false,
-    val boldSelected: Boolean = true,
-    /**
-     * 主栏最多放几个按钮（含「更多」）。0 = 自动：屏幕摆得下就全部直接显示，摆不下才收进「更多」。
-     * 「更多」只在确实省出位置时出现，不会出现「更多」里只装一个、而它本来就放得下的情况。
-     */
-    val maxVisibleItems: Int = 0,
-    val colorMode: NavColorMode = NavColorMode.THEME,
-    val lightColors: NavColors = NavColors(),
-    val darkColors: NavColors = NavColors(),
-    val glass: NavGlass = NavGlass(),
-    val darkGlass: NavGlass? = null,
-    val gradientAngle: Int = 0,
-    val borderWidthDp: Float = 0.6f,
-    val indicatorOpacity: Float = 0.18f,
-    val indicatorInsetDp: Int = 4,
-    val indicatorBorder: Float = 0.4f,
-    val autoContrast: Boolean = true,
-    val motion: NavMotion = NavMotion.FOLLOW,
-    val haptics: Boolean = true,
-    val animateIcons: Boolean = true,
-    val swipeToSwitch: Boolean = false,
-    val hideOnScroll: Boolean = false,
-    val reselectScrollTop: Boolean = false,
-    val quickAction: NavQuickAction = NavQuickAction.SEARCH,
-    /** Optional built-in destinations are opt-in, so upgrades preserve the existing bar. */
-    val optionalItems: Set<String> = emptySet(),
-    val order: List<String> = emptyList(),
-    val hidden: Set<String> = emptySet(),
-    val overflow: Set<String> = emptySet(),
-    val itemOverrides: Map<String, NavItemOverride> = emptyMap(),
-    /** Empty follows the existing startup choice. "last" restores the last available tab. */
-    val startupKey: String = "",
-)
-
-data class SavedNavigationPreset(val id: String, val name: String, val config: NavigationConfig)
-
-const val MAX_NAVIGATION_PRESETS = 12
-private const val MAX_NAVIGATION_ITEMS = 128
-private val NavigationKey = Regex("[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}")
-
-/** Keep stored preferences portable while rejecting keys that cannot identify a destination. */
-internal fun navigationKey(value: String): String? = value.trim().takeIf { NavigationKey.matches(it) }
-
-private const val MAX_ICON_REF = 400_000
-
-/** 图标引用：空串用模块图标，mod: 借用其它入口，img: 本地图片，data: 导出时内联的图片内容 */
-internal fun navigationIconRef(value: String): String {
-    val trimmed = value.trim().take(MAX_ICON_REF)
-    return when {
-        trimmed.startsWith("mod:") || trimmed.startsWith("img:") || trimmed.startsWith("data:") -> trimmed
-        else -> navigationKey(trimmed)?.take(96).orEmpty()
+class NavigationConfigTest {
+    @Test fun oldThemesRetainTheirStyleAndHiddenLabelsWithoutEnablingCustomization() {
+        for (style in UiStyle.entries) {
+            val restored = requireNotNull(ThemeCodec.decode("""{"v":1,"accent":"#B9821A","uiStyle":"${style.name}","navLabels":false}"""))
+            assertEquals(style, restored.uiStyle)
+            assertFalse(restored.navLabels)
+            assertFalse(restored.navigation.enabled)
+            assertEquals(NavLabels.NEVER, restored.navigation.labels)
+            assertEquals(if (style == UiStyle.MODERN) NavMaterial.LIQUID else NavMaterial.FROSTED, restored.navigation.material)
+        }
     }
-}
 
-internal fun navigationName(value: String, limit: Int = 24): String {
-    val cleaned = value.take(512).replace(Regex("[\\p{Cc}\\p{Cf}]"), " ")
-        .replace(Regex("\\s+"), " ").trim()
-    val end = cleaned.offsetByCodePoints(0, minOf(limit, cleaned.codePointCount(0, cleaned.length)))
-    return cleaned.substring(0, end).trim()
-}
+    @Test fun independentShareRoundTripsEveryConfigFamilyAndDarkOverrides() {
+        val original = NavigationConfig(
+            enabled = true, layout = NavLayout.SPLIT, material = NavMaterial.GRADIENT,
+            labels = NavLabels.SELECTED, iconStyle = NavIconStyle.FILLED, indicator = NavIndicator.LINE,
+            position = NavPosition.SIDE, alignment = NavAlignment.END, railOnRight = true,
+            heightDp = 72, sideMarginDp = 24, bottomGapDp = 16, widthPercent = 86, maxWidthDp = 720,
+            cornerDp = 20, railWidthDp = 88, iconSizeDp = 26, labelSizeSp = 12, labelGapDp = 6,
+            itemGapDp = 5, horizontalLabels = true, expandSelected = true, boldSelected = false,
+            maxVisibleItems = 6, colorMode = NavColorMode.CUSTOM,
+            lightColors = NavColors(0xFFEDEDED.toInt(), 0xFFABCDEF.toInt(), 0xFF112233.toInt(), 0xFF445566.toInt(),
+                0xFF778899.toInt(), 0xFFCCDDFF.toInt(), 0xFF992211.toInt(), 0xFF445599.toInt()),
+            darkColors = NavColors(background = 0xFF020304.toInt(), selected = 0xFFAAFFFF.toInt()),
+            glass = NavGlass(.3f, .2f, .1f, .9f, .8f, .7f, .6f, 125, .4f, .1f, .25f, .75f, .04f),
+            darkGlass = NavGlass(transmission = .2f, lightAngle = 45), gradientAngle = 220,
+            borderWidthDp = 1.5f, indicatorOpacity = .7f, indicatorInsetDp = 7, indicatorBorder = 2f,
+            autoContrast = false, motion = NavMotion.LIVELY, haptics = false, animateIcons = false,
+            swipeToSwitch = true, hideOnScroll = true, reselectScrollTop = true, quickAction = NavQuickAction.PUSH,
+            order = listOf("ext:zhuiju", "home", "channel", "settings"), hidden = setOf("shortDrama"),
+            overflow = setOf("settings"), itemOverrides = mapOf("home" to NavItemOverride("我的影院", "movie")),
+            startupKey = "last",
+        )
+        val code = NavigationCodec.encode(original)
+        assertEquals(original, NavigationCodec.decode(code))
+        assertFalse(code.contains("accent"))
+        assertFalse(code.contains("navigationPresets"))
+    }
 
-private fun Float.unitOr(default: Float): Float = if (isFinite()) coerceIn(0f, 1f) else default
+    @Test fun invalidNumericValuesCannotProduceBrokenSizesOrNonFiniteEffects() {
+        val config = normalizeNavigation(NavigationConfig(
+            heightDp = Int.MIN_VALUE, sideMarginDp = Int.MAX_VALUE, bottomGapDp = -20,
+            widthPercent = 999, maxWidthDp = 1, cornerDp = -1, railWidthDp = 200,
+            iconSizeDp = 0, labelSizeSp = 80, labelGapDp = -3, itemGapDp = 200,
+            maxVisibleItems = 0, gradientAngle = Int.MAX_VALUE,
+            borderWidthDp = Float.NaN, indicatorOpacity = Float.POSITIVE_INFINITY,
+            indicatorInsetDp = -2, indicatorBorder = Float.NEGATIVE_INFINITY,
+            glass = NavGlass(transmission = Float.NaN, frost = Float.POSITIVE_INFINITY, refraction = -1f,
+                grain = 5f, lightAngle = -50), darkGlass = NavGlass(highlight = Float.NaN),
+        ))
+        assertEquals(48, config.heightDp)
+        assertEquals(64, config.sideMarginDp)
+        assertEquals(0, config.bottomGapDp)
+        assertEquals(100, config.widthPercent)
+        assertEquals(240, config.maxWidthDp)
+        assertEquals(0, config.cornerDp)
+        assertEquals(120, config.railWidthDp)
+        assertEquals(16, config.iconSizeDp)
+        assertEquals(18, config.labelSizeSp)
+        assertEquals(0, config.labelGapDp)
+        assertEquals(24, config.itemGapDp)
+        // 0 是「自动」，保持；负数归成自动，其余夹到 3..7
+        assertEquals(0, config.maxVisibleItems)
+        assertEquals(0, normalizeNavigation(NavigationConfig(maxVisibleItems = -4)).maxVisibleItems)
+        assertEquals(3, normalizeNavigation(NavigationConfig(maxVisibleItems = 1)).maxVisibleItems)
+        assertEquals(7, normalizeNavigation(NavigationConfig(maxVisibleItems = 99)).maxVisibleItems)
+        assertEquals(360, config.gradientAngle)
+        assertEquals(NavigationConfig().borderWidthDp, config.borderWidthDp)
+        assertEquals(NavigationConfig().indicatorOpacity, config.indicatorOpacity)
+        assertEquals(NavigationConfig().indicatorBorder, config.indicatorBorder)
+        assertEquals(NavGlass().transmission, config.glass.transmission)
+        assertEquals(NavGlass().frost, config.glass.frost)
+        assertEquals(0f, config.glass.refraction)
+        assertEquals(1f, config.glass.grain)
+        assertEquals(0, config.glass.lightAngle)
+        assertEquals(NavGlass().highlight, config.darkGlass!!.highlight)
+        assertEquals(config, normalizeNavigation(config))
+    }
 
-private fun NavGlass.normalized(): NavGlass {
-    val defaults = NavGlass()
-    return copy(
-        transmission = transmission.unitOr(defaults.transmission),
-        frost = frost.unitOr(defaults.frost),
-        tintStrength = tintStrength.unitOr(defaults.tintStrength),
-        refraction = refraction.unitOr(defaults.refraction),
-        thickness = thickness.unitOr(defaults.thickness),
-        edgeWidth = edgeWidth.unitOr(defaults.edgeWidth),
-        highlight = highlight.unitOr(defaults.highlight),
-        lightAngle = lightAngle.coerceIn(0, 360),
-        edgeLight = edgeLight.unitOr(defaults.edgeLight),
-        dispersion = dispersion.unitOr(defaults.dispersion),
-        innerShadow = innerShadow.unitOr(defaults.innerShadow),
-        shadow = shadow.unitOr(defaults.shadow),
-        grain = grain.unitOr(defaults.grain),
-    )
-}
+    @Test fun hiddenAndOverflowNeverMakeHomeOrSettingsUnreachable() {
+        val result = normalizeNavigation(NavigationConfig(
+            order = listOf(" home ", "home", "ext:later", "settings", "invalid/path", ""),
+            hidden = setOf("home", "settings", "channel", "shortDrama"),
+            overflow = setOf("home", "settings", "channel", "ext:later"),
+            startupKey = "channel",
+        ))
+        assertEquals(listOf("home", "ext:later", "settings"), result.order)
+        assertEquals(setOf("channel", "shortDrama"), result.hidden)
+        assertEquals(setOf("settings", "ext:later"), result.overflow)
+        assertEquals("", result.startupKey)
+    }
 
-private fun NavColors.normalized(): NavColors = copy(
-    background = background?.or(0xFF000000.toInt()),
-    gradientEnd = gradientEnd?.or(0xFF000000.toInt()),
-    selected = selected?.or(0xFF000000.toInt()),
-    inactive = inactive?.or(0xFF000000.toInt()),
-    selectedLabel = selectedLabel?.or(0xFF000000.toInt()),
-    label = label?.or(0xFF000000.toInt()),
-    indicator = indicator?.or(0xFF000000.toInt()),
-    border = border?.or(0xFF000000.toInt()),
-)
+    @Test fun unknownEnumsAndMalformedOptionalFieldsFallBackWithoutDiscardingValidSettings() {
+        val root = JsonParser.parseString(NavigationCodec.encode(NavigationConfig())).asJsonObject
+        val nav = root.getAsJsonObject("navigation")
+        nav.addProperty("layout", "future-layout")
+        nav.addProperty("material", "frosted")
+        nav.addProperty("heightDp", "999999999999999999999")
+        nav.addProperty("borderWidthDp", "NaN")
+        nav.addProperty("order", "not-a-list")
+        nav.add("labels", JsonParser.parseString("{}"))
+        nav.addProperty("enabled", true)
+        val result = requireNotNull(NavigationCodec.decode(root.toString()))
+        assertEquals(NavLayout.CAPSULE, result.layout)
+        assertEquals(NavMaterial.FROSTED, result.material)
+        assertEquals(96, result.heightDp)
+        assertEquals(NavigationConfig().borderWidthDp, result.borderWidthDp)
+        assertEquals(NavLabels.ALWAYS, result.labels)
+        assertTrue(result.order.isEmpty())
+        assertTrue(result.enabled)
+    }
 
-/** Every entry path (editor, theme import, backup and preset) uses the same bounds. */
-fun normalizeNavigation(config: NavigationConfig): NavigationConfig {
-    fun keys(values: Iterable<String>): List<String> = values.asSequence()
-        .mapNotNull(::navigationKey).distinct().take(MAX_NAVIGATION_ITEMS).toList()
-    val hidden = keys(config.hidden).filterNot { it == "home" || it == "settings" }.toSet()
-    val overflow = keys(config.overflow).filterNot { it == "home" || it in hidden }.toSet()
-    val defaults = NavigationConfig()
-    return config.copy(
-        heightDp = config.heightDp.coerceIn(48, 96),
-        sideMarginDp = config.sideMarginDp.coerceIn(0, 64),
-        bottomGapDp = config.bottomGapDp.coerceIn(0, 48),
-        widthPercent = config.widthPercent.coerceIn(50, 100),
-        maxWidthDp = config.maxWidthDp.coerceIn(240, 1200),
-        cornerDp = config.cornerDp.coerceIn(0, 48),
-        railWidthDp = config.railWidthDp.coerceIn(56, 120),
-        iconSizeDp = config.iconSizeDp.coerceIn(16, 36),
-        labelSizeSp = config.labelSizeSp.coerceIn(8, 18),
-        labelGapDp = config.labelGapDp.coerceIn(0, 12),
-        itemGapDp = config.itemGapDp.coerceIn(0, 24),
-        maxVisibleItems = if (config.maxVisibleItems <= 0) 0 else config.maxVisibleItems.coerceIn(3, 7),
-        lightColors = config.lightColors.normalized(),
-        darkColors = config.darkColors.normalized(),
-        glass = config.glass.normalized(),
-        darkGlass = config.darkGlass?.normalized(),
-        gradientAngle = config.gradientAngle.coerceIn(0, 360),
-        borderWidthDp = config.borderWidthDp.takeIf { it.isFinite() }?.coerceIn(0f, 4f) ?: defaults.borderWidthDp,
-        indicatorOpacity = config.indicatorOpacity.unitOr(defaults.indicatorOpacity),
-        indicatorInsetDp = config.indicatorInsetDp.coerceIn(0, 16),
-        indicatorBorder = config.indicatorBorder.takeIf { it.isFinite() }?.coerceIn(0f, 4f) ?: defaults.indicatorBorder,
-        optionalItems = keys(config.optionalItems).toSet(),
-        order = keys(config.order),
-        hidden = hidden,
-        overflow = overflow,
-        itemOverrides = config.itemOverrides.entries.asSequence().mapNotNull { (key, value) ->
-            navigationKey(key)?.let { id ->
-                val item = NavItemOverride(navigationName(value.label, 16), navigationIconRef(value.icon))
-                (id to item).takeUnless { item.label.isEmpty() && item.icon.isEmpty() }
-            }
-        }.distinctBy { it.first }.take(MAX_NAVIGATION_ITEMS).toMap(),
-        startupKey = navigationKey(config.startupKey).orEmpty().let { if (it in hidden) "" else it },
-    )
-}
+    @Test fun navigationImportsRejectUnrelatedThemeCodesAndUnsupportedVersions() {
+        assertNull(NavigationCodec.decode("{}"))
+        assertNull(NavigationCodec.decode(ThemeCodec.encode(ThemeConfig())))
+        assertNull(NavigationCodec.decode("""{"format":"koreplay.navigation","version":2,"navigation":{}}"""))
+        assertNull(NavigationCodec.decode("""{"format":"koreplay.navigation","version":1,"navigation":true}"""))
+        assertNull(NavigationCodec.decode("[1, 2]"))
+        assertNull(NavigationCodec.decode(" ".repeat(131_073)))
+    }
 
-/** Missing navigation data must preserve the user's pre-customization appearance. */
-internal fun legacyNavigationConfig(style: UiStyle, labels: Boolean): NavigationConfig =
-    NavigationConfig().withPreset(if (style == UiStyle.MODERN) NavigationPreset.LIQUID else NavigationPreset.CLASSIC)
-        .copy(enabled = false, labels = if (labels) NavLabels.ALWAYS else NavLabels.NEVER)
+    @Test fun labelsAreBoundedAndControlCharactersCannotSpoofDestinationNames() {
+        val config = normalizeNavigation(NavigationConfig(
+            itemOverrides = mapOf(
+                "home" to NavItemOverride("  我的\n影院\u202e ", "home"),
+                "settings" to NavItemOverride("😀".repeat(30), ""),
+                "invalid/path" to NavItemOverride("bad", "home"),
+            ),
+            order = (1..200).map { "ext:item$it" },
+            lightColors = NavColors(background = 0x00123456),
+        ))
+        assertEquals("我的 影院", config.itemOverrides.getValue("home").label)
+        assertEquals(16, config.itemOverrides.getValue("settings").label.codePointCount(0, 32))
+        assertEquals(128, config.order.size)
+        assertFalse(config.itemOverrides.containsKey("invalid/path"))
+        assertEquals(0xFF123456.toInt(), config.lightColors.background)
+    }
 
-internal fun normalizeNavigationPresets(presets: List<SavedNavigationPreset>): List<SavedNavigationPreset> =
-    presets.asSequence().mapNotNull { preset ->
-        val id = navigationKey(preset.id) ?: return@mapNotNull null
-        val name = navigationName(preset.name).takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-        SavedNavigationPreset(id, name, normalizeNavigation(preset.config))
-    }.distinctBy { it.id }.distinctBy { it.name.lowercase(java.util.Locale.ROOT) }
-        .take(MAX_NAVIGATION_PRESETS).toList()
+    @Test fun presetLimitDoesNotPreventUpdatingAnExistingNameOrSilentlyDeleteSavedChoices() {
+        val presets = (1..12).map { SavedNavigationPreset("preset$it", "方案$it", NavigationConfig()) }
+        assertNull(savedNavigationPresets(presets, "第十三个", NavigationConfig(), "new"))
+        assertNull(savedNavigationPresets(presets, "\n\u202e", NavigationConfig(), "new"))
+        val replacement = NavigationConfig(enabled = true, layout = NavLayout.DOCKED)
+        val updated = requireNotNull(savedNavigationPresets(presets, "方案4", replacement, "unused"))
+        assertEquals(12, updated.size)
+        assertEquals("preset4", updated.first().id)
+        assertEquals(replacement, updated.first().config)
+        assertEquals(presets.map { it.id }.toSet(), updated.map { it.id }.toSet())
+    }
 
-/** Same-name saves replace that preset; a full library never silently drops another preset. */
-internal fun savedNavigationPresets(
-    presets: List<SavedNavigationPreset>,
-    name: String,
-    config: NavigationConfig,
-    newId: String,
-): List<SavedNavigationPreset>? {
-    val cleanName = navigationName(name).takeIf { it.isNotEmpty() } ?: return null
-    val current = normalizeNavigationPresets(presets)
-    val previous = current.firstOrNull { it.name.equals(cleanName, ignoreCase = true) }
-    if (previous == null && current.size >= MAX_NAVIGATION_PRESETS) return null
-    val id = previous?.id ?: navigationKey(newId) ?: return null
-    val updated = SavedNavigationPreset(id, cleanName, normalizeNavigation(config))
-    return listOf(updated) + current.filterNot { it.id == id }
-}
+    @Test fun themeSharingCarriesCurrentNavigationAndSavedPresets() {
+        val navigation = NavigationConfig(enabled = true, glass = NavGlass(refraction = .9f), hidden = setOf("channel"))
+        val original = ThemeConfig(mode = ThemeMode.DARK, accent = 0xFF334455.toInt(), navigation = navigation,
+            navigationPresets = listOf(SavedNavigationPreset("saved-one", "夜间玻璃", navigation)))
+        val exported = ThemeCodec.encode(original)
+        assertEquals(2, JsonParser.parseString(exported).asJsonObject.get("v").asInt)
+        assertEquals(original, ThemeCodec.decode(exported))
+    }
 
-enum class NavigationPreset(val label: String, val description: String) {
-    CLASSIC("经典磨砂", "柔和磨砂与熟悉的图文排列"),
-    LIQUID("液态玻璃", "通透胶囊与流动选中镜片"),
-    FLAT("简洁通栏", "干净底色，清晰直接"),
-    COMPACT("紧凑悬浮", "轻巧图标，给内容更多空间"),
-    EXPAND("标签展开", "选中时展开当前页面名称"),
-    ISLANDS("分离按钮", "各自独立的圆润入口"),
-    SPLIT("分体导航", "主导航与独立快捷操作"),
-}
+    @Test fun importingOldThemeAppliesItsAppearanceAndPreservesLocalPresetLibrary() {
+        val localNavigation = NavigationConfig(enabled = true, layout = NavLayout.SPLIT)
+        val localPreset = SavedNavigationPreset("my-glass", "我的玻璃", localNavigation)
+        val current = ThemeConfig(navigation = localNavigation, navigationPresets = listOf(localPreset),
+            customColors = listOf(0xFF112233.toInt()))
+        val imported = requireNotNull(ThemeCodec.decode(
+            """{"v":1,"accent":"#B9821A","mode":"DARK","uiStyle":"CLASSIC","navLabels":false}"""))
 
-/** Applying an appearance preset retains the user's destinations, colors, position, interaction and startup preferences. */
-fun NavigationConfig.withPreset(preset: NavigationPreset): NavigationConfig {
-    val base = NavigationConfig(
-        enabled = true,
-        position = position,
-        railOnRight = railOnRight,
-        railWidthDp = railWidthDp,
-        maxVisibleItems = maxVisibleItems,
-        colorMode = colorMode,
-        lightColors = lightColors,
-        darkColors = darkColors,
-        autoContrast = autoContrast,
-        motion = motion,
-        haptics = haptics,
-        animateIcons = animateIcons,
-        swipeToSwitch = swipeToSwitch,
-        hideOnScroll = hideOnScroll,
-        reselectScrollTop = reselectScrollTop,
-        quickAction = quickAction,
-        optionalItems = optionalItems,
-        order = order,
-        hidden = hidden,
-        overflow = overflow,
-        itemOverrides = itemOverrides,
-        startupKey = startupKey,
-    )
-    return when (preset) {
-        NavigationPreset.CLASSIC -> base.copy(layout = NavLayout.FLOATING, material = NavMaterial.FROSTED,
-            heightDp = 56, sideMarginDp = 28, indicator = NavIndicator.NONE, glass = NavGlass(frost = 0.65f))
-        NavigationPreset.LIQUID -> base
-        NavigationPreset.FLAT -> base.copy(layout = NavLayout.DOCKED, material = NavMaterial.SOLID,
-            heightDp = 64, bottomGapDp = 0, sideMarginDp = 0, cornerDp = 0, indicator = NavIndicator.PILL, glass = NavGlass(shadow = 0f))
-        NavigationPreset.COMPACT -> base.copy(labels = NavLabels.NEVER, heightDp = 52, widthPercent = 82,
-            material = NavMaterial.FROSTED, indicator = NavIndicator.CIRCLE)
-        NavigationPreset.EXPAND -> base.copy(labels = NavLabels.SELECTED, horizontalLabels = true,
-            expandSelected = true, indicator = NavIndicator.PILL)
-        NavigationPreset.ISLANDS -> base.copy(layout = NavLayout.ISLANDS, labels = NavLabels.NEVER,
-            heightDp = 56, itemGapDp = 8, indicator = NavIndicator.CIRCLE, material = NavMaterial.FROSTED)
-        NavigationPreset.SPLIT -> base.copy(layout = NavLayout.SPLIT, labels = NavLabels.NEVER,
-            heightDp = 56, indicator = NavIndicator.PILL)
+        val result = mergeImportedTheme(current, imported)
+
+        assertEquals(listOf(localPreset), result.navigationPresets)
+        assertEquals(current.customColors, result.customColors)
+        assertEquals(ThemeMode.DARK, result.mode)
+        assertEquals(0xFFB9821A.toInt(), result.accent)
+        assertEquals(imported.navigation, result.navigation)
+        assertFalse(result.navigation.enabled)
+        assertEquals(NavLabels.NEVER, result.navigation.labels)
+    }
+
+    @Test fun importingThemeKeepsLocalPresetsOnIdOrNameConflictsAndAppendsNewPresets() {
+        val localPreset = SavedNavigationPreset("local", "Glass", NavigationConfig(layout = NavLayout.SPLIT))
+        val incomingNavigation = NavigationConfig(enabled = true, layout = NavLayout.DOCKED)
+        val incomingPreset = SavedNavigationPreset("incoming", "简洁通栏", incomingNavigation)
+        val imported = ThemeConfig(navigation = incomingNavigation, navigationPresets = listOf(
+            SavedNavigationPreset("local", "同 ID 不同名字", NavigationConfig()),
+            SavedNavigationPreset("same-name", " glass ", NavigationConfig()),
+            incomingPreset,
+        ))
+
+        val result = mergeImportedTheme(ThemeConfig(navigationPresets = listOf(localPreset)), imported)
+
+        assertEquals(listOf(localPreset, incomingPreset), result.navigationPresets)
+        assertEquals(incomingNavigation, result.navigation)
+        assertEquals(result, mergeImportedTheme(result, imported))
+    }
+
+    @Test fun importingThemeFillsRemainingPresetSlotsWithoutEvictingLocalPresets() {
+        val localPresets = (1 until MAX_NAVIGATION_PRESETS).map {
+            SavedNavigationPreset("local-$it", "本机方案$it", NavigationConfig())
+        }
+        val incomingPresets = (1..3).map {
+            SavedNavigationPreset("imported-$it", "导入方案$it", NavigationConfig(layout = NavLayout.DOCKED))
+        }
+        val imported = ThemeConfig(navigationPresets = incomingPresets)
+
+        val result = mergeImportedTheme(ThemeConfig(navigationPresets = localPresets), imported)
+
+        assertEquals(MAX_NAVIGATION_PRESETS, result.navigationPresets.size)
+        assertEquals(localPresets + incomingPresets.first(), result.navigationPresets)
+        assertEquals(result.navigationPresets, mergeImportedTheme(result, imported).navigationPresets)
+    }
+
+    @Test fun presetImportNormalizesDuplicatesOversizedNamesAndInvalidConfigs() {
+        val presets = listOf(
+            SavedNavigationPreset("one", " Glass ", NavigationConfig(heightDp = 999)),
+            SavedNavigationPreset("two", "glass", NavigationConfig()),
+            SavedNavigationPreset("one", "duplicate-id", NavigationConfig()),
+            SavedNavigationPreset("bad/id", "bad", NavigationConfig()),
+            SavedNavigationPreset("long", "长".repeat(40), NavigationConfig()),
+        )
+        val restored = requireNotNull(ThemeCodec.decode(ThemeCodec.encode(ThemeConfig(navigationPresets = presets))))
+        assertEquals(listOf("one", "long"), restored.navigationPresets.map { it.id })
+        assertEquals(96, restored.navigationPresets.first().config.heightDp)
+        assertEquals(24, restored.navigationPresets.last().name.length)
+    }
+
+    @Test fun legacyMaxVisibleItemsMigratesWithoutAddingAnUnneededMoreButton() {
+        fun decode(json: String) = NavigationCodec.decodeObject(com.google.gson.JsonParser.parseString(json).asJsonObject)
+        // 旧默认 5 → 自动（旧逻辑会把第 6 个入口挤进「更多」）
+        assertEquals(0, decode("""{"maxVisibleItems":5}""").maxVisibleItems)
+        // 改过的旧值：旧语义不含「更多」，换算成按钮数
+        assertEquals(4, decode("""{"maxVisibleItems":3}""").maxVisibleItems)
+        assertEquals(7, decode("""{"maxVisibleItems":7}""").maxVisibleItems)
+        // 新键优先
+        assertEquals(5, decode("""{"maxVisibleItems":3,"maxItems":5}""").maxVisibleItems)
+        assertEquals(0, decode("""{}""").maxVisibleItems)
+        // 往返只写新键
+        val encoded = NavigationCodec.encodeObject(NavigationConfig(maxVisibleItems = 6))
+        assertFalse(encoded.has("maxVisibleItems"))
+        assertEquals(6, NavigationCodec.decodeObject(encoded).maxVisibleItems)
+    }
+
+    @Test fun highTransmissionLiquidGlassPreservesAccentWithoutCrushingToBlack() {
+        val reportedJson = """{"format":"koreplay.navigation","version":1,"navigation":{"enabled":true,"layout":"CAPSULE","material":"LIQUID","labels":"ALWAYS","iconStyle":"OUTLINED","indicator":"PILL","position":"AUTO","alignment":"CENTER","railOnRight":false,"heightDp":56,"sideMarginDp":20,"bottomGapDp":8,"widthPercent":100,"maxWidthDp":560,"cornerDp":24,"railWidthDp":76,"iconSizeDp":22,"labelSizeSp":10,"labelGapDp":3,"itemGapDp":2,"horizontalLabels":false,"expandSelected":false,"boldSelected":false,"maxItems":0,"colorMode":"CUSTOM","lightColors":{},"darkColors":{},"glass":{"transmission":1.0,"frost":1.0,"tintStrength":0.2,"refraction":0.8,"thickness":0.85,"edgeWidth":0.72,"highlight":0.35,"lightAngle":315,"edgeLight":0.7,"dispersion":0.12,"innerShadow":0.15,"shadow":0.35,"grain":0.0},"gradientAngle":0,"borderWidthDp":0.6,"indicatorOpacity":0.18,"indicatorInsetDp":4,"indicatorBorder":0.4,"autoContrast":true,"motion":"FOLLOW","haptics":true,"animateIcons":true,"swipeToSwitch":false,"hideOnScroll":false,"reselectScrollTop":false,"quickAction":"SEARCH","optionalItems":[],"order":[],"hidden":[],"overflow":[],"itemOverrides":{},"startupKey":""}}"""
+        val config = requireNotNull(NavigationCodec.decode(reportedJson))
+        val cobalt = Color(AccentPresets.Default.argb)
+        val raw = resolveNavRawColors(
+            config = config,
+            dark = false,
+            surface = Color.White,
+            pageBackground = Color(0xFFF0F3FA),
+            primary = cobalt,
+            primaryContainer = Color(0xFFDCE3FF),
+            outlineVariant = Color(0xFFD6DAE3),
+            accentLight = cobalt,
+            accentDark = Color(0xFF93A8FF),
+            wallpaperActive = false,
+            wallpaperLightText = false,
+        )
+        assertTrue(raw.effectiveLight)
+        assertEquals(0.2f, raw.tintAlpha, 0.001f)
+        val resolved = resolveForeground(raw.selected, raw.selectedLabel, listOf(raw.effectiveBackground), enabled = true, light = raw.effectiveLight)
+        assertEquals(cobalt, resolved.icon)
+        assertEquals(cobalt, resolved.label)
+    }
+
+    @Test fun autoContrastImprovesUnreadableColorsAndFlipsPolarityForDarkCustomBar() {
+        // 浅色底配亮黄色文字：开启自动对比后会压暗保证可读，关闭则保持原色
+        val yellow = Color(0xFFFFFF00)
+        val adjusted = resolveForeground(yellow, yellow, listOf(Color.White), enabled = true, light = true)
+        assertTrue(contrastRatio(adjusted.icon, Color.White) >= 3f)
+        assertTrue(contrastRatio(adjusted.label, Color.White) >= 4.5f)
+        val rawOff = resolveForeground(yellow, yellow, listOf(Color.White), enabled = false, light = true)
+        assertEquals(yellow, rawOff.icon)
+        assertEquals(yellow, rawOff.label)
+
+        // 浅色主题下把导航底色改成纯黑：默认主色应切到深色强调色，默认描边在纯色模式下用 outlineVariant 而非白边
+        val darkBar = NavigationConfig(
+            enabled = true,
+            material = NavMaterial.SOLID,
+            colorMode = NavColorMode.CUSTOM,
+            lightColors = NavColors(background = 0xFF181A20.toInt()),
+        )
+        val accentDark = Color(0xFF93A8FF)
+        val outline = Color(0xFFD6DAE3)
+        val resolved = resolveNavRawColors(
+            config = darkBar,
+            dark = false,
+            surface = Color.White,
+            pageBackground = Color(0xFFF0F3FA),
+            primary = Color(AccentPresets.Default.argb),
+            primaryContainer = Color(0xFFDCE3FF),
+            outlineVariant = outline,
+            accentLight = Color(AccentPresets.Default.argb),
+            accentDark = accentDark,
+            wallpaperActive = false,
+            wallpaperLightText = false,
+        )
+        assertFalse(resolved.effectiveLight)
+        assertEquals(accentDark, resolved.selected)
+        assertEquals(outline, resolved.border)
+    }
+
+    @Test fun applyingAppearancePresetPreservesColorsPositionAndInteractionPreferences() {
+        val custom = NavigationConfig(
+            enabled = true,
+            position = NavPosition.SIDE,
+            railOnRight = true,
+            railWidthDp = 92,
+            maxVisibleItems = 5,
+            colorMode = NavColorMode.CUSTOM,
+            lightColors = NavColors(background = 0xFF223344.toInt(), selected = 0xFFFF8800.toInt()),
+            darkColors = NavColors(background = 0xFF0A0B0C.toInt()),
+            autoContrast = false,
+            motion = NavMotion.LIVELY,
+            haptics = false,
+            animateIcons = false,
+            swipeToSwitch = true,
+            hideOnScroll = true,
+            reselectScrollTop = true,
+            order = listOf("home", "settings"),
+            startupKey = "last",
+        )
+        val flat = custom.withPreset(NavigationPreset.FLAT)
+        assertEquals(NavLayout.DOCKED, flat.layout)
+        assertEquals(NavMaterial.SOLID, flat.material)
+        assertEquals(0, flat.cornerDp)
+        assertEquals(custom.colorMode, flat.colorMode)
+        assertEquals(custom.lightColors, flat.lightColors)
+        assertEquals(custom.darkColors, flat.darkColors)
+        assertEquals(custom.autoContrast, flat.autoContrast)
+        assertEquals(custom.position, flat.position)
+        assertEquals(custom.railOnRight, flat.railOnRight)
+        assertEquals(custom.railWidthDp, flat.railWidthDp)
+        assertEquals(custom.maxVisibleItems, flat.maxVisibleItems)
+        assertEquals(custom.motion, flat.motion)
+        assertEquals(custom.haptics, flat.haptics)
+        assertEquals(custom.swipeToSwitch, flat.swipeToSwitch)
+        assertEquals(custom.hideOnScroll, flat.hideOnScroll)
+        assertEquals(custom.reselectScrollTop, flat.reselectScrollTop)
+        assertEquals(custom.order, flat.order)
+        assertEquals(custom.startupKey, flat.startupKey)
+        assertEquals(flat, flat.withPreset(NavigationPreset.FLAT))
     }
 }

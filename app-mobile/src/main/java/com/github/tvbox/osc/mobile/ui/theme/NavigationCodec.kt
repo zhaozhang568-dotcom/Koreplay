@@ -74,6 +74,7 @@ object NavigationCodec {
             add("order", strings(c.order))
             add("hidden", strings(c.hidden))
             add("overflow", strings(c.overflow))
+            addProperty("blindBoxOverflowInitialized", c.blindBoxOverflowInitialized)
             add("itemOverrides", JsonObject().apply {
                 c.itemOverrides.forEach { (id, item) ->
                     add(id, JsonObject().apply {
@@ -135,6 +136,7 @@ object NavigationCodec {
             order = o.list("order", d.order),
             hidden = o.list("hidden", d.hidden.toList()).toSet(),
             overflow = o.list("overflow", d.overflow.toList()).toSet(),
+            blindBoxOverflowInitialized = o.bool("blindBoxOverflowInitialized", d.blindBoxOverflowInitialized),
             itemOverrides = o.obj("itemOverrides")?.entrySet()?.asSequence()?.take(256)?.mapNotNull { (id, element) ->
                 val item = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
                 id to NavItemOverride(item.text("label").orEmpty(), item.text("icon").orEmpty())

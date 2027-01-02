@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -45,12 +46,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -65,6 +69,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.github.tvbox.osc.mobile.ui.FestivalCalendar
+import com.github.tvbox.osc.mobile.ui.FestivalKind
+import com.github.tvbox.osc.mobile.ui.FestivalSplashOverlay
+import com.github.tvbox.osc.mobile.ui.FestivalSplashPrefs
 import com.github.tvbox.osc.mobile.ui.component.ColorPickerDialog
 import com.github.tvbox.osc.mobile.ui.component.HueStops
 import com.github.tvbox.osc.mobile.ui.theme.AccentPresets
@@ -112,6 +120,8 @@ fun ThemeSettingScreen(onBack: () -> Unit) {
     var pickerInitial by remember { mutableStateOf<Int?>(null) }
     var showImport by remember { mutableStateOf(false) }
     var showReset by remember { mutableStateOf(false) }
+    var festivalOn by remember { mutableStateOf(FestivalSplashPrefs.enabled()) }
+    var festivalPreview by remember { mutableStateOf<FestivalKind?>(null) }
 
     SettingsPage(
         title = "主题与外观",
@@ -166,6 +176,28 @@ fun ThemeSettingScreen(onBack: () -> Unit) {
                 SettingsChoices(UiStyle.entries.map { it to it.label }, config.uiStyle, { style ->
                     ThemeState.update { it.copy(uiStyle = style) }
                 })
+            }
+        }
+
+        if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) {
+            SettingsGroup("个性化启动页", footer = "节日窗口自动切换启动页主题，原 Logo 和图标不变；平时保持原启动页。点按启动页可跳过。") {
+                SettingsSwitchRow(
+                    title = "节日启动页",
+                    subtitle = "春节、中秋等节日自动显示节日主题",
+                    checked = festivalOn,
+                    onCheckedChange = { on -> festivalOn = on; FestivalSplashPrefs.setEnabled(on) },
+                )
+                SettingsRow(
+                    title = "预览春节启动页",
+                    subtitle = "红金福灯笼、烟花与机器人提福",
+                    onClick = { festivalPreview = FestivalKind.SPRING },
+                )
+                SettingsRow(
+                    title = "预览中秋启动页",
+                    subtitle = "月圆光晕与机器人月牌",
+                    onClick = { festivalPreview = FestivalKind.MID_AUTUMN },
+                    divider = false,
+                )
             }
         }
 
@@ -355,6 +387,25 @@ fun ThemeSettingScreen(onBack: () -> Unit) {
                 onClick = { showImport = true },
                 divider = false,
             )
+        }
+    }
+
+    festivalPreview?.let { kind ->
+        var previewProgress by remember(kind) { mutableStateOf(0f) }
+        LaunchedEffect(kind) {
+            val start = System.currentTimeMillis()
+            while (true) {
+                val elapsed = System.currentTimeMillis() - start
+                previewProgress = (elapsed / 1500f).coerceIn(0f, 1f)
+                if (elapsed >= 1500) break
+                kotlinx.coroutines.delay(50)
+            }
+            festivalPreview = null
+        }
+        Dialog(onDismissRequest = { festivalPreview = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(Color(0xFF0B0E14))) {
+                FestivalSplashOverlay(FestivalCalendar.preview(kind), previewProgress) { festivalPreview = null }
+            }
         }
     }
 

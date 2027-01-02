@@ -23,6 +23,7 @@ object ChangelogData {
     }
 
     val entries: List<Entry> = listOf(
+        Entry("版本升1.8.2", "2027-01-02", "版本提升：手机版版本号由1.8.1提升至1.8.2，在线更新可识别新版；本版含离线下载、盲盒双页、测试账号试用、音乐VIP标识、电台地区与列表优化、红果默认短剧与强制刷新防封、站源弹窗切标签回顶，以及剧集解析、启动与WebDAV修复。", target = ChangelogTarget.MOBILE),
         Entry("音乐VIP标识", "2027-01-02", "更新：音乐歌曲列表、播放队列和底部播放器歌手旁新增 VIP 标识，平台明确标示为 VIP 的歌曲会显示金色 VIP 小牌。", target = ChangelogTarget.MOBILE),
         Entry("测试账号试用", "2027-01-02", "更新：测试账号登录后可试用1小时，顶部显示剩余时间，到时自动退出并回到登录页；同设备反复登录不重新计时，正式账号不受影响。", target = ChangelogTarget.MOBILE),
         Entry("盲盒双页", "2027-01-02", "更新：新增盲盒，入口在底栏「更多」里。第一页盲盒电影，海报墙漂移中加速随机停一部进详情，可按心情选影；第二页盲盒音乐，专辑封面墙随机开歌，左右滑或点封面切换。顶部小卡显示今日剩余开启次数。", target = ChangelogTarget.MOBILE),

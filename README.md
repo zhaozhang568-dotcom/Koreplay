@@ -27,7 +27,8 @@ Android 8.0+ · ARM64 · Kotlin / Jetpack Compose · [AGPL-3.0](LICENSE)
 - **站源注入** 本地 `.py` / `.js` 放到 `Yingshiche/peekpro_sources/` 刷新即自动注入当前接口，跨接口保留，更新不丢。
 - **AI 陪看 / AI 字幕 / AI 修 py** 播放页机器人陪看不剧透；AI 字幕识别翻译；上传 `.py` 站源 AI 修好自动保存登记。
 - **弹幕** 影视车弹幕（支持 LogVar，可填本地地址）优先，其次接口自带，再其次列表第一个。
-- **六平台音乐** 酷我 / QQ / 网易云 / 酷狗 / 汽水 / 咪咕，歌词、频谱、本地音乐、离线下载，播放失败自动换音源。
+- **六平台音乐** 酷我 / QQ / 网易云 / 酷狗 / 汽水 / 咪咕，歌词、频谱、本地音乐、四家扫码歌单、电台按省市筛选、VIP 歌曲标识，播放失败自动换音源。
+- **离线下载与盲盒** 按剧集和画质选集缓存，支持多任务并发、断点续传、边下边播与空间管理，下载可存公共目录 Movies/Yingshiche；底栏「更多」里有盲盒电影与盲盒音乐。
 - **Emby** 集成客户端，节点测速、代理只对 Emby 流量生效。
 - **防杀保活** 前台服务保活 + 系统媒体控制；各品牌还需在「设置 → 防杀进程」按三步放行后台。
 - **小说 / 漫画 / 听书** 阅读插件按需安装，进度本机保存。
@@ -47,7 +48,7 @@ Android 8.0+ · ARM64 · Kotlin / Jetpack Compose · [AGPL-3.0](LICENSE)
 
 ## 开发
 
-本仓库是影视车手机版源码。正式版经 GitHub Actions 云端编译，产物见 [Releases](https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases)。当前正式版 1.8.1。
+本仓库是影视车手机版源码。正式版经 GitHub Actions 云端编译，产物见 [Releases](https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases)。当前正式版 1.8.2。
 
 ## 许可
 

@@ -65,6 +65,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
@@ -165,6 +166,10 @@ internal object MusicState {
     var lyricScroll by mutableStateOf(true)
     var backgroundPlay by mutableStateOf(true)
     var favorites by mutableStateOf<List<Song>>(emptyList())
+    /** 正在下载的歌：key -> 进度百分比（-1 表示解析中/未知总长）。 */
+    var downloading by mutableStateOf<Map<String, Int>>(emptyMap())
+    /** 已下载到 Music/Yingshiche 的文件名（去扩展名、小写），列表里显示绿勾。 */
+    var downloadedNames by mutableStateOf<Set<String>>(emptySet())
     var repeatOne by mutableStateOf(false)
     var viewMode by mutableStateOf("home") // home/playlists/chart/singers/detail（歌单/歌手详情）
     var detailTitle by mutableStateOf("")
@@ -190,6 +195,240 @@ internal object MusicState {
     }
     fun isFav(song: Song) = favorites.any { it.source==song.source && it.songmid==song.songmid }
     fun toggleFav(context: Context, song: Song) { favorites = if (isFav(song)) favorites.filterNot{it.source==song.source&&it.songmid==song.songmid} else listOf(song)+favorites; Store.saveFavorites(context, favorites) }
+
+    fun downloadKey(song: Song) = "${song.source}|${song.songmid}|${song.hash}"
+
+    /** 下载文件名（不带扩展名）：歌手 - 歌名，清掉路径非法字符。 */
+    fun songBaseName(song: Song): String {
+        val raw = listOf(song.singer, song.name).filter { it.isNotBlank() }.joinToString(" - ")
+            .ifBlank { song.name }
+        return raw.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), " ")
+            .replace(Regex("\\s+"), " ").trim().trim('.').take(80).ifBlank { "未知歌曲" }
+    }
+
+    fun isDownloaded(song: Song) = songBaseName(song).lowercase() in downloadedNames
+
+    /** 扫一遍 Music/Yingshiche 已有文件，列表绿勾才准；查不到不报错。 */
+    fun refreshDownloaded(context: Context) {
+        val appCtx = context.applicationContext
+        scope.launch {
+            val names = withContext(Dispatchers.IO) {
+                runCatching {
+                    val out = mutableSetOf<String>()
+                    if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        appCtx.contentResolver.query(
+                            android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                            arrayOf(android.provider.MediaStore.Audio.Media.DISPLAY_NAME),
+                            android.provider.MediaStore.Audio.Media.RELATIVE_PATH + "=?",
+                            arrayOf("Music/Yingshiche/"), null,
+                        )?.use { c ->
+                            while (c.moveToNext()) c.getString(0)?.let {
+                                out.add(it.substringBeforeLast('.').lowercase())
+                            }
+                        }
+                    } else {
+                        val dir = java.io.File(
+                            android.os.Environment.getExternalStoragePublicDirectory(
+                                android.os.Environment.DIRECTORY_MUSIC), "Yingshiche")
+                        dir.listFiles()?.forEach {
+                            if (it.isFile) out.add(it.name.substringBeforeLast('.').lowercase())
+                        }
+                    }
+                    out
+                }.getOrDefault(emptySet())
+            }
+            if (names.isNotEmpty()) downloadedNames = downloadedNames + names
+        }
+    }
+
+    /**
+     * 下载一首歌：走播放同一套解析直链（同平台 ID、自动换源换档），
+     * 流式存到手机 Music/Yingshiche/，本地页读取本地音乐就能扫到。
+     * 候选链逐个试，坏链/网页内容/版权提示音不落盘。
+     */
+    fun downloadSong(context: Context, song: Song) {
+        val appCtx = context.applicationContext
+        when (song.source) {
+            "local" -> { status = "这首已经在手机本地了"; return }
+            "radio" -> { status = "电台是直播流，不能下载"; return }
+        }
+        val key = downloadKey(song)
+        if (downloading.containsKey(key)) { status = "正在下载：${song.name}"; return }
+        downloading = downloading + (key to -1)
+        status = "解析下载链接：${song.name}"
+        scope.launch {
+            try {
+                val urls = resolveFast(appCtx, song, 0)
+                var lastError: Exception? = null
+                var savedPath: String? = null
+                for (url in urls) {
+                    try {
+                        savedPath = withContext(Dispatchers.IO) {
+                            saveSongFile(appCtx, song, url) { pct ->
+                                if (downloading[key] != pct) downloading = downloading + (key to pct)
+                            }
+                        }
+                        break
+                    } catch (e: Exception) { lastError = e }
+                }
+                if (savedPath == null) throw lastError ?: IllegalStateException("全部链接都下载失败")
+                downloadedNames = downloadedNames + songBaseName(song).lowercase()
+                status = "下载完成：${song.name}（$savedPath）"
+            } catch (e: Exception) {
+                status = "下载失败：${song.name}（${e.message}）"
+            } finally {
+                downloading = downloading - key
+            }
+        }
+    }
+
+    /** 流式下载并落盘，返回给用户看的保存位置；内容不是音频就抛错让上层换候选链。 */
+    private fun saveSongFile(context: Context, song: Song, url: String, onProgress: (Int) -> Unit): String {
+        var current = url
+        var conn: java.net.HttpURLConnection? = null
+        for (hop in 0 until 6) {
+            val c = java.net.URL(current).openConnection() as java.net.HttpURLConnection
+            c.instanceFollowRedirects = false
+            c.connectTimeout = 15000
+            c.readTimeout = 30000
+            c.setRequestProperty("User-Agent", Http.UA)
+            val code = c.responseCode
+            if (code in 301..308 && code != 304) {
+                val loc = c.getHeaderField("Location")
+                c.disconnect()
+                if (!loc.isNullOrBlank()) {
+                    current = java.net.URL(java.net.URL(current), loc).toString()
+                    continue
+                }
+            }
+            if (code !in 200..299) { c.disconnect(); throw IllegalStateException("HTTP $code") }
+            conn = c
+            break
+        }
+        val c = conn ?: throw IllegalStateException("重定向过多")
+        try {
+            val contentType = c.contentType?.lowercase().orEmpty()
+            if (contentType.contains("text/html") || contentType.contains("application/json")) {
+                throw IllegalStateException("链接返回的不是音频")
+            }
+            val ext = audioExt(current, contentType)
+            val fileName = songBaseName(song) + "." + ext
+            val mime = when (ext) {
+                "flac" -> "audio/flac"; "m4a" -> "audio/mp4"; "ogg" -> "audio/ogg"
+                "wav" -> "audio/wav"; "aac" -> "audio/aac"; else -> "audio/mpeg"
+            }
+            val total = c.contentLengthLong
+            var written = 0L
+            var head = ByteArray(0)
+            fun pump(out: java.io.OutputStream) {
+                c.inputStream.use { input ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        if (head.size < 16) head += buf.copyOf(minOf(n, 16 - head.size))
+                        out.write(buf, 0, n)
+                        written += n
+                        if (total > 0) onProgress((written * 100 / total).toInt().coerceIn(0, 100))
+                    }
+                }
+                out.flush()
+            }
+            fun checkAudio() {
+                if (written < 32 * 1024) throw IllegalStateException("文件太小，不像完整歌曲")
+                // 长歌只下到几百 KB 多半是版权提示音，不落盘、换候选链
+                if (song.intervalSec > 120 && written < 300 * 1024) {
+                    throw IllegalStateException("疑似版权提示音")
+                }
+                val h = String(head, Charsets.US_ASCII)
+                val okMagic = h.startsWith("ID3") || h.startsWith("fLaC") || h.startsWith("OggS") ||
+                    h.startsWith("RIFF") || (head.size > 8 && String(head.copyOfRange(4, 8), Charsets.US_ASCII) == "ftyp") ||
+                    (head.size > 1 && head[0] == 0xFF.toByte() && (head[1].toInt() and 0xE0) == 0xE0)
+                if (!okMagic) throw IllegalStateException("内容不是音频文件")
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val resolver = context.contentResolver
+                val collection = android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                // 同名旧文件先删（自己下的才删得掉），避免越下越多份
+                runCatching {
+                    resolver.query(collection,
+                        arrayOf(android.provider.MediaStore.Audio.Media._ID),
+                        android.provider.MediaStore.Audio.Media.DISPLAY_NAME + "=? AND " +
+                            android.provider.MediaStore.Audio.Media.RELATIVE_PATH + "=?",
+                        arrayOf(fileName, "Music/Yingshiche/"), null)?.use { cur ->
+                        while (cur.moveToNext()) {
+                            resolver.delete(
+                                android.content.ContentUris.withAppendedId(collection, cur.getLong(0)),
+                                null, null)
+                        }
+                    }
+                }
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                    put(android.provider.MediaStore.Audio.Media.MIME_TYPE, mime)
+                    put(android.provider.MediaStore.Audio.Media.RELATIVE_PATH, "Music/Yingshiche")
+                    put(android.provider.MediaStore.Audio.Media.IS_PENDING, 1)
+                    put(android.provider.MediaStore.Audio.Media.TITLE, song.name)
+                    put(android.provider.MediaStore.Audio.Media.ARTIST, song.singer)
+                    if (song.albumName.isNotBlank()) {
+                        put(android.provider.MediaStore.Audio.Media.ALBUM, song.albumName)
+                    }
+                }
+                val uri = resolver.insert(collection, values)
+                    ?: throw IllegalStateException("创建文件失败")
+                try {
+                    val out = resolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("打开文件失败")
+                    out.use { pump(it) }
+                    checkAudio()
+                    values.clear()
+                    values.put(android.provider.MediaStore.Audio.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                } catch (e: Exception) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    throw e
+                }
+                return "Music/Yingshiche/$fileName"
+            }
+            // Android 9 及以下：写公共 Music 目录，写不了退应用外部目录
+            val publicDir = java.io.File(
+                android.os.Environment.getExternalStoragePublicDirectory(
+                    android.os.Environment.DIRECTORY_MUSIC), "Yingshiche")
+            val dir = if (runCatching { publicDir.mkdirs() || publicDir.isDirectory }.getOrDefault(false)) publicDir
+                else java.io.File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC), "Yingshiche")
+                    .apply { mkdirs() }
+            val target = java.io.File(dir, fileName)
+            val part = java.io.File(dir, "$fileName.part")
+            try {
+                java.io.FileOutputStream(part).use { pump(it) }
+                checkAudio()
+                if (target.exists()) target.delete()
+                if (!part.renameTo(target)) throw IllegalStateException("保存文件失败")
+            } catch (e: Exception) {
+                part.delete()
+                throw e
+            }
+            android.media.MediaScannerConnection.scanFile(
+                context, arrayOf(target.absolutePath), arrayOf(mime), null)
+            return if (dir == publicDir) "Music/Yingshiche/$fileName" else target.absolutePath
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun audioExt(url: String, contentType: String): String {
+        val path = runCatching { java.net.URI(url).path.orEmpty() }.getOrDefault("")
+        val fromUrl = path.substringAfterLast('.', "").lowercase()
+        if (fromUrl in setOf("flac", "mp3", "m4a", "ogg", "wav", "aac")) return fromUrl
+        return when {
+            contentType.contains("flac") -> "flac"
+            contentType.contains("mp4") || contentType.contains("m4a") -> "m4a"
+            contentType.contains("ogg") -> "ogg"
+            contentType.contains("wav") -> "wav"
+            contentType.contains("aac") -> "aac"
+            else -> "mp3"
+        }
+    }
 
     private var consecutiveFailures = 0
     private var lastResolvedSourceId: String? = null
@@ -273,6 +512,7 @@ internal object MusicState {
         lyricScroll = Store.bool(context, "lyric_scroll", true)
         backgroundPlay = Store.bool(context, "background_play", true)
         favorites = Store.favorites(context)
+        refreshDownloaded(context)
     }
 
     private fun runtimeFor(context: Context, sourceId: String? = null): LxRuntime {
@@ -1663,8 +1903,33 @@ private fun SongRow(song: Song, playing: Boolean, rank: Int = 0, onClick: () -> 
         }
         val ctx = LocalContext.current
         val fav = MusicState.isFav(song)
-        Icon(Icons.Rounded.Favorite, "喜欢", tint = if (fav) Color(0xFFE53935) else Color(0xFFD8D5E3),
-            modifier = Modifier.size(20.dp).clickable { MusicState.toggleFav(ctx, song) }.padding(2.dp))
+        // 右侧一列：收藏在上、下载在收藏下边（哥哥定的位置）；本地/电台不给下载留空位对齐
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Rounded.Favorite, "喜欢", tint = if (fav) Color(0xFFE53935) else Color(0xFFD8D5E3),
+                modifier = Modifier.size(20.dp).clickable { MusicState.toggleFav(ctx, song) }.padding(2.dp))
+            Spacer(Modifier.height(2.dp))
+            if (song.source == "local" || song.source == "radio") {
+                Spacer(Modifier.size(20.dp))
+            } else {
+                val dlPct = MusicState.downloading[MusicState.downloadKey(song)]
+                val downloaded = MusicState.isDownloaded(song)
+                Box(
+                    Modifier.size(20.dp).clickable { MusicState.downloadSong(ctx, song) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (dlPct != null) {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            if (downloaded) Icons.Rounded.Check else Icons.Rounded.Download,
+                            if (downloaded) "已下载，点按重新下载" else "下载",
+                            tint = if (downloaded) Color(0xFF66BB6A) else Color(0xFFD8D5E3),
+                            modifier = Modifier.size(20.dp).padding(2.dp),
+                        )
+                    }
+                }
+            }
+        }
         Spacer(Modifier.width(6.dp))
         Text(song.intervalText, color = TextGray, fontSize = 12.sp)
     }

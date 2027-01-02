@@ -70,7 +70,7 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * 音乐账号：网易云 / QQ / 酷狗 / 汽水扫码登录拉自己歌单，只听不下载不导出。
+ * 音乐账号：网易云 / QQ / 酷狗 / 汽水扫码登录拉自己歌单，歌单歌曲可播放、列表里也可下载。
  * 登录态（cookie/token）只存本机应用私有 SharedPreferences，退出即清除，不上传任何服务器。
  * 播放仍走用户导入的 LX 音源按平台歌曲 ID 取链，本文件只负责登录与歌单读取。
  */
@@ -1208,7 +1208,7 @@ internal fun AccountPane(context: Context, modifier: Modifier) {
                     color = AccText, fontSize = 20.sp, fontWeight = FontWeight.Black,
                 )
                 Text(
-                    "登录后拉你自己的歌单，只听不下载；登录态只存这台手机，退出即清除",
+                    "登录后拉你自己的歌单，歌曲可播放也可下载；登录态只存这台手机，退出即清除",
                     color = AccText.copy(alpha = 0.82f), fontSize = 13.sp,
                 )
                 if (platform == "qs" && showQishuiWeb) {

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shadow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -814,7 +815,7 @@ private fun sphereBasePoint(index: Int, count: Int): SphereVec {
 @Composable
 private fun PosterWall(cards: List<WallCard>, square: Boolean, onCardClick: (WallCard) -> Unit) {
     if (cards.isEmpty()) return
-    val wallCards = remember(cards) { cards.take(48) }
+    val wallCards = remember(cards) { cards.take(72) }
     var quat by remember {
         mutableStateOf(
             SphereQuat.axisAngle(0f, 1f, 0f, -0.14f) *
@@ -836,16 +837,17 @@ private fun PosterWall(cards: List<WallCard>, square: Boolean, onCardClick: (Wal
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
-        val radius = minOf(widthPx, heightPx) * 0.44f
-        val baseW = widthPx / 4.6f
+        val radius = minOf(widthPx * 0.52f, heightPx * 0.46f)
+        val baseW = widthPx / 6.4f
         val projected = wallCards.mapIndexed { index, card ->
             val p = quat.rotate(sphereBasePoint(index, wallCards.size))
             Triple(card, p, index)
-        }.filter { it.second.z > -0.25f }
+        }.filter { it.second.z > -0.05f }
             .sortedBy { it.second.z }
         projected.forEach { (card, p, _) ->
-            val persp = 1f / (1f - p.z * 0.38f)
-            val depthScale = 0.62f + 0.38f * ((p.z + 1f) / 2f)
+            val persp = 1f / (1f - p.z * 0.52f)
+            val depth = ((p.z + 1f) / 2f).coerceIn(0f, 1f)
+            val depthScale = 0.48f + 0.62f * depth * depth
             val cardW = baseW * persp * depthScale
             val cardH = if (square) cardW else cardW * 1.38f
             val cx = widthPx / 2f + p.x * radius * persp
@@ -854,23 +856,18 @@ private fun PosterWall(cards: List<WallCard>, square: Boolean, onCardClick: (Wal
                 Modifier
                     .offset { IntOffset((cx - cardW / 2f).roundToInt(), (cy - cardH / 2f).roundToInt()) }
                     .size(with(density) { cardW.toDp() }, with(density) { cardH.toDp() })
+                    .shadow((10f * depth).dp, RoundedCornerShape(9.dp), clip = false)
                     .graphicsLayer {
                         rotationY = Math.toDegrees(atan2(p.x, p.z).toDouble()).toFloat()
                         rotationX = -Math.toDegrees(asin(p.y.coerceIn(-1f, 1f)).toDouble()).toFloat()
-                        cameraDistance = 14f * density.density
-                        alpha = 0.35f + 0.65f * ((p.z + 1f) / 2f)
+                        cameraDistance = 7f * density.density
+                        alpha = 0.16f + 0.84f * depth * depth
+                        shadowElevation = 18f * depth
                     },
             ) {
-                WallTile(card, 0, square) { onCardClick(card) }
+                WallTile(card, -1, square) { onCardClick(card) }
             }
         }
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    listOf(Bg.copy(alpha = 0.35f), Color.Transparent, Bg.copy(alpha = 0.45f)),
-                ),
-            ),
-        )
         Box(
             Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
                 .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f))
@@ -886,14 +883,15 @@ private fun WallTile(card: WallCard, tileH: Int, square: Boolean, onClick: () ->
 val tileInteraction = remember { MutableInteractionSource() }
 Box(
 if (tileH > 0) Modifier.fillMaxWidth().height(tileH.dp) else Modifier.fillMaxSize()
-.clip(RoundedCornerShape(14.dp))
-.border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+.clip(RoundedCornerShape(if (tileH == -1) 9.dp else 14.dp))
+.border(0.5.dp, Color.White.copy(alpha = if (tileH == -1) 0.22f else 0.14f), RoundedCornerShape(if (tileH == -1) 9.dp else 14.dp))
 .clickable(
 interactionSource = tileInteraction,
 indication = null,
 ) { onClick() },
 ) {
 WallImage(card, Modifier.fillMaxSize())
+if (tileH != -1) {
 // HOT 排名角标
 Box(
 Modifier.align(Alignment.TopStart)
@@ -927,7 +925,8 @@ maxLines = 1, overflow = TextOverflow.Ellipsis,
 )
 }
 }
-if (square) {
+}
+if (square && tileH != -1) {
 Box(
 Modifier.align(Alignment.TopEnd).padding(6.dp)
 .clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))

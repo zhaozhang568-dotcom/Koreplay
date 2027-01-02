@@ -702,7 +702,7 @@ public class DanmakuApi {
         if (text == null) return "";
         return text.replaceAll("【[^】]*】", "")
                 .replaceAll("\\[[^\\]]*\\]", "")
-                .replaceAll("[\\s·・:：\\-—_《》<>"'“”‘’()（）]", "")
+                .replaceAll("[\\s·・:：\\-—_《》<>\"'“”‘’()（）]", "")
                 .toLowerCase();
     }
 

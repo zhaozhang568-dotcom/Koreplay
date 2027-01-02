@@ -63,6 +63,49 @@ object LocalScriptSourceStore {
     private val readingDecl = Regex("""(?i)(category|genre)["']?\s*[:=]\s*["'](小说|漫画|听书|novel|comic|manga|audio|audiobook)["']""")
 
     /**
+     * 洛雪(LX)音乐音源识别：音源 .js 与影视站源 .js 同后缀，用户把音源文件放进
+     * peekpro_sources 或误选站源导入时会被当站源登记注入。只认 LX 协议强特征组合
+     * （globalThis.lx/window.lx 宿主面 + EVENT_NAMES/qualitys/musicUrl+songmid），
+     * 单个词不判；带站源蜘蛛标记的不判，避免误伤真站源。读头尾各 256KB，
+     * 打包音源的 inited 发送常在文件尾。只跳过登记/注入，不删用户文件。
+     */
+    fun isLxMusicScript(file: File, assumeJs: Boolean = false): Boolean {
+        if ((!assumeJs && !file.name.endsWith(".js", ignoreCase = true)) || !file.isFile) return false
+        val text = runCatching {
+            file.inputStream().use { input ->
+                val head = ByteArray(256 * 1024)
+                var total = 0
+                while (total < head.size) {
+                    val n = input.read(head, total, head.size - total)
+                    if (n <= 0) break
+                    total += n
+                }
+                val headText = String(head, 0, total, Charsets.UTF_8)
+                val tailText = if (file.length() > head.size) {
+                    java.io.RandomAccessFile(file, "r").use { raf ->
+                        val tailSize = minOf(256L * 1024, file.length()).toInt()
+                        val tail = ByteArray(tailSize)
+                        raf.seek(file.length() - tailSize)
+                        raf.readFully(tail)
+                        String(tail, Charsets.UTF_8)
+                    }
+                } else ""
+                headText + "\n" + tailText
+            }
+        }.getOrDefault("")
+        if (text.isEmpty()) return false
+        if (text.contains("__JS_SPIDER__") || text.contains("__jsEvalReturn")) return false
+        val lxHost = text.contains("globalThis.lx") || text.contains("window.lx") ||
+            text.contains("lx.EVENT_NAMES")
+        val lxEvent = text.contains("EVENT_NAMES.inited") || text.contains("EVENT_NAMES.request") ||
+            text.contains("EVENT_NAMES.updateAlert")
+        val lxQuality = text.contains("qualitys")
+        val lxAction = text.contains("musicUrl") && text.contains("songmid")
+        return (lxHost && (lxEvent || lxQuality || lxAction)) ||
+            (lxEvent && lxQuality) || (lxHost && lxAction)
+    }
+
+    /**
      * 本地脚本是否短剧类：文件名/站源名带短剧标记、脚本声明 category/genre=短剧，
      * 或实现短剧协议扩展方法（dramaReview/dramaInfo/dramaActor）。只认正信号，
      * 普通影视脚本不会被误判进短剧。读文件上限 512KB，读不到返回 false。
@@ -141,7 +184,7 @@ object LocalScriptSourceStore {
 
     fun autoInjectLocalScripts(list: List<Record> = records()) {
         // 注入前现补短剧 category：旧记录/导入覆盖的记录没存 category 也能认
-        list.filter { it.path.isNotBlank() }.map(::withDetectedCategory).forEach { record ->
+        list.filter { it.path.isNotBlank() && !isLxMusicScript(File(it.path)) }.map(::withDetectedCategory).forEach { record ->
             val bean = SourceBean().apply {
                 setKey(record.key)
                 setName(if (record.name.startsWith("[本地]")) record.name else "[本地]" + record.name)
@@ -206,6 +249,7 @@ object LocalScriptSourceStore {
 
         val kept = mutableListOf<Record>()
         val matched = mutableSetOf<String>()
+        val removedKeys = mutableListOf<String>()
         var removed = 0
         for (record in current) {
             if (record.path.isBlank()) {
@@ -213,6 +257,12 @@ object LocalScriptSourceStore {
                 continue
             }
             val file = File(record.path)
+            // 存量误登记的洛雪音源：摘登记并清注入，文件本身保留不删
+            if (isLxMusicScript(file)) {
+                removed++
+                removedKeys += record.key
+                continue
+            }
             val canonical = canonicalPathOf(file)
             val diskFile = byCanonical[canonical]
             when {
@@ -261,6 +311,7 @@ object LocalScriptSourceStore {
                 return SyncResult(readable = false, total = current.size)
             }
         }
+        removedKeys.forEach { key -> runCatching { ApiConfig.get().clearInjectedSource(key) } }
         autoInjectLocalScripts(kept)
         return SyncResult(readable = true, added = added, removed = removed, total = kept.size)
     }
@@ -311,6 +362,8 @@ object LocalScriptSourceStore {
                 try {
                     val stream = input.open() ?: return@runCatching null
                     stream.use { temp.outputStream().use(it::copyTo) }
+                    // 洛雪音乐音源误选站源导入：不落盘不登记，请到音乐里导入（原文件不动）
+                    if (ext == "js" && isLxMusicScript(temp, assumeJs = true)) return@runCatching null
                     // Legacy records have no source ID. Never overwrite a different script just because its name matches.
                     val old = known ?: merged.firstOrNull {
                         val file = File(it.path)
@@ -650,7 +703,7 @@ object LocalScriptSourceStore {
         if (directory.isDirectory) {
             val listed = directory.listFiles() ?: return null
             return listed
-                .filter { it.isFile && !it.name.startsWith(".") && extension(it.name) != null }
+                .filter { it.isFile && !it.name.startsWith(".") && extension(it.name) != null && !isLxMusicScript(it) }
                 .sortedBy { it.name.lowercase() }
         }
         if (directory.exists()) return null

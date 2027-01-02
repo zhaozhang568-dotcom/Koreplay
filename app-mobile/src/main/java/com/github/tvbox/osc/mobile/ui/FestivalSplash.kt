@@ -58,9 +58,13 @@ data class FestivalTheme(
 
 object FestivalSplashPrefs {
     private const val KEY_ENABLED = "festival_splash_enabled"
+    private const val KEY_DAILY_ENABLED = "daily_splash_enabled"
     private const val KEY_LAST_FULL = "festival_splash_last_full_date"
     fun enabled(): Boolean = runCatching { Hawk.get<Boolean>(KEY_ENABLED, true) ?: true }.getOrDefault(true)
     fun setEnabled(on: Boolean) { runCatching { Hawk.put(KEY_ENABLED, on) } }
+    /** 平时（非节日）新启动图开关，默认开；关掉回到原静态启动图。节日开关关闭时也显示平时版。 */
+    fun dailyEnabled(): Boolean = runCatching { Hawk.get<Boolean>(KEY_DAILY_ENABLED, true) ?: true }.getOrDefault(true)
+    fun setDailyEnabled(on: Boolean) { runCatching { Hawk.put(KEY_DAILY_ENABLED, on) } }
     /** 同日只完整播放一次；之后仍显示节日页但缩短。返回是否完整播放。 */
     fun claimFullToday(todayKey: String): Boolean {
         val last = runCatching { Hawk.get<String>(KEY_LAST_FULL, "") ?: "" }.getOrDefault("")
@@ -149,6 +153,117 @@ object FestivalCalendar {
         val leap = c.get(ChineseCalendar.IS_LEAP_MONTH) == 1
         if (month in 1..12 && day in 1..30) Triple(month, day, leap) else null
     }.getOrNull()
+}
+
+/**
+ * 平时启动图叠层：原启动图（含原 Logo/图标/机器人形象）在下层保留不动，
+ * 这里只叠动态光效：中央呼吸光晕与轨道光点衬 Logo、两侧胶片孔滚动、
+ * 斜向光扫、上升微粒、底部光波，机器人原形象右下探头挥手。
+ * 时长由调用方保持原平时约 1.2 秒，点按跳过、底部进度。
+ */
+@Composable
+fun DailySplashOverlay(progress: Float, onSkip: () -> Unit) {
+    val transition = rememberInfiniteTransition(label = "daily")
+    val phase by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "dailyPhase")
+    val particles = remember {
+        List(36) { i ->
+            val seed = (i * 2654435761L % 10000L) / 10000f
+            val seed2 = ((i + 29) * 40503L % 10000L) / 10000f
+            seed to seed2
+        }
+    }
+    val enter = (progress / 0.35f).coerceIn(0f, 1f)
+    Box(
+        Modifier.fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF0B2A5B).copy(alpha = 0.42f * enter),
+                        Color.Transparent,
+                        Color(0xFF123B7A).copy(alpha = 0.38f * enter),
+                    ),
+                ),
+            )
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSkip() },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            val cy = size.height * 0.42f
+            val breathe = 0.5f + 0.5f * sin(phase * 2f * PI.toFloat())
+            // 中央呼吸光晕 + 双轨道环（衬原 Logo，不遮挡）
+            drawCircle(Color(0xFF7EC8FF).copy(alpha = (0.14f + 0.07f * breathe) * enter), radius = size.minDimension * (0.32f + 0.02f * breathe), center = Offset(cx, cy))
+            drawCircle(Color(0xFFBFE3FF).copy(alpha = 0.10f * enter), radius = size.minDimension * 0.45f, center = Offset(cx, cy))
+            drawCircle(Color(0xFF7EC8FF).copy(alpha = 0.35f * enter), radius = size.minDimension * 0.36f, center = Offset(cx, cy), style = Stroke(2.5f))
+            drawCircle(Color(0xFFFFD54F).copy(alpha = 0.28f * enter), radius = size.minDimension * 0.42f, center = Offset(cx, cy), style = Stroke(2f))
+            // 轨道光点：沿环绕行
+            repeat(10) { i ->
+                val a = phase * 2f * PI.toFloat() + i * PI.toFloat() / 5f
+                val r = size.minDimension * 0.39f
+                drawCircle(
+                    if (i % 3 == 0) Color(0xFFFFD54F) else Color(0xFF9FD8FF),
+                    radius = 3.5f + (i % 3),
+                    center = Offset(cx + cos(a) * r, cy + sin(a) * r * 0.92f),
+                    alpha = (0.45f + 0.4f * breathe) * enter,
+                )
+            }
+            // 两侧胶片孔：竖向滚动，呼应影视
+            listOf(0.055f, 0.945f).forEach { fx ->
+                repeat(12) { i ->
+                    val y = (((i / 12f) + phase * 0.5f) % 1f) * size.height
+                    drawRoundRect(
+                        Color.White.copy(alpha = 0.20f * enter),
+                        topLeft = Offset(size.width * fx - 9f, y),
+                        size = androidx.compose.ui.geometry.Size(18f, 26f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(5f, 5f),
+                        style = Stroke(2f),
+                    )
+                }
+            }
+            // 斜向光扫：随进度扫过画面
+            val sweepX = size.width * (-0.25f + progress * 1.5f)
+            drawLine(
+                Color(0xFFBFE3FF).copy(alpha = 0.16f * enter),
+                Offset(sweepX, size.height),
+                Offset(sweepX + size.width * 0.35f, 0f),
+                strokeWidth = size.minDimension * 0.10f,
+            )
+            // 上升微粒
+            particles.forEachIndexed { i, (sx, sy) ->
+                val drift = (phase + sy) % 1f
+                val x = sx * size.width + sin((phase * 2f + i) * PI.toFloat()) * 10f
+                val y = size.height * (1f - drift)
+                val alpha = (0.20f + 0.50f * (1f - kotlin.math.abs(drift - 0.5f) * 2f)).coerceIn(0f, 0.75f) * enter
+                drawCircle(if (i % 4 == 0) Color(0xFFFFD54F) else Color(0xFF9FD8FF), radius = 2f + (i % 4), center = Offset(x, y), alpha = alpha)
+            }
+            // 底部光波
+            repeat(3) { row ->
+                val baseY = size.height * (0.86f + row * 0.04f)
+                repeat(9) { i ->
+                    val x = size.width * (i / 8f) + sin(phase * 2f * PI.toFloat() + i + row) * 8f
+                    drawArc(
+                        Color(0xFF7EC8FF),
+                        180f, 180f, false,
+                        topLeft = Offset(x - 36f, baseY - 16f),
+                        size = androidx.compose.ui.geometry.Size(72f, 32f),
+                        style = Stroke(3.5f),
+                        alpha = (0.45f - row * 0.12f) * enter,
+                    )
+                }
+            }
+        }
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("好片开场", color = Color.White.copy(alpha = enter), fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Text("即刻启程 · 精彩相伴", color = Color.White.copy(alpha = 0.85f * enter), fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+        }
+        // 机器人默认原形象右下角探头（平时不加配饰、不改形象）
+        Box(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 54.dp).size(104.dp)) {
+            AiMascot(Modifier.fillMaxSize(), waving = true)
+        }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 28.dp, vertical = 22.dp)) {
+            LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)), color = Color(0xFFFFD54F), trackColor = Color.White.copy(alpha = 0.25f))
+            Text("点按跳过", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, modifier = Modifier.align(Alignment.End).padding(top = 6.dp))
+        }
+    }
 }
 
 /** 节日叠层：原启动图在下层保留，这里只加光晕、粒子、文案、机器人与配饰。 */

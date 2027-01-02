@@ -52,11 +52,14 @@ import kotlinx.coroutines.withContext
 fun SplashGate(content: @Composable () -> Unit) {
     val tvMode = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
     if (!tvMode) {
-        // 手机原启动页：深色底 + 启动图铺满；节日窗口叠节日动态（原 Logo/图标不动），
-        // 完整 1500ms、同日后续 800ms，点按跳过；非节日/开关关闭保持原 1200ms。
+        // 手机启动页：深色底 + 原启动图铺满（原 Logo/图标/机器人不动）。
+        // 节日窗口且节日开关开时优先节日动态：完整 1500ms、同日后续 800ms；
+        // 非节日或节日开关关闭时显示新平时动态启动图（平时开关关则原静态图），
+        // 平时时长保持原约 1200ms 不拖慢启动；动态版点按跳过。
         val festival = remember {
             if (FestivalSplashPrefs.enabled()) FestivalCalendar.today() else null
         }
+        val showDaily = remember(festival) { festival == null && FestivalSplashPrefs.dailyEnabled() }
         val fullToday = remember(festival) {
             festival != null && FestivalSplashPrefs.claimFullToday(FestivalCalendar.todayKey())
         }
@@ -97,8 +100,11 @@ fun SplashGate(content: @Composable () -> Unit) {
                             contentScale = ContentScale.Crop,
                         )
                     }
-                    festival?.let { theme ->
+                    val theme = festival
+                    if (theme != null) {
                         FestivalSplashOverlay(theme, splashProgress) { showMobileSplash = false }
+                    } else if (showDaily) {
+                        DailySplashOverlay(splashProgress) { showMobileSplash = false }
                     }
                 }
             }

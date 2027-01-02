@@ -69,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.github.tvbox.osc.mobile.ui.DailySplashOverlay
 import com.github.tvbox.osc.mobile.ui.FestivalCalendar
 import com.github.tvbox.osc.mobile.ui.FestivalKind
 import com.github.tvbox.osc.mobile.ui.FestivalSplashOverlay
@@ -121,7 +122,9 @@ fun ThemeSettingScreen(onBack: () -> Unit) {
     var showImport by remember { mutableStateOf(false) }
     var showReset by remember { mutableStateOf(false) }
     var festivalOn by remember { mutableStateOf(FestivalSplashPrefs.enabled()) }
+    var dailyOn by remember { mutableStateOf(FestivalSplashPrefs.dailyEnabled()) }
     var festivalPreview by remember { mutableStateOf<FestivalKind?>(null) }
+    var dailyPreview by remember { mutableStateOf(false) }
 
     SettingsPage(
         title = "主题与外观",
@@ -180,12 +183,24 @@ fun ThemeSettingScreen(onBack: () -> Unit) {
         }
 
         if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) {
-            SettingsGroup("个性化启动页", footer = "节日窗口自动切换启动页主题，原 Logo 和图标不变；平时保持原启动页。点按启动页可跳过。下方可逐个预览全部 14 个节日主题。") {
+            SettingsGroup("个性化启动页", footer = "平时显示新动态启动图；节日窗口优先节日主题，节日过后自动回平时启动图，原 Logo、图标和机器人形象不变。点按启动页可跳过。下方可预览平时版和全部 14 个节日主题。") {
+                SettingsSwitchRow(
+                    title = "平时启动图",
+                    subtitle = "非节日显示新动态启动图，关闭回到原静态启动图",
+                    checked = dailyOn,
+                    onCheckedChange = { on -> dailyOn = on; FestivalSplashPrefs.setDailyEnabled(on) },
+                )
                 SettingsSwitchRow(
                     title = "节日启动页",
-                    subtitle = "14 个节日主题到时自动显示",
+                    subtitle = "14 个节日主题到时自动显示，关闭显示平时启动图",
                     checked = festivalOn,
                     onCheckedChange = { on -> festivalOn = on; FestivalSplashPrefs.setEnabled(on) },
+                )
+                SettingsRow(
+                    title = "预览平时启动页",
+                    subtitle = "好片开场 · 机器人原形象",
+                    onClick = { dailyPreview = true },
+                    divider = true,
                 )
                 FestivalCalendar.previewKinds.forEachIndexed { index, kind ->
                     val theme = FestivalCalendar.preview(kind)
@@ -385,6 +400,25 @@ fun ThemeSettingScreen(onBack: () -> Unit) {
                 onClick = { showImport = true },
                 divider = false,
             )
+        }
+    }
+
+    if (dailyPreview) {
+        var previewProgress by remember { mutableStateOf(0f) }
+        LaunchedEffect(Unit) {
+            val start = System.currentTimeMillis()
+            while (true) {
+                val elapsed = System.currentTimeMillis() - start
+                previewProgress = (elapsed / 1200f).coerceIn(0f, 1f)
+                if (elapsed >= 1200) break
+                kotlinx.coroutines.delay(50)
+            }
+            dailyPreview = false
+        }
+        Dialog(onDismissRequest = { dailyPreview = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(Color(0xFF0B0E14))) {
+                DailySplashOverlay(previewProgress) { dailyPreview = false }
+            }
         }
     }
 

@@ -42,7 +42,7 @@ internal fun LogvarSourceManager(onChanged: () -> Unit = {}, refreshKey: Int = 0
 
     SettingsGroup(
         title = "LogVar 弹幕地址",
-        footer = "填写 LogVar 服务的根地址，可添加多个，不限数量。弹幕优先级：① 上方影视车弹幕框填的 → ② 接口自带 → ③ 本列表第一个；前两处都没有时自动匹配才用本列表第一个。保存后也可在弹幕搜索的「自定义」中勾选接口。",
+        footer = "填写 LogVar 服务的根地址，可添加多个，不限数量。弹幕优先级：① 本列表第一个 → ② 上方影视车弹幕框填的 → ③ 接口自带；自动匹配优先用本列表第一个。保存后也可在弹幕搜索的「自定义」中勾选接口。",
         action = "添加地址",
         onAction = { editing = null; editorOpen = true },
     ) {

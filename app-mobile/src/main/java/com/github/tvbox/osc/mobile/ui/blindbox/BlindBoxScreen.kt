@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,6 +98,14 @@ private val CardBg = Color(0xFF1C1C24)
 private val Accent = Color(0xFFFF4D6D)
 private val Accent2 = Color(0xFFFFB347)
 private val TextMain = Color.White
+// 盲盒按钮统一粉色，不吃主题钴蓝（底部蓝色按钮太难看，哥哥要求去掉）
+private val BlindBoxButtonColors
+    @Composable get() = ButtonDefaults.buttonColors(
+        containerColor = Accent,
+        contentColor = Color.White,
+        disabledContainerColor = CardBg,
+        disabledContentColor = TextSub,
+    )
 private val TextSub = Color(0xFFB8B8C4)
 
 /**
@@ -539,7 +549,7 @@ Column(
 Modifier.fillMaxSize().background(Bg)
 // 嵌入推荐页时盖住下层推荐列表，空白处也吃掉触摸不误滚
 .then(if (embeddedPage != null) Modifier.clickable(
-interactionSource = androidx.compose.foundation.interaction.MutableInteractionSource(),
+interactionSource = MutableInteractionSource(),
 indication = null,
 ) {} else Modifier)
 .then(if (embeddedPage == null) Modifier.statusBarsPadding() else Modifier.statusBarsPadding().padding(top = 54.dp))
@@ -651,6 +661,7 @@ onClick =::openMovie,
 enabled =!spinning && remaining > 0,
 modifier = Modifier.fillMaxWidth().height(54.dp),
 shape = RoundedCornerShape(50),
+colors = BlindBoxButtonColors,
 ) {
 Icon(Icons.Rounded.Movie, null)
 Spacer(Modifier.width(8.dp))
@@ -663,7 +674,7 @@ Box(
 Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(24.dp))
 .background(CardBg),
 ) {
-// 点封面切到那首歌；不滑动切歌
+// 滑动停下后点哪首封面直接播放哪首；不滑动切歌
 PosterWall(songCards, square = true, onCardClick = { playSongAt(it.songIndex)})
 val currentSong = Player.current
 if (currentSong!= null && musicIndex >= 0) {
@@ -708,13 +719,14 @@ verticalAlignment = Alignment.CenterVertically,
 ) {
 Button(
 onClick = { switchMusic(-1)}, enabled = songs.isNotEmpty(),
-shape = CircleShape, modifier = Modifier.size(54.dp),
+shape = CircleShape, modifier = Modifier.size(54.dp), colors = BlindBoxButtonColors,
 ) { Icon(Icons.Rounded.SkipPrevious, "上一首")}
 Button(
 onClick = { if (musicIndex < 0) openMusic() else Player.toggle()},
 enabled = songs.isNotEmpty() && remaining > 0 || musicIndex >= 0,
 modifier = Modifier.weight(1f).height(54.dp),
 shape = RoundedCornerShape(50),
+colors = BlindBoxButtonColors,
 ) {
 Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
 Spacer(Modifier.width(8.dp))
@@ -729,7 +741,7 @@ fontSize = 16.sp, fontWeight = FontWeight.Bold,
 }
 Button(
 onClick = { switchMusic(1)}, enabled = songs.isNotEmpty(),
-shape = CircleShape, modifier = Modifier.size(54.dp),
+shape = CircleShape, modifier = Modifier.size(54.dp), colors = BlindBoxButtonColors,
 ) { Icon(Icons.Rounded.SkipNext, "下一首")}
 }
 if (musicIndex < 0) {
@@ -737,7 +749,7 @@ Spacer(Modifier.height(8.dp))
 Row(verticalAlignment = Alignment.CenterVertically) {
 Icon(Icons.Rounded.MusicNote, null, tint = TextSub, modifier = Modifier.size(16.dp))
 Spacer(Modifier.width(6.dp))
-Text("随机开一首，点封面切歌，上一首/下一首按钮切换", color = TextSub, fontSize = 12.sp)
+Text("随机开一首，停下点封面直接播放，上一首/下一首按钮切换", color = TextSub, fontSize = 12.sp)
 }
 }
 }
@@ -756,7 +768,7 @@ Column(modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontal
 Text(text, color = TextSub, fontSize = 14.sp)
 if (!loading) {
 Spacer(Modifier.height(12.dp))
-Button(onClick = onRetry, shape = RoundedCornerShape(50)) {
+Button(onClick = onRetry, shape = RoundedCornerShape(50), colors = BlindBoxButtonColors) {
 Text("重新加载", fontSize = 13.sp, fontWeight = FontWeight.Bold)
 }
 }
@@ -883,18 +895,22 @@ Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
 .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f))
 .padding(horizontal = 12.dp, vertical = 5.dp),
 ) {
-Text("拖动旋转整墙 · 点卡打开", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp)
+Text("拖动旋转整墙 · 停下点卡直接打开", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp)
 }
 }
 }
 
 @Composable
 private fun WallTile(card: WallCard, tileH: Int, square: Boolean, onClick: () -> Unit) {
+val tileInteraction = remember { MutableInteractionSource() }
 Box(
 Modifier.fillMaxWidth().height(tileH.dp)
 .clip(RoundedCornerShape(14.dp))
 .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-.clickable(onClick = onClick),
+.clickable(
+interactionSource = tileInteraction,
+indication = null,
+) { onClick() },
 ) {
 WallImage(card, Modifier.fillMaxSize())
 // HOT 排名角标

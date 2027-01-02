@@ -180,24 +180,22 @@ fun ThemeSettingScreen(onBack: () -> Unit) {
         }
 
         if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) {
-            SettingsGroup("个性化启动页", footer = "节日窗口自动切换启动页主题，原 Logo 和图标不变；平时保持原启动页。点按启动页可跳过。") {
+            SettingsGroup("个性化启动页", footer = "节日窗口自动切换启动页主题，原 Logo 和图标不变；平时保持原启动页。点按启动页可跳过。下方可逐个预览全部 11 个节日主题。") {
                 SettingsSwitchRow(
                     title = "节日启动页",
-                    subtitle = "春节、中秋等节日自动显示节日主题",
+                    subtitle = "11 个节日主题到时自动显示",
                     checked = festivalOn,
                     onCheckedChange = { on -> festivalOn = on; FestivalSplashPrefs.setEnabled(on) },
                 )
-                SettingsRow(
-                    title = "预览春节启动页",
-                    subtitle = "红金福灯笼、烟花与机器人提福",
-                    onClick = { festivalPreview = FestivalKind.SPRING },
-                )
-                SettingsRow(
-                    title = "预览中秋启动页",
-                    subtitle = "月圆光晕与机器人月牌",
-                    onClick = { festivalPreview = FestivalKind.MID_AUTUMN },
-                    divider = false,
-                )
+                FestivalCalendar.previewKinds.forEachIndexed { index, kind ->
+                    val theme = FestivalCalendar.preview(kind)
+                    SettingsRow(
+                        title = "预览${theme.name}启动页",
+                        subtitle = "${theme.greeting} · 机器人${FestivalCalendar.accessoryName(kind)}",
+                        onClick = { festivalPreview = kind },
+                        divider = index != FestivalCalendar.previewKinds.lastIndex,
+                    )
+                }
             }
         }
 

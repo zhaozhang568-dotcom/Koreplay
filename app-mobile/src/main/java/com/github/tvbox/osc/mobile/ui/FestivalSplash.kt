@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
@@ -81,10 +82,28 @@ object FestivalCalendar {
         FestivalKind.CHRISTMAS -> FestivalTheme(kind, "圣诞", "圣诞快乐", "暖灯初上，好片相伴", Color(0xFF2E7D32), Color(0xFFE53935), Color(0xFFFFF9C4), "铃")
         FestivalKind.QINGMING -> FestivalTheme(kind, "清明", "清明时节", "春和景明，静享好片", Color(0xFF558B2F), Color(0xFFAED581), Color(0xFFDCEDC8), "春")
         FestivalKind.WINTER -> FestivalTheme(kind, "冬至", "冬至安康", "暖意渐长，好片相伴", Color(0xFF455A64), Color(0xFFFFAB91), Color(0xFFFFE0B2), "暖")
-        FestivalKind.GENERIC -> FestivalTheme(kind, "节日", "节日快乐", "好片开场", Color(0xFF6A1B9A), Color(0xFFFFB300), Color(0xFFFFF59D), "喜")
+        FestivalKind.GENERIC -> FestivalTheme(kind, "通用节日", "节日快乐", "好片开场", Color(0xFF6A1B9A), Color(0xFFFFB300), Color(0xFFFFF59D), "喜")
     }
 
     fun preview(kind: FestivalKind): FestivalTheme = theme(kind)
+
+    /** 全部 11 个节日主题预览（设置页逐个预览用，顺序按一年里出现先后）。 */
+    val previewKinds: List<FestivalKind> = FestivalKind.entries
+
+    /** 机器人节日配饰名（预览副字与配饰绘制共用口径）。 */
+    fun accessoryName(kind: FestivalKind): String = when (kind) {
+        FestivalKind.SPRING -> "提福灯笼"
+        FestivalKind.LANTERN -> "提花灯"
+        FestivalKind.QINGMING -> "戴柳芽"
+        FestivalKind.DRAGON_BOAT -> "戴粽子帽"
+        FestivalKind.QIXI -> "戴星星发夹"
+        FestivalKind.MID_AUTUMN -> "抱月牌"
+        FestivalKind.NATIONAL -> "举小红旗"
+        FestivalKind.WINTER -> "围暖围巾"
+        FestivalKind.NEW_YEAR -> "戴新年尖帽"
+        FestivalKind.CHRISTMAS -> "戴圣诞帽"
+        FestivalKind.GENERIC -> "戴喜庆蝴蝶结"
+    }
 
     /** 窗口优先级：春节 > 中秋 > 元宵/端午/七夕 > 国庆 > 元旦/圣诞 > 节气。 */
     fun today(now: Calendar = Calendar.getInstance()): FestivalTheme? {
@@ -165,6 +184,87 @@ fun FestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> U
                     drawLine(theme.secondary, Offset(cx, cy + 42f), Offset(cx, cy + 72f), strokeWidth = 4f)
                 }
             }
+
+            // 其余节日专属装饰：每个主题都有自己的画面元素，不只是换色
+            when (theme.kind) {
+                FestivalKind.QINGMING -> {
+                    // 细雨 + 柳枝 + 青山
+                    repeat(26) { i ->
+                        val x = (i * 37 % 100) / 100f * size.width
+                        val y = ((i * 53 % 70) / 100f + phase * 0.08f) % 0.72f * size.height
+                        drawLine(theme.secondary, Offset(x, y), Offset(x - 8f, y + 26f), strokeWidth = 2.5f, alpha = 0.55f)
+                    }
+                    drawOval(theme.primary.copy(alpha = 0.35f), topLeft = Offset(-size.width * 0.25f, size.height * 0.78f), size = androidx.compose.ui.geometry.Size(size.width * 0.9f, size.height * 0.30f))
+                    drawOval(theme.secondary.copy(alpha = 0.30f), topLeft = Offset(size.width * 0.38f, size.height * 0.82f), size = androidx.compose.ui.geometry.Size(size.width * 0.9f, size.height * 0.28f))
+                }
+                FestivalKind.DRAGON_BOAT -> {
+                    // 水波 + 粽子
+                    repeat(4) { row ->
+                        val y = size.height * (0.80f + row * 0.045f)
+                        repeat(9) { i ->
+                            val x = size.width * (i / 8f) + sin(phase * 2f * PI.toFloat() + i) * 8f
+                            drawArc(theme.secondary, 180f, 180f, false, topLeft = Offset(x - 34f, y - 16f), size = androidx.compose.ui.geometry.Size(68f, 32f), style = Stroke(4f), alpha = 0.7f)
+                        }
+                    }
+                    val cx = size.width * 0.80f; val cy = size.height * 0.20f
+                    drawPath(Path().apply { moveTo(cx, cy - 52f); lineTo(cx - 44f, cy + 38f); lineTo(cx + 44f, cy + 38f); close() }, theme.primary)
+                    drawLine(theme.glow, Offset(cx, cy - 52f), Offset(cx, cy + 38f), strokeWidth = 4f)
+                }
+                FestivalKind.QIXI -> {
+                    // 星河 + 鹊桥弧 + 爱心星
+                    repeat(34) { i ->
+                        val x = (i * 29 % 100) / 100f * size.width
+                        val y = (i * 41 % 55) / 100f * size.height
+                        val r = 2f + (i % 3) * 1.6f
+                        drawLine(theme.glow, Offset(x - r * 2, y), Offset(x + r * 2, y), strokeWidth = 2f, alpha = 0.8f)
+                        drawLine(theme.glow, Offset(x, y - r * 2), Offset(x, y + r * 2), strokeWidth = 2f, alpha = 0.8f)
+                    }
+                    drawArc(theme.secondary, 200f, 140f, false, topLeft = Offset(size.width * 0.08f, size.height * 0.34f), size = androidx.compose.ui.geometry.Size(size.width * 0.84f, size.height * 0.34f), style = Stroke(5f), alpha = 0.75f)
+                }
+                FestivalKind.NATIONAL -> {
+                    // 五星点缀（烟花在下方统一绘制）
+                    listOf(0.18f to 0.16f, 0.26f to 0.12f, 0.30f to 0.20f, 0.26f to 0.27f, 0.18f to 0.25f).forEachIndexed { i, (fx, fy) ->
+                        drawCircle(theme.secondary, radius = if (i == 0) 13f else 7f, center = Offset(size.width * fx, size.height * fy))
+                    }
+                }
+                FestivalKind.WINTER -> {
+                    // 雪花 + 暖阳
+                    repeat(30) { i ->
+                        val x = (i * 31 % 100) / 100f * size.width
+                        val y = ((i * 47 % 80) / 100f + phase * 0.05f) % 0.85f * size.height
+                        val r = 5f + (i % 3) * 3f
+                        drawLine(Color.White, Offset(x - r, y), Offset(x + r, y), strokeWidth = 2.5f, alpha = 0.85f)
+                        drawLine(Color.White, Offset(x, y - r), Offset(x, y + r), strokeWidth = 2.5f, alpha = 0.85f)
+                        drawLine(Color.White, Offset(x - r * 0.7f, y - r * 0.7f), Offset(x + r * 0.7f, y + r * 0.7f), strokeWidth = 2f, alpha = 0.7f)
+                    }
+                    drawCircle(theme.secondary.copy(alpha = 0.55f), radius = size.minDimension * 0.09f, center = Offset(size.width * 0.80f, size.height * 0.17f))
+                }
+                FestivalKind.CHRISTMAS -> {
+                    // 圣诞树 + 彩球 + 雪点
+                    val cx = size.width * 0.16f; val top = size.height * 0.12f
+                    repeat(3) { layer ->
+                        val w = size.minDimension * (0.10f + layer * 0.045f)
+                        val y = top + layer * size.height * 0.075f
+                        drawPath(Path().apply { moveTo(cx, y); lineTo(cx - w, y + size.height * 0.11f); lineTo(cx + w, y + size.height * 0.11f); close() }, theme.primary)
+                    }
+                    repeat(10) { i ->
+                        drawCircle(if (i % 2 == 0) theme.secondary else theme.glow, radius = 6f, center = Offset(cx + ((i * 37 % 60) - 30) * 1.4f, top + size.height * (0.05f + (i % 5) * 0.045f)))
+                    }
+                    drawCircle(theme.glow, radius = 9f, center = Offset(cx, top - 8f))
+                }
+                FestivalKind.GENERIC -> {
+                    // 五彩纸屑
+                    repeat(36) { i ->
+                        val x = (i * 23 % 100) / 100f * size.width
+                        val y = ((i * 43 % 75) / 100f + phase * 0.06f) % 0.82f * size.height
+                        val c = listOf(theme.primary, theme.secondary, theme.glow)[i % 3]
+                        if (i % 2 == 0) drawCircle(c, radius = 5f, center = Offset(x, y), alpha = 0.85f)
+                        else drawLine(c, Offset(x - 8f, y), Offset(x + 8f, y + 6f), strokeWidth = 5f, alpha = 0.85f)
+                    }
+                }
+                else -> Unit
+            }
+
             // 烟花点缀（春节/元旦/国庆）
             if (theme.kind == FestivalKind.SPRING || theme.kind == FestivalKind.NEW_YEAR || theme.kind == FestivalKind.NATIONAL) {
                 listOf(0.22f to 0.30f, 0.80f to 0.34f).forEachIndexed { bi, (fx, fy) ->
@@ -184,6 +284,7 @@ fun FestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> U
         // 机器人原形象右下角探头 + 节日配饰牌
         Box(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 54.dp).size(104.dp)) {
             AiMascot(Modifier.fillMaxSize(), waving = true)
+            FestivalRobotAccessory(theme)
             Box(
                 Modifier.align(Alignment.TopStart).size(34.dp).clip(RoundedCornerShape(10.dp)).background(theme.primary),
                 contentAlignment = Alignment.Center,
@@ -192,6 +293,82 @@ fun FestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> U
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 28.dp, vertical = 22.dp)) {
             LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)), color = theme.secondary, trackColor = Color.White.copy(alpha = 0.25f))
             Text("点按跳过", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, modifier = Modifier.align(Alignment.End).padding(top = 6.dp))
+        }
+    }
+}
+
+
+/** 机器人节日配饰：原形象不动，按节日叠帽子/围巾/发夹/小旗等配饰。 */
+@Composable
+private fun FestivalRobotAccessory(theme: FestivalTheme) {
+    Canvas(Modifier.fillMaxSize()) {
+        val cx = size.width * 0.52f
+        val top = size.height * 0.06f
+        when (theme.kind) {
+            FestivalKind.SPRING, FestivalKind.LANTERN -> {
+                // 提灯：右上小灯笼 + 提绳
+                val lx = size.width * 0.88f; val ly = size.height * 0.34f
+                drawLine(theme.secondary, Offset(size.width * 0.72f, size.height * 0.48f), Offset(lx, ly - 26f), strokeWidth = 4f)
+                drawOval(theme.primary, topLeft = Offset(lx - 24f, ly - 28f), size = androidx.compose.ui.geometry.Size(48f, 58f))
+                drawOval(theme.secondary, topLeft = Offset(lx - 24f, ly - 28f), size = androidx.compose.ui.geometry.Size(48f, 58f), style = Stroke(3f))
+                drawLine(theme.secondary, Offset(lx, ly + 30f), Offset(lx, ly + 48f), strokeWidth = 4f)
+            }
+            FestivalKind.QINGMING -> {
+                // 柳芽：两片绿叶
+                drawOval(theme.primary, topLeft = Offset(cx - 34f, top), size = androidx.compose.ui.geometry.Size(40f, 20f))
+                drawOval(theme.secondary, topLeft = Offset(cx + 2f, top - 4f), size = androidx.compose.ui.geometry.Size(40f, 20f))
+                drawLine(theme.primary, Offset(cx, top + 18f), Offset(cx, top + 34f), strokeWidth = 4f)
+            }
+            FestivalKind.DRAGON_BOAT -> {
+                // 粽子帽
+                drawPath(Path().apply { moveTo(cx, top - 6f); lineTo(cx - 38f, top + 42f); lineTo(cx + 38f, top + 42f); close() }, theme.primary)
+                drawLine(theme.glow, Offset(cx, top - 6f), Offset(cx, top + 42f), strokeWidth = 4f)
+            }
+            FestivalKind.QIXI -> {
+                // 星星发夹
+                val sx = cx + 42f; val sy = top + 22f
+                repeat(4) { i ->
+                    val a = i * PI.toFloat() / 2f
+                    drawLine(theme.secondary, Offset(sx, sy), Offset(sx + cos(a) * 22f, sy + sin(a) * 22f), strokeWidth = 6f)
+                }
+                drawCircle(theme.glow, radius = 8f, center = Offset(sx, sy))
+            }
+            FestivalKind.MID_AUTUMN -> {
+                // 抱月：右上金月
+                drawCircle(theme.secondary, radius = 24f, center = Offset(size.width * 0.86f, size.height * 0.24f))
+                drawCircle(theme.glow.copy(alpha = 0.45f), radius = 34f, center = Offset(size.width * 0.86f, size.height * 0.24f))
+            }
+            FestivalKind.NATIONAL -> {
+                // 小红旗
+                val fx = size.width * 0.86f
+                drawLine(Color.White, Offset(fx, size.height * 0.14f), Offset(fx, size.height * 0.52f), strokeWidth = 5f)
+                drawPath(Path().apply { moveTo(fx, size.height * 0.14f); lineTo(fx + 52f, size.height * 0.20f); lineTo(fx, size.height * 0.28f); close() }, theme.primary)
+                drawCircle(theme.secondary, radius = 6f, center = Offset(fx + 14f, size.height * 0.20f))
+            }
+            FestivalKind.WINTER -> {
+                // 雪帽 + 围巾
+                drawArc(Color.White, 180f, 180f, true, topLeft = Offset(cx - 42f, top - 8f), size = androidx.compose.ui.geometry.Size(84f, 56f))
+                drawOval(theme.secondary, topLeft = Offset(cx - 46f, size.height * 0.52f), size = androidx.compose.ui.geometry.Size(92f, 26f))
+                drawLine(theme.secondary, Offset(cx + 30f, size.height * 0.58f), Offset(cx + 42f, size.height * 0.78f), strokeWidth = 16f)
+            }
+            FestivalKind.NEW_YEAR -> {
+                // 新年尖帽
+                drawPath(Path().apply { moveTo(cx, top - 18f); lineTo(cx - 34f, top + 40f); lineTo(cx + 34f, top + 40f); close() }, theme.primary)
+                drawCircle(theme.secondary, radius = 10f, center = Offset(cx, top - 20f))
+                drawLine(theme.glow, Offset(cx - 22f, top + 26f), Offset(cx + 22f, top + 26f), strokeWidth = 5f)
+            }
+            FestivalKind.CHRISTMAS -> {
+                // 圣诞帽：红帽身 + 白帽檐 + 白球
+                drawPath(Path().apply { moveTo(cx - 40f, top + 34f); quadraticBezierTo(cx + 6f, top - 34f, cx + 52f, top + 6f); lineTo(cx + 40f, top + 34f); close() }, theme.secondary)
+                drawOval(Color.White, topLeft = Offset(cx - 46f, top + 26f), size = androidx.compose.ui.geometry.Size(92f, 22f))
+                drawCircle(Color.White, radius = 12f, center = Offset(cx + 54f, top + 10f))
+            }
+            FestivalKind.GENERIC -> {
+                // 喜庆蝴蝶结
+                drawOval(theme.primary, topLeft = Offset(cx - 52f, top + 2f), size = androidx.compose.ui.geometry.Size(48f, 30f))
+                drawOval(theme.primary, topLeft = Offset(cx + 6f, top + 2f), size = androidx.compose.ui.geometry.Size(48f, 30f))
+                drawCircle(theme.secondary, radius = 11f, center = Offset(cx + 2f, top + 17f))
+            }
         }
     }
 }

@@ -378,6 +378,27 @@ private fun festivalSplashAsset(kind: FestivalKind): String = when (kind) {
     FestivalKind.CHRISTMAS -> "festival_splash/14-shengdan.jpg"
 }
 
+/** 平时纯背景（无字无 Logo、已压暗）：非节日且未启用自选壁纸时铺满全软件。 */
+const val DAILY_BG_ASSET = "festival_bg/00-default.jpg"
+
+/** 节日纯背景：与节日启动图同节日、同窗口、同开关，文件名一一对应。 */
+fun festivalBgAsset(kind: FestivalKind): String = when (kind) {
+    FestivalKind.NEW_YEAR -> "festival_bg/01-yuandan.jpg"
+    FestivalKind.XIAONIAN -> "festival_bg/02-xiaonian.jpg"
+    FestivalKind.CHUXI -> "festival_bg/03-chuxi.jpg"
+    FestivalKind.SPRING -> "festival_bg/04-chunjie.jpg"
+    FestivalKind.LANTERN -> "festival_bg/05-yuanxiao.jpg"
+    FestivalKind.QINGMING -> "festival_bg/06-qingming.jpg"
+    FestivalKind.MAY_DAY -> "festival_bg/07-wuyi.jpg"
+    FestivalKind.DRAGON_BOAT -> "festival_bg/08-duanwu.jpg"
+    FestivalKind.QIXI -> "festival_bg/09-qixi.jpg"
+    FestivalKind.MID_AUTUMN -> "festival_bg/10-zhongqiu.jpg"
+    FestivalKind.NATIONAL -> "festival_bg/11-guoqing.jpg"
+    FestivalKind.CHONGYANG -> "festival_bg/12-chongyang.jpg"
+    FestivalKind.WINTER -> "festival_bg/13-dongzhi.jpg"
+    FestivalKind.CHRISTMAS -> "festival_bg/14-shengdan.jpg"
+}
+
 /**
  * 素材包整图叠轻动画：整图已含原 Logo、「影视车」大字、打造一站式观影体验、
  * 祥云、节日专属元素、机器人与节日徽章；这里只叠粒子/烟花/雨雪星点、

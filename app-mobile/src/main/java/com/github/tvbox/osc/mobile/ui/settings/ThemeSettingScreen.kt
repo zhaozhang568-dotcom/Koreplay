@@ -184,16 +184,16 @@ fun ThemeSettingScreen(onBack: () -> Unit) {
         }
 
         if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) {
-            SettingsGroup("个性化启动页", footer = "平时显示新动态启动图；节日窗口优先节日主题，节日过后自动回平时启动图，原 Logo、图标和机器人形象不变。点按启动页可跳过。下方可预览平时版和全部 14 个节日主题。") {
+            SettingsGroup("个性化启动页", footer = "平时显示新动态启动图；节日窗口优先节日主题，节日过后自动回平时启动图，原 Logo、图标和机器人形象不变。点按启动页可跳过。下方可预览平时版和全部 14 个节日主题。软件背景与启动图同步：节日窗口全软件铺对应节日纯背景，非节日铺平时纯背景（自选壁纸优先），关掉开关恢复原样。") {
                 SettingsSwitchRow(
                     title = "平时启动图",
-                    subtitle = "非节日显示新动态启动图，关闭回到原静态启动图",
+                    subtitle = "非节日显示新动态启动图并铺平时纯背景，关闭回到原静态启动图与原背景",
                     checked = dailyOn,
                     onCheckedChange = { on -> dailyOn = on; FestivalSplashPrefs.setDailyEnabled(on) },
                 )
                 SettingsSwitchRow(
                     title = "节日启动页",
-                    subtitle = "14 个节日主题到时自动显示，关闭显示平时启动图",
+                    subtitle = "14 个节日主题到时自动显示并同步全软件节日背景，关闭显示平时启动图与平时背景",
                     checked = festivalOn,
                     onCheckedChange = { on -> festivalOn = on; FestivalSplashPrefs.setEnabled(on) },
                 )

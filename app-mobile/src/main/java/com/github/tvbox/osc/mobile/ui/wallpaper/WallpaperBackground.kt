@@ -1,5 +1,9 @@
 package com.github.tvbox.osc.mobile.ui.wallpaper
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -12,6 +16,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -25,6 +30,10 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
+import com.github.tvbox.osc.mobile.ui.DAILY_BG_ASSET
+import com.github.tvbox.osc.mobile.ui.FestivalCalendar
+import com.github.tvbox.osc.mobile.ui.FestivalSplashPrefs
+import com.github.tvbox.osc.mobile.ui.festivalBgAsset
 import com.github.tvbox.osc.mobile.ui.theme.SystemBarIconClaim
 import com.github.tvbox.osc.mobile.ui.theme.SystemBarIconPriority
 import dev.chrisbanes.haze.HazeState
@@ -44,48 +53,138 @@ fun WallpaperBackground(
 ) {
     val state by WallpaperStore.state.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    // 节日/平时纯背景与启动图同节日、同窗口、同开关（电视形态不铺，TV 端不动）：
+    // 节日窗口优先节日背景（盖过自选壁纸）；非节日平时图只作默认背景，自选壁纸优先；
+    // 两个开关都关恢复原主题底色/自选壁纸。
+    val festivalAsset = if (isTv) null else FestivalBgCache.currentAsset(state.isActive)
+    val festivalBitmap = festivalAsset?.let { FestivalBgCache.bitmap(context, it) }
 
-    if (!state.isActive) {
+    if (festivalBitmap == null && !state.isActive) {
         Box(modifier.background(scheme.background), content = content)
         return
     }
 
-    // 有壁纸时状态栏/导航栏图标深浅随文字模式
+    // 有壁纸时状态栏/导航栏图标深浅随文字模式；纯背景已压暗，固定浅色图标
     SystemBarIconClaim(
-        lightStatusIcons = state.useLightText,
-        lightNavigationIcons = state.useLightText,
+        lightStatusIcons = festivalBitmap != null || state.useLightText,
+        lightNavigationIcons = festivalBitmap != null || state.useLightText,
         priority = SystemBarIconPriority.Wallpaper,
     )
 
     Box(modifier) {
         // 加载中/图片缺失时的底色兜底
-        Box(Modifier.matchParentSize().background(scheme.background))
         Box(
-            Modifier
-                .matchParentSize()
-                .alpha(state.opacity)
-                .then(if (hazeState != null) Modifier.hazeSource(hazeState) else Modifier),
-        ) {
-            WallpaperLayer(state)
-        }
-        if (state.darkOverlay > 0f) {
-            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = state.darkOverlay)))
+            Modifier.matchParentSize()
+                .background(if (festivalBitmap != null) Color(0xFF0B0E14) else scheme.background),
+        )
+        if (festivalBitmap != null) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .then(if (hazeState != null) Modifier.hazeSource(hazeState) else Modifier),
+            ) {
+                Image(
+                    bitmap = festivalBitmap.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            // 图已压暗，再叠一层保证白字可读（春节等亮色节日尤其需要）
+            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.20f)))
+        } else {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .alpha(state.opacity)
+                    .then(if (hazeState != null) Modifier.hazeSource(hazeState) else Modifier),
+            ) {
+                WallpaperLayer(state)
+            }
+            if (state.darkOverlay > 0f) {
+                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = state.darkOverlay)))
+            }
         }
         CompositionLocalProvider(
             LocalWallpaperBaseScheme provides scheme,
-            LocalContentColor provides state.textColor(),
+            LocalContentColor provides if (festivalBitmap != null) Color.White else state.textColor(),
         ) {
             MaterialTheme(
-                colorScheme = wallpaperScheme(
-                    base = scheme,
-                    text = state.textColor(),
-                    secondary = state.secondaryTextColor(),
-                    border = state.borderColor(),
-                ),
+                colorScheme = if (festivalBitmap != null) {
+                    // 纯背景为深色图：surface 系保留深色 RGB，业务代码 surface.copy(alpha=…)
+                    // 呈深色玻璃、白字可读；弹窗仍由 BaseThemeOverlay 恢复原主题实底。
+                    wallpaperScheme(
+                        base = scheme.copy(
+                            background = Color(0xFF0B0E14),
+                            surface = Color(0xFF12161F),
+                            surfaceVariant = Color(0xFF1A1F2A),
+                            surfaceContainerLow = Color(0xFF12161F),
+                            surfaceContainer = Color(0xFF12161F),
+                            surfaceContainerHigh = Color(0xFF1A1F2A),
+                            surfaceContainerHighest = Color(0xFF1A1F2A),
+                        ),
+                        text = Color.White,
+                        secondary = Color.White.copy(alpha = 0.72f),
+                        border = Color.White.copy(alpha = 0.30f),
+                    )
+                } else {
+                    wallpaperScheme(
+                        base = scheme,
+                        text = state.textColor(),
+                        secondary = state.secondaryTextColor(),
+                        border = state.borderColor(),
+                    )
+                },
             ) {
                 content()
             }
         }
+    }
+}
+
+/**
+ * 节日/平时纯背景选择与解码缓存：按日期+开关+自选壁纸状态缓存选择结果，
+ * 设置里拨开关、跨午夜进出节日窗口后下一次组合即生效；图只缓存一张、降采样解码。
+ */
+private object FestivalBgCache {
+    private var key: String? = null
+    private var asset: String? = null
+    private var bitmapAsset: String? = null
+    private var bitmap: Bitmap? = null
+
+    @Synchronized
+    fun currentAsset(userWallpaperActive: Boolean): String? {
+        val festivalOn = FestivalSplashPrefs.enabled()
+        val dailyOn = FestivalSplashPrefs.dailyEnabled()
+        val k = "${FestivalCalendar.todayKey()}|$festivalOn|$dailyOn|$userWallpaperActive"
+        if (k == key) return asset
+        key = k
+        val festival = if (festivalOn) FestivalCalendar.today() else null
+        asset = when {
+            festival != null -> festivalBgAsset(festival.kind)
+            dailyOn && !userWallpaperActive -> DAILY_BG_ASSET
+            else -> null
+        }
+        return asset
+    }
+
+    @Synchronized
+    fun bitmap(context: Context, assetName: String): Bitmap? {
+        if (bitmapAsset == assetName) return bitmap
+        val decoded = runCatching {
+            context.assets.open(assetName).use { input ->
+                BitmapFactory.decodeStream(
+                    input,
+                    null,
+                    BitmapFactory.Options().apply { inSampleSize = 2 },
+                )
+            }
+        }.getOrNull()
+        bitmapAsset = assetName
+        bitmap = decoded
+        return decoded
     }
 }
 
@@ -242,12 +341,20 @@ fun BaseThemeOverlay(content: @Composable () -> Unit) {
 @Composable
 fun wallpaperSurface(fallback: Color): Color {
     val state by WallpaperStore.state.collectAsStateWithLifecycle()
-    return if (state.isActive) Color.Transparent else fallback
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    val festivalActive = !isTv && FestivalBgCache.currentAsset(state.isActive) != null
+    return if (state.isActive || festivalActive) Color.Transparent else fallback
 }
 
 /** 卡片描边：有壁纸时按深浅切白/黑细边，无壁纸时无边 */
 @Composable
 fun wallpaperCardBorder(): Color {
     val state by WallpaperStore.state.collectAsStateWithLifecycle()
-    return if (state.isActive) state.cardBorderColor() else Color.Transparent
+    val isTv = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current
+    val festivalActive = !isTv && FestivalBgCache.currentAsset(state.isActive) != null
+    return when {
+        festivalActive -> Color.White.copy(alpha = 0.25f)
+        state.isActive -> state.cardBorderColor()
+        else -> Color.Transparent
+    }
 }

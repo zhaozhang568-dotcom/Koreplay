@@ -519,6 +519,8 @@ internal object MusicState {
     }
 
     private fun loadFromStore(context: Context) {
+        // 跟 py 一样：进音乐就自动建音源文件夹（与 peekpro_sources 分开）
+        runCatching { Store.externalMusicDir() }
         sources = Store.load(context)
         currentSourceId = Store.currentId(context)?.takeIf { id -> sources.any { it.id == id } }
             ?: sources.firstOrNull()?.id
@@ -855,69 +857,124 @@ internal object MusicState {
         }
         importingSources = true
         val selected = uris.take(100)
-        val skipped = uris.size - selected.size
-        val previousCurrentId = currentSourceId
         status = "批量导入中，共 ${selected.size} 个…"
         scope.launch {
-            var success = 0
-            var duplicate = 0
-            var failed = 0
-            var firstSuccessId: String? = null
-            val seenIds = sources.map { it.id }.toMutableSet()
             try {
-                for ((index, uri) in selected.withIndex()) {
-                    status = "批量导入 ${index + 1}/${selected.size}，验证音源…"
-                    try {
-                        val (fileName, script) = withContext(Dispatchers.IO) {
-                            readImportFile(context, uri)
-                        }
-                        if (script.isBlank()) throw IllegalStateException("文件是空的")
-                        val id = Store.idFor(script)
-                        if (id in seenIds) {
-                            duplicate++
-                            continue
-                        }
-                        val (list, entry) = withContext(Dispatchers.IO) {
-                            Store.add(context, script, "批量文件导入 · $fileName")
-                        }
-                        sources = list
-                        seenIds.add(entry.id)
-                        // 独立运行时逐个验证，不切换正在使用的当前音源
-                        val rt = LxRuntime(context, script)
-                        try {
-                            rt.start()
-                            val platforms = rt.awaitInited()
-                            sources = withContext(Dispatchers.IO) {
-                                Store.updatePlatforms(context, entry.id, platforms)
-                            }
-                        } finally {
-                            rt.close()
-                        }
-                        success++
-                        if (firstSuccessId == null) firstSuccessId = entry.id
-                    } catch (e: Exception) {
-                        failed++
-                    }
-                }
-                val targetId = previousCurrentId?.takeIf { id -> sources.any { it.id == id } }
-                    ?: firstSuccessId
-                    ?: sources.firstOrNull()?.id
-                if (targetId != null && targetId != currentSourceId) {
-                    selectSource(context, targetId)
-                }
-                showTransientStatus(
-                    buildString {
-                        append("批量导入完成：成功 $success 个")
-                        if (duplicate > 0) append("，重复跳过 $duplicate 个")
-                        if (failed > 0) append("，失败 $failed 个")
-                        if (skipped > 0) append("，超过100个未导入 $skipped 个")
-                    },
-                    7000L,
-                )
+                runBatchImport(
+                    context, selected.size, uris.size - selected.size,
+                    verb = "批量导入", originPrefix = "批量文件导入",
+                ) { index -> readImportFile(context, selected[index]) }
             } finally {
                 importingSources = false
             }
         }
+    }
+
+    /**
+     * 刷新导入 Yingshiche/music_sources 里的 .js 音源（跟 py 放文件夹刷新一个道理，
+     * 但与 peekpro_sources 分开）。只新增：已导入的重复跳过，文件夹删文件不影响
+     * 已导入音源，当前音源不被换掉；没有当前源时首个成功源设为当前。
+     */
+    fun refreshFolderSources(context: Context) {
+        if (importingSources) {
+            status = "音源正在导入，等这一批完成再导入"
+            return
+        }
+        importingSources = true
+        status = "刷新音源文件夹…"
+        scope.launch {
+            try {
+                val files = withContext(Dispatchers.IO) {
+                    val dir = Store.externalMusicDir()
+                    if (!dir.isDirectory) null
+                    else dir.listFiles()
+                        ?.filter { it.isFile && it.name.endsWith(".js", ignoreCase = true) }
+                        ?.sortedBy { it.name.lowercase() }
+                }
+                when {
+                    files == null -> showTransientStatus(
+                        "音源文件夹建不了或读不到，检查存储权限：Yingshiche/music_sources", 6000L,
+                    )
+                    files.isEmpty() -> showTransientStatus(
+                        "Yingshiche/music_sources 还没有 .js 音源，把音源放进去再点刷新导入", 6000L,
+                    )
+                    else -> {
+                        val selected = files.take(100)
+                        status = "刷新导入中，共 ${selected.size} 个…"
+                        runBatchImport(
+                            context, selected.size, files.size - selected.size,
+                            verb = "刷新导入", originPrefix = "文件夹刷新导入",
+                        ) { index -> readImportFile(selected[index]) }
+                    }
+                }
+            } finally {
+                importingSources = false
+            }
+        }
+    }
+
+    /** 批量/文件夹刷新共用：逐个验证导入，重复跳过，坏文件不影响其他，已有当前源保留。 */
+    private suspend fun runBatchImport(
+        context: Context,
+        total: Int,
+        skipped: Int,
+        verb: String,
+        originPrefix: String,
+        loadItem: suspend (Int) -> Pair<String, String>,
+    ) {
+        val previousCurrentId = currentSourceId
+        var success = 0
+        var duplicate = 0
+        var failed = 0
+        var firstSuccessId: String? = null
+        val seenIds = sources.map { it.id }.toMutableSet()
+        for (index in 0 until total) {
+            status = "$verb ${index + 1}/$total，验证音源…"
+            try {
+                val (fileName, script) = withContext(Dispatchers.IO) { loadItem(index) }
+                if (script.isBlank()) throw IllegalStateException("文件是空的")
+                val id = Store.idFor(script)
+                if (id in seenIds) {
+                    duplicate++
+                    continue
+                }
+                val (list, entry) = withContext(Dispatchers.IO) {
+                    Store.add(context, script, "$originPrefix · $fileName")
+                }
+                sources = list
+                seenIds.add(entry.id)
+                // 独立运行时逐个验证，不切换正在使用的当前音源
+                val rt = LxRuntime(context, script)
+                try {
+                    rt.start()
+                    val platforms = rt.awaitInited()
+                    sources = withContext(Dispatchers.IO) {
+                        Store.updatePlatforms(context, entry.id, platforms)
+                    }
+                } finally {
+                    rt.close()
+                }
+                success++
+                if (firstSuccessId == null) firstSuccessId = entry.id
+            } catch (e: Exception) {
+                failed++
+            }
+        }
+        val targetId = previousCurrentId?.takeIf { id -> sources.any { it.id == id } }
+            ?: firstSuccessId
+            ?: sources.firstOrNull()?.id
+        if (targetId != null && targetId != currentSourceId) {
+            selectSource(context, targetId)
+        }
+        showTransientStatus(
+            buildString {
+                append("$verb" + "完成：成功 $success 个")
+                if (duplicate > 0) append("，重复跳过 $duplicate 个")
+                if (failed > 0) append("，失败 $failed 个")
+                if (skipped > 0) append("，超过100个未导入 $skipped 个")
+            },
+            7000L,
+        )
     }
 
     private fun readImportFile(context: Context, uri: Uri): Pair<String, String> {
@@ -947,6 +1004,13 @@ internal object MusicState {
             out.toByteArray()
         }
         return fileName to bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
+    }
+
+    private fun readImportFile(file: java.io.File): Pair<String, String> {
+        if (file.length() > 8 * 1024 * 1024) {
+            throw IllegalStateException("文件太大（超过8MB）")
+        }
+        return file.name to file.readText(Charsets.UTF_8).removePrefix("\uFEFF")
     }
 
     fun importFromUrl(context: Context, url: String, done: () -> Unit) {
@@ -2114,6 +2178,8 @@ private fun SectionTitle(text: String) {
 
 @Composable
 private fun SourcesPane(context: Context, modifier: Modifier) {
+    // 进音源管理就自动建 Yingshiche/music_sources（与 py 文件夹分开）
+    LaunchedEffect(Unit) { runCatching { Store.externalMusicDir() } }
     var paste by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var section by remember { mutableStateOf("sources") }
@@ -2253,8 +2319,20 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
                 )
             }
         }
+        Button(
+            onClick = { MusicState.refreshFolderSources(context) },
+            enabled = !MusicState.importingSources,
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent),
+        ) {
+            Text(
+                if (MusicState.importingSources) "导入中…" else "刷新导入（Yingshiche/music_sources）",
+                color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+            )
+        }
         Text(
-            "批量导入可一次多选 .js 音源，重复自动跳过，坏文件不影响其他；已有当前音源不会被换掉。",
+            "批量导入可一次多选 .js 音源；也可把 .js 放进自动创建的 Yingshiche/music_sources 文件夹（与 py 站源文件夹分开），点刷新导入自动导入。重复自动跳过，坏文件不影响其他；已有当前音源不会被换掉，文件夹里删文件不影响已导入音源。",
             color = TextGray, fontSize = 12.sp,
         )
         OutlinedTextField(

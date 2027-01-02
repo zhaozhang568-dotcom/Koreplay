@@ -1,6 +1,7 @@
 package com.github.tvbox.osc.mobile.ui.music
 
 import android.content.Context
+import android.os.Environment
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -10,6 +11,17 @@ import java.security.MessageDigest
 internal object Store {
     private fun dir(context: Context): File =
         File(context.filesDir, "music_plugin").apply { mkdirs() }
+
+    /**
+     * 音源专用外部文件夹 Yingshiche/music_sources，与 py/js 站源的
+     * Yingshiche/peekpro_sources 分开。不存在自动创建（无文件访问权限时静默失败，
+     * 授权后再建）。刷新只把这里的 .js 新增导入私有目录；文件夹里删文件
+     * 不影响已导入音源，已导入的也不会被刷新删掉或换掉当前音源。
+     */
+    fun externalMusicDir(): File =
+        File(Environment.getExternalStorageDirectory(), "Yingshiche/music_sources").apply {
+            if (!exists()) mkdirs()
+        }
 
     private fun indexFile(context: Context) = File(dir(context), "index.json")
     private fun scriptFile(context: Context, id: String) = File(dir(context), "$id.js")

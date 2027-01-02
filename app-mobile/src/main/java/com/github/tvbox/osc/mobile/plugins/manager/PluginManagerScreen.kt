@@ -51,16 +51,6 @@ private data class ManagedPluginItem(
     val availableVersion: String?,
 )
 
-private val defaultPluginDescriptions = mapOf(
-    "ui" to "首页、设置与播放界面",
-    "java" to "运行 Jar 爬虫与 Java 扩展",
-    "python" to "运行 Python 脚本",
-    "node" to "运行 Node.js 扩展与服务",
-    "quickjs" to "运行 JavaScript 爬虫",
-    "media3" to "Exo / Media3 播放引擎",
-    "ijk" to "IJK 播放引擎",
-)
-
 private val groupOrder = listOf("界面", "运行环境", "播放引擎", "扩展功能")
 
 private fun pluginGroupOf(id: String): String = when (id) {
@@ -134,7 +124,8 @@ internal fun PluginManagerScreen(
                 id = id,
                 group = pluginGroupOf(id),
                 title = plugin?.title?.takeIf { it.isNotBlank() && it != id } ?: pluginTitle(id),
-                description = plugin?.description?.ifBlank { null } ?: defaultPluginDescriptions[id] ?: "扩展插件",
+                description = plugin?.description?.ifBlank { null }
+                    ?: pluginDefaultDescription(id).ifBlank { "扩展插件" },
                 installed = plugin,
                 failure = state.failures[id],
                 availableVersion = availableUpdates[id],

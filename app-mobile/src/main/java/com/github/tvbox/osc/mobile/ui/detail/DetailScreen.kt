@@ -882,11 +882,7 @@ fun DetailScreen(
                     onToggleFavorite = onToggleFavorite,
                     onToggleDanmaku = { session.toggleDanmaku() },
                     onDanmakuSearch = { playerSheet = PlayerSheet.DanmakuSearch },
-                    onDownload = if (state.currentEpisode != null) {
-                        { onDownloadEpisode(state.episodeIndex) }
-                    } else {
-                        null
-                    },
+                    onDownload = null,
                     onFullscreen = { fullscreen = true },
                     onClassic = { setTvTheater(false) },
                     onRecommend = {
@@ -936,7 +932,7 @@ fun DetailScreen(
                         onDanmakuSearch = { playerSheet = PlayerSheet.DanmakuSearch },
                         isFavorite = isFavorite,
                         onToggleFavorite = onToggleFavorite,
-                        onDownload = if (state.currentEpisode != null) ({ onDownloadEpisode(state.episodeIndex) }) else null,
+                        onDownload = null,
                     )
                 } else DetailTabRow(
                     tabs = tabs,
@@ -948,7 +944,7 @@ fun DetailScreen(
                     onDanmakuSearch = { playerSheet = PlayerSheet.DanmakuSearch },
                     isFavorite = isFavorite,
                     onToggleFavorite = onToggleFavorite,
-                    onDownload = if (state.currentEpisode != null) ({ onDownloadEpisode(state.episodeIndex) }) else null,
+                    onDownload = null,
                 )
                 // VPM toolbar.actions：页签行下方，空时零高度。
                 vpmController?.let { controller ->
@@ -1023,6 +1019,7 @@ fun DetailScreen(
                                 )
                             }
                         } else IntroTab(
+                            downloadRequest = { session.downloadRequest(state.inlinePlay) },
                             state = state,
                             immersive = immersive,
                             playing = { session.playing },
@@ -1465,6 +1462,7 @@ private fun SharedResumeBar(
 
 @Composable
 private fun IntroTab(
+    downloadRequest: () -> com.github.tvbox.osc.mobile.data.PlayRequest?,
     state: DetailUiState,
     immersive: Boolean = false,
     /** 只给选集律动条读：播放状态变化时只重组律动条，不重组整页 */
@@ -1505,6 +1503,12 @@ private fun IntroTab(
     // 只让选集网格自己滚，避免外层滚动与网格焦点定位互相拉扯抖动。
     val tvLandscape = com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current && landscapeWindow
     val rawEpisodes = state.currentSource?.episodes.orEmpty()
+    val downloads = com.github.tvbox.osc.mobile.extension.MobileExtensions.registry.feature(VideoDownloads::class.java)
+    var showDownloads by remember(state.info?.id, state.sourceIndex) { mutableStateOf(false) }
+    val canDownload = downloads != null && !(state.playingSourceIndex == state.sourceIndex && state.inlinePlay?.isLive == true) &&
+        rawEpisodes.any { downloadableEpisode(it.url) }
+    val onDownload: (() -> Unit)? = if (canDownload) ({ showDownloads = true }) else null
+    if (showDownloads && canDownload) downloads?.Sheet(state, downloadRequest) { showDownloads = false }
     val hasTmdb = remember(state.episodeMeta) { state.hasTmdbEpisodeText }
     val mode = state.episodeDisplayMode.visible(hasTmdb)
     val paging = rememberEpisodePanelPaging(
@@ -1598,6 +1602,7 @@ private fun IntroTab(
                             resolving = state.resolving,
                             playing = playing,
                             onToggleReversed = onToggleReversed,
+                            onDownload = onDownload,
                             onToggleLayout = onToggleEpisodeLayout,
                             onLocate = {
                                 if (paging.currentPosition >= 0) paging.jumpTo(paging.currentPosition)
@@ -1645,6 +1650,7 @@ private fun IntroTab(
                         nextMode = mode.next(hasTmdb),
                         resolving = state.resolving,
                         onToggleReversed = onToggleReversed,
+                        onDownload = onDownload,
                         onToggleLayout = onToggleEpisodeLayout,
                         onLocate = {
                             if (paging.currentPosition >= 0) paging.jumpTo(paging.currentPosition)
@@ -2859,6 +2865,7 @@ private fun EpisodeHeader(
     resolving: Boolean,
     immersive: Boolean = false,
     onToggleReversed: () -> Unit,
+    onDownload: (() -> Unit)? = null,
     onToggleLayout: () -> Unit,
     onLocate: () -> Unit,
     modifier: Modifier = Modifier,
@@ -2894,6 +2901,11 @@ private fun EpisodeHeader(
                 tint = scheme.onSurfaceVariant,
                 modifier = Modifier.size(19.dp),
             )
+        }
+        if (onDownload != null) {
+            IconButton(onClick = onDownload) {
+                Icon(Icons.Rounded.Download, "离线下载", tint = scheme.onSurfaceVariant, modifier = Modifier.size(21.dp))
+            }
         }
         IconButton(onClick = onLocate) {
             Icon(

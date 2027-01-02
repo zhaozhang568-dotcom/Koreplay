@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.VerticalAlignBottom
@@ -200,13 +201,13 @@ internal fun EpisodePanel(
                 if (episodes.isNotEmpty()) {
                     Text(
                         "  共 ${episodes.size} 集",
+                        modifier = Modifier.weight(1f),
                         fontSize = 12.sp,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-                Spacer(Modifier.weight(1f))
+                } else Spacer(Modifier.weight(1f))
             }
             modeButton()
             ToolbarIcon(
@@ -617,6 +618,11 @@ internal fun EpisodeNameOverlay(label: String, name: String, onDismiss: () -> Un
     ) {
         EpisodeNameCard(label, name, onDismiss)
     }
+}
+
+@Composable
+internal fun EpisodeDownloadAction(onDownload: (() -> Unit)?) {
+    if (onDownload != null) ToolbarIcon(Icons.Rounded.Download, "下载", onClick = onDownload)
 }
 
 @Composable

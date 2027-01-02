@@ -334,6 +334,13 @@
 -keep class com.fongmi.legado.LegadoImageRequest { *; }
 -keep class com.github.catvod.** { *; }
 
+# WebDAV 由外部 JAR 调用，XML 模型及注解通过反射读取。
+-keep class com.thegrizzlylabs.sardineandroid.** { *; }
+-keep class org.simpleframework.xml.** { *; }
+# Android 上 Simple XML 回退到 XmlPullParser，未引入 StAX。
+-dontwarn javax.xml.stream.XMLEventReader
+-dontwarn javax.xml.stream.events.**
+
 # TV 扫码同步用反射调用 Trakt 扩展同步接口，类名和方法名不能混淆改名
 -keep class com.github.tvbox.osc.mobile.ext.zhuiju.trakt.TraktAuth {
     public static ** INSTANCE;

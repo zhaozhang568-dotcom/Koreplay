@@ -138,6 +138,7 @@ internal fun PlayerSheets(
     qualities: List<com.github.tvbox.osc.mobile.data.QualityItem> = emptyList(),
     qualityIndex: Int = 0,
     onSelectQuality: (Int) -> Unit = {},
+    onDownload: (() -> Unit)? = null,
     showKey: String = "",
     onToggleFullscreen: () -> Unit,
     onToggleLock: () -> Unit,
@@ -352,6 +353,7 @@ internal fun PlayerSheets(
                 qualities = qualities,
                 qualityIndex = qualityIndex,
                 onSelectQuality = onSelectQuality,
+                toolbarActions = { EpisodeDownloadAction(onDownload) },
             )
         }
 

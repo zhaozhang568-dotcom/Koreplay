@@ -138,9 +138,10 @@ internal fun MarketDetailPanel(
                 }
             }
 
-            if (entry.description.isNotBlank()) {
+            val description = entry.description.ifBlank { pluginDefaultDescription(entry.id) }
+            if (description.isNotBlank()) {
                 Text(
-                    entry.description,
+                    description,
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
                     color = colors.onSurfaceVariant,

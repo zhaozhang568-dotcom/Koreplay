@@ -321,9 +321,38 @@ androidComponents {
     }
 }
 
+// 外部 JAR 通过宿主加载 Sardine 0.9。只适配这个库，不替换宿主的 OkHttp 3。
+def sardineSources = configurations.create('sardineSources') {
+    canBeConsumed = false
+    transitive = false
+}
+def sardineDir = layout.buildDirectory.dir('generated/sardine/java')
+def prepareSardine = tasks.register('prepareSardine', Sync) {
+    from(zipTree(sardineSources.elements.map { it.first().asFile })) {
+        include 'com/thegrizzlylabs/sardineandroid/**/*.java'
+        filteringCharset = 'UTF-8'
+        filesMatching('**/DavResource.java') {
+            filter { line -> line.replace('StatusLine.Companion.parse(', 'StatusLine.parse(') }
+        }
+        // RFC 4918 的 response 可以直接包含 status，也可以包含多个 propstat。
+        filesMatching('**/model/Response.java') {
+            filter { line -> line.replace('protected String status;', '@Element(required = false) protected String status;') }
+        }
+    }
+    into sardineDir
+}
+android.sourceSets.main.java.srcDir(sardineDir.get().asFile)
+tasks.named('preBuild') { dependsOn prepareSardine }
+
 dependencies {
     testImplementation 'org.json:json:20160810'
     implementation project(":core")
+    add('sardineSources', 'com.github.thegrizzlylabs:sardine-android:0.9:sources@jar')
+    implementation('org.simpleframework:simple-xml:2.7.1') {
+        // Simple XML 使用 Android 自带的 XmlPullParser。
+        exclude group: 'xpp3'
+        exclude group: 'stax'
+    }
     // VodPlus VPM module SDK (GPL-3.0), see NOTICE
     implementation files('libs/module-sdk.jar')
     // 官方协议：ModuleUi 由宿主提供 Material 组件（版本与官方 host-api.gradle 对齐），

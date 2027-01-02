@@ -347,6 +347,12 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 核心组件加载失败时主题类可能拿不到，先显示原始错误和诊断，不读主题二次闪退。
+        ReleaseIntegrity.startupFailure?.let {
+            super.onCreate(savedInstanceState)
+            showStartupFailure(it)
+            return
+        }
         // TV 首次部署：先播启动视频，播完切白色小启动页加部署文案，部署完重启进主页。
         // 部署中插件与偏好存储都没就绪，主题等读取全部跳过，只出宿主启动页。
         if (com.github.tvbox.osc.mobile.bootstrap.FirstDeploy.beginIfNeeded(this) &&
@@ -379,10 +385,6 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
             window.setBackgroundDrawable(ColorDrawable(ThemeState.launchBackgroundArgb(initialDark, themeConfig?.darkStyle)))
         }
         themeConfig?.let { ThemeState.syncAppNightMode(this, it.mode) }
-        ReleaseIntegrity.startupFailure?.let {
-            showStartupFailure(it)
-            return
-        }
         // Every cold launch checks the user-configured source; foreground resumes are throttled.
         // 非首帧必需的刷新/检查挪到首帧之后，冷启动先把界面挂出来。
         window.decorView.postOnAnimation {

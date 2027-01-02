@@ -266,16 +266,10 @@ private fun installFailure(error: Exception): String = when (error) {
     else -> error.message ?: "操作失败，请重试"
 }
 
-internal fun pluginTitle(id: String): String = when (id) {
-    "ui" -> "界面插件"
-    "java" -> "Java"
-    "python" -> "Python"
-    "node" -> "Node.js"
-    "quickjs" -> "QuickJS"
-    "media3" -> "Exo / Media3"
-    "ijk" -> "IJK"
-    else -> extensionTitles[id] ?: id
-}
+internal fun pluginTitle(id: String): String =
+    extensionTitles[id]?.takeIf { it.isNotBlank() && it != id }
+        ?: com.github.tvbox.osc.mobile.plugins.pluginDefaultTitle(id)
+        ?: id
 
 /** 扩展插件的显示名来自它自己的签名清单，读到已安装列表时登记 */
 private val extensionTitles = java.util.concurrent.ConcurrentHashMap<String, String>()

@@ -694,6 +694,28 @@ class TmdbDetailViewModel : ViewModel() {
 
     fun preloadStatusText(): String = preloader.liveStatus
 
+    internal fun inlineDownloadState(): com.github.tvbox.osc.mobile.data.DetailUiState? {
+        val ref = vodRef ?: return null
+        val owner = inlineOwner ?: return null
+        val current = _inline.value
+        val video = current.info ?: return null
+        val key = inlinePlaySourceKey() ?: return null
+        return com.github.tvbox.osc.mobile.data.DetailUiState(
+            info = com.github.tvbox.osc.mobile.data.DetailInfo(
+                id = video.id.orEmpty().ifBlank { ref.vodId }, tid = video.tid.toString(),
+                name = video.name.orEmpty().ifBlank { ref.vodName ?: _state.value.title },
+                pic = video.pic.orEmpty().ifBlank { ref.pic.orEmpty() },
+                year = video.year, area = video.area.orEmpty(), type = video.type.orEmpty(),
+                remarks = video.note.orEmpty(), actor = video.actor.orEmpty(),
+                director = video.director.orEmpty(), content = video.des.orEmpty(),
+                sourceKey = key, sourceName = "", historyApi = owner.historyApi,
+            ),
+            sources = current.sources, sourceIndex = current.sourceIndex, episodeIndex = current.episodeIndex,
+            playingSourceIndex = current.playingSourceIndex, playingEpisodeIndex = current.playingEpisodeIndex,
+            qualities = current.qualities, qualityIndex = current.qualityIndex, inlinePlay = lastInlineRequest,
+        )
+    }
+
     private fun inlinePlaySourceKey(): String? =
         _inline.value.resolvedSourceKey?.takeIf { it.isNotBlank() }
             ?: vodRef?.sourceKey?.takeIf { it.isNotBlank() }

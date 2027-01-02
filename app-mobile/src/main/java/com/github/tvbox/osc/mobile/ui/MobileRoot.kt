@@ -98,6 +98,8 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Settings
+import com.github.tvbox.osc.mobile.ui.detail.VideoDownloads
+import com.github.tvbox.osc.mobile.ui.detail.downloadableEpisode
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LayersClear
@@ -590,7 +592,6 @@ fun MobileRoot() {
     val detailVm: DetailViewModel = viewModel()
     val detailState by detailVm.state.collectAsStateWithLifecycle()
     val openingItem by detailVm.openingItem.collectAsStateWithLifecycle()
-    val pendingDownload by detailVm.pendingDownload.collectAsStateWithLifecycle()
     val leaveDetail: () -> Unit = {
         val keepMini = crossAreaMiniEnabled && globalPlayer.isActiveForMini()
         navForward = false
@@ -1819,6 +1820,7 @@ fun MobileRoot() {
     }
 
     androidx.compose.runtime.CompositionLocalProvider(
+        com.github.tvbox.osc.mobile.ui.detail.LocalOfflinePlayback provides ::openPlaybackItem,
         com.github.tvbox.osc.mobile.extension.LocalExtensionNavigator provides extensionNavigator,
     ) {
     Box(Modifier.fillMaxSize()) {
@@ -2502,7 +2504,6 @@ fun MobileRoot() {
                     },
                     isFavorite = detailState.isFavorite,
                     onToggleFavorite = detailVm::toggleFavorite,
-                    onDownloadEpisode = { index -> detailVm.downloadEpisode(context, index) },
                     onOpenVodLink = ::openVodLink,
                     externalSession = playbackSession,
                     surfaceActive = page == Page.Detail,
@@ -3261,34 +3262,6 @@ fun MobileRoot() {
                     TmdbVodRef(it.sourceKey, it.id, mergedName, mergedPic)
                 }
                 openTmdbDetail(tmdbId, isMovie, vodRef)
-            },
-        )
-    }
-
-    // 下载确认弹窗：显示每集大小和总大小，确认才开始下载
-    pendingDownload?.let { pending ->
-        val dm = com.github.tvbox.osc.mobile.data.download.DownloadManager
-        val sizeText = if (pending.sizeBytes > 0)
-            (if (pending.estimated) "约 " else "") + dm.formatBytes(pending.sizeBytes) else "未知（下载后显示）"
-        AlertDialog(
-            onDismissRequest = { detailVm.cancelDownload() },
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("下载这一集？") },
-            text = { Text(
-                "${pending.title} · ${pending.episodeName}\n" +
-                "本集大小：$sizeText\n" +
-                "本次总大小：$sizeText（1 集）" +
-                if (pending.showDownloadedBytes > 0)
-                    "\n该剧已下载：${dm.formatBytes(pending.showDownloadedBytes)}" +
-                    if (pending.sizeBytes > 0)
-                        "，下完共 ${dm.formatBytes(pending.showDownloadedBytes + pending.sizeBytes)}" else ""
-                else ""
-            ) },
-            confirmButton = {
-                TextButton(onClick = { detailVm.confirmDownload(context) }) { Text("开始下载") }
-            },
-            dismissButton = {
-                TextButton(onClick = { detailVm.cancelDownload() }) { Text("取消") }
             },
         )
     }
@@ -4111,6 +4084,17 @@ internal fun TmdbDetailWithPlay(
                 panelOpen = episodeSheetOpen || inlinePlayerSheet == com.github.tvbox.osc.mobile.ui.player.PlayerSheet.Episodes,
             )
         } else null
+        var downloadOpen by remember(binding, inlineMode, inline.sourceIndex) { mutableStateOf(false) }
+        val downloads = com.github.tvbox.osc.mobile.extension.MobileExtensions.registry.feature(VideoDownloads::class.java)
+        val canDownload = downloads != null && (episodeSheetOpen || downloadOpen || episodeSheetMounted ||
+                inlinePlayerSheet == com.github.tvbox.osc.mobile.ui.player.PlayerSheet.Episodes) &&
+            hasCurrentInlineBinding() && !(inline.playingSourceIndex == inline.sourceIndex && vm.lastInlineRequest?.isLive == true) &&
+            playerSource?.episodes?.any { downloadableEpisode(it.url) } == true
+        val openDownloads: (() -> Unit)? = if (canDownload) ({
+            episodeSheetOpen = false
+            inlinePlayerSheet = com.github.tvbox.osc.mobile.ui.player.PlayerSheet.None
+            downloadOpen = true
+        }) else null
         // 内联播放器：非全屏时 16:9 停靠页面顶部，TMDB 详情内容在其下继续可见
         if (inlineMode && session != null) {
             if (playerStarted && inlinePlayerShown) {
@@ -4154,6 +4138,7 @@ internal fun TmdbDetailWithPlay(
                     qualities = inline.qualities,
                     qualityIndex = inline.qualityIndex,
                     onSelectQuality = ::selectInlineQuality,
+                    onDownload = openDownloads,
                     tmdbLogoUrl = TmdbApi.getImageUrl(state.displayLogoPath, "original"),
                     // 全屏播放左下角头像条：数据来自 TMDB 详情的 credits
                     tmdbCast = state.credits?.cast.orEmpty().take(12).map {
@@ -4194,6 +4179,15 @@ internal fun TmdbDetailWithPlay(
             }
         }
 
+        if (downloadOpen && canDownload) {
+            vm.inlineDownloadState()?.let { state ->
+                downloads?.Sheet(state, {
+                    if (hasCurrentInlineBinding() && vm.inline.value === inline)
+                        currentInlinePlayer()?.downloadRequest(state.inlinePlay) else null
+                }) { downloadOpen = false }
+            }
+        }
+
         // 内联选集面板
         if ((if (style2) episodeSheetOpen else episodeSheetMounted) && hasCurrentInlineBinding()) {
             WithUiStyle(UiStyle.CLASSIC) {
@@ -4209,6 +4203,7 @@ internal fun TmdbDetailWithPlay(
                         playInlineEpisode(index)
                     },
                     onSelectQuality = ::selectInlineQuality,
+                    onDownload = openDownloads,
                     onDismiss = { episodeSheetOpen = false },
                 )
             }
@@ -4222,6 +4217,7 @@ internal fun TmdbDetailWithPlay(
  */
 @Composable
 private fun InlineEpisodeSheet(
+    onDownload: (() -> Unit)?,
     playerEpisodeMeta: List<EpisodeMeta?>?,
     inline: com.github.tvbox.osc.mobile.ui.tmdb.InlineVodState,
     hazeState: HazeState,
@@ -4254,6 +4250,7 @@ private fun InlineEpisodeSheet(
             qualityIndex = inline.qualityIndex,
             onSelectQuality = onSelectQuality,
             toolbarActions = {
+                com.github.tvbox.osc.mobile.ui.player.EpisodeDownloadAction(onDownload)
                 Box(
                     Modifier
                         .size(32.dp)

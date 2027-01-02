@@ -631,9 +631,10 @@ private fun MarketEntryCard(
                     )
                     if (entry.kind == "host") PluginChip("本体", tone = PluginTone.Accent)
                 }
-                if (entry.description.isNotBlank()) {
+                val description = entry.description.ifBlank { pluginDefaultDescription(entry.id) }
+                if (description.isNotBlank()) {
                     Text(
-                        entry.description,
+                        description,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                         color = colors.onSurfaceVariant,

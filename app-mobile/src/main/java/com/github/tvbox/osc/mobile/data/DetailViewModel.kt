@@ -935,15 +935,6 @@ class DetailViewModel : ViewModel() {
         return source.listResult.request { withContext(Dispatchers.IO) { source.getList(sourceKey, categoryId) } }
     }
 
-    /** 先注册观察者再发请求，避免同步结果/缓存回调丢失；每个请求实例隔离旧回包。 */
-    private suspend fun <T> LiveData<T>.request(timeoutMillis: Long = 30_000L, start: suspend () -> Unit): T? =
-        withTimeoutOrNull(timeoutMillis) {
-            coroutineScope {
-                val result = async(start = CoroutineStart.UNDISPATCHED) { awaitNext() }
-                start()
-                result.await()
-            }
-        }
 
     fun selectSource(index: Int) {
         try {
@@ -1375,23 +1366,15 @@ class DetailViewModel : ViewModel() {
         allowInteractiveChallenge: Boolean,
     ): ResolveOutcome {
         val createHistory = historyFactory
-        val source = SourceViewModel().apply { setResolvePushDetails(false) }
-        val result = source.playResult.request {
-            withContext(Dispatchers.IO) { source.getPlay(sourceInfo.sourceKey, playSource.flag, "", episode.url, "") }
-        } ?: return ResolveOutcome.Failure("解析播放地址失败")
-
-        val rawUrl = result.optString("url", "")
-        if (rawUrl.isEmpty()) return ResolveOutcome.Failure("没有拿到播放地址")
-
-        var (playUrl, qualities) = parsePlayUrlAndQualities(rawUrl)
-        val qualityIndex = refreshedQualityIndex(
-            qualities.map { it.name }, preferredQualityName, preferredQualityIndex,
+        val stream = resolveEpisodeStream(
+            sourceInfo.sourceKey, playSource.flag, episode.url,
+            preferredQualityName, preferredQualityIndex, allowInteractiveChallenge,
         )
-        playUrl = qualities.getOrNull(qualityIndex)?.url ?: playUrl
-        val kind = readingKind(playUrl)
-        if (kind != null) {
+        if (stream is EpisodeStream.Failure) return ResolveOutcome.Failure(stream.message)
+        if (stream is EpisodeStream.Redirect) return ResolveOutcome.PushRedirect(stream.url)
+        if (stream is EpisodeStream.Reading) {
             return ResolveOutcome.Read(EpisodeReading(
-                kind, sourceInfo, playSource, episodeIndex, playUrl, playHeaders(result),
+                stream.kind, sourceInfo, playSource, episodeIndex, stream.url, playHeaders(stream.response),
             ) { chapter ->
                 withContext(Dispatchers.Main.immediate) {
                     val next = SourceViewModel().apply { setResolvePushDetails(false) }
@@ -1404,39 +1387,13 @@ class DetailViewModel : ViewModel() {
                 }
             })
         }
-        if (playUrl.startsWith("push://")) {
-            return ResolveOutcome.PushRedirect(playUrl)
-        }
-        // 解析器全军覆没（聚合解析 superParse 等）抛 IOException 是正常失败，
-        // 转 Failure 交上层提示/自动换源，绝不能冒泡到协程里闪退
-        val resolved = try {
-            com.github.tvbox.osc.mobile.data.push.MobilePlayResolver.resolve(
-                result,
-                sourceInfo.sourceKey,
-                playSource.flag,
-                playUrl,
-                parseHeaders(result),
-                allowInteractiveChallenge = allowInteractiveChallenge,
-            )
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Throwable) {
-            return ResolveOutcome.Failure(
-                error.message?.takeIf(String::isNotBlank) ?: "解析播放地址失败",
-            )
-        }
-        val pageUrl = playUrl
-        playUrl = resolved.url
+        val (result, pageUrl, resolved, qualities, qualityIndex, isLive) = stream as EpisodeStream.Ready
+        val playUrl = resolved.url
         val headers = resolved.headers
-        qualities = if (resolved.parsed) emptyList() else qualities.map {
-            it.copy(url = com.github.tvbox.osc.mobile.data.push.MobilePlayResolver.normalizeUrl(result.optString("playUrl") + it.url))
-        }
         val extra = result.optJSONObject("extra")
         val responseLrc = result.optString("lrc").ifBlank {
             result.optString("lyric").ifBlank { extra?.optString("lrc").orEmpty() }
         }
-        val isLive = result.optBoolean("isLive") || result.optBoolean("live") ||
-            LivePlaybackPolicy.isLiveUrl(playUrl)
         val audioOnly = isAudioPlayback(result, playUrl) || responseLrc.isNotBlank()
         val qualityName = qualities.getOrNull(qualityIndex)?.name.orEmpty()
         val cacheKey = NextEpisodePreloadPolicy.stableCacheKey(
@@ -1703,37 +1660,6 @@ class DetailViewModel : ViewModel() {
         // 同集同弹幕同字幕，只换地址；PlayerSession 切址会自动带进度
         _state.update {
             it.copy(inlinePlay = request.copy(url = quality.url, startPositionMs = 0L))
-        }
-    }
-
-    /**
-     * playerContent 的 url 数组解析：偶数长度 ≥4 的 ["画质名","url",...] 成对数组为多画质，返回画质列表并播第一个；
-     * 其余数组形态（含不成对/单项）取第一个含 http 的项直接播。
-     */
-    private fun parsePlayUrlAndQualities(rawUrl: String): Pair<String, List<QualityItem>> {
-        if (!rawUrl.startsWith("[") || !rawUrl.endsWith("]")) return rawUrl to emptyList()
-        return try {
-            val array = JSONArray(rawUrl)
-            val items = ArrayList<QualityItem>()
-            var i = 0
-            while (i + 1 < array.length()) {
-                val name = array.optString(i).trim()
-                val url = array.optString(i + 1).trim()
-                if (name.isNotEmpty() && url.isNotEmpty()) items.add(QualityItem(name, url))
-                i += 2
-            }
-            if (array.length() >= 4 && array.length() % 2 == 0 && items.size > 1) {
-                items.first().url to items
-            } else {
-                // 不成对的单数组：找第一个像播放地址的项（TV firstUrlByArray 找含 http 的）
-                val fallback = (0 until array.length())
-                    .map { array.optString(it).trim() }
-                    .firstOrNull { it.contains("http") }
-                    ?: array.optString(0).trim()
-                fallback to emptyList()
-            }
-        } catch (_: Throwable) {
-            rawUrl to emptyList()
         }
     }
 

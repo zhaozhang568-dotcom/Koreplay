@@ -12,7 +12,10 @@ import kotlinx.coroutines.CancellationException
 
 /** 保留文件选择器授予的 URI；播放器直接打开它，不转换路径或复制整段视频。 */
 @WorkerThread
-fun localVideoItem(context: Context, uri: Uri): VodItem {
+fun localVideoItem(context: Context, uri: Uri): VodItem = localVideoItem(context, uri, null)
+
+@WorkerThread
+fun localVideoItem(context: Context, uri: Uri, titleOverride: String?): VodItem {
     val isContent = uri.scheme == ContentResolver.SCHEME_CONTENT
     val isFile = uri.scheme == ContentResolver.SCHEME_FILE
     if ((!isContent && !isFile) || (isContent && uri.authority.isNullOrBlank()) ||
@@ -56,7 +59,7 @@ fun localVideoItem(context: Context, uri: Uri): VodItem {
             null
         }
     } else null
-    val title = (displayName?.takeIf { it.isNotBlank() }
+    val title = (titleOverride?.takeIf { it.isNotBlank() } ?: displayName?.takeIf { it.isNotBlank() }
         ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty())
         .map { character ->
             when {

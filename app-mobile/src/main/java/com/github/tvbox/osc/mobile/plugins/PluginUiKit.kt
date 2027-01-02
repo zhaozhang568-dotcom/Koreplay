@@ -99,7 +99,11 @@ internal fun pluginAccent(id: String, kind: String = "plugin"): Color = when {
     id in setOf("java", "python", "quickjs") -> Color(0xFFF97316)
     id in setOf("webpages", "web", "webview") -> Color(0xFF06B6D4)
     id == "ssh" -> Color(0xFF64748B)
+    id == "download" -> Color(0xFF138E82)
     id == "zhuiju" -> Color(0xFFEC4899)
+    id == "novel" -> Color(0xFFD97706)
+    id == "comic" -> Color(0xFFE11D48)
+    id == "audio" -> Color(0xFF7C3AED)
     id == "demo" -> Color(0xFFF59E0B)
     else -> Color(0xFF6366F1)
 }
@@ -117,8 +121,54 @@ internal fun pluginIcon(id: String, kind: String = "plugin"): ImageVector = when
     id == "ssh" -> Icons.Rounded.Terminal
     id == "nodeprojects" -> Icons.Rounded.FolderOpen
     id == "demo" -> Icons.Rounded.Calculate
+    id == "download" -> Icons.Rounded.Downloading
     id == "zhuiju" -> Icons.Rounded.CalendarMonth
+    id == "novel" -> Icons.Rounded.MenuBook
+    id == "comic" -> Icons.Rounded.PhotoLibrary
+    id == "audio" -> Icons.Rounded.Headphones
     else -> Icons.Rounded.Extension
+}
+
+internal fun pluginDefaultTitle(id: String): String? = when (id) {
+    "host" -> "影视车本体"
+    "ui" -> "界面插件"
+    "java" -> "Java"
+    "python" -> "Python"
+    "node" -> "Node.js"
+    "quickjs" -> "QuickJS"
+    "media3" -> "Exo / Media3"
+    "ijk" -> "IJK"
+    "download" -> "离线下载"
+    "zhuiju" -> "追剧"
+    "novel" -> "小说"
+    "comic" -> "漫画"
+    "audio" -> "听书"
+    "nodeprojects" -> "Node.js 项目管理器"
+    "demo" -> "计算器 Demo"
+    "webpages", "web", "webview" -> "网页浏览"
+    "ssh" -> "SSH 终端"
+    else -> null
+}
+
+internal fun pluginDefaultDescription(id: String): String = when (id) {
+    "host" -> "应用本体框架与插件加载运行时"
+    "ui" -> "首页、设置与播放界面"
+    "java" -> "运行 Jar 爬虫与 Java 扩展"
+    "python" -> "运行 Python 脚本与自定义站源"
+    "node" -> "运行 Node.js 扩展与本地服务"
+    "quickjs" -> "轻量级 JavaScript 爬虫运行环境"
+    "media3" -> "Exo / Media3 播放引擎，支持杜比视界与高帧率解码"
+    "ijk" -> "IJK 播放引擎，补充特殊格式兼容"
+    "download" -> "按剧集和画质缓存视频，支持多任务并发、多线程加速、边下边播与空间管理"
+    "zhuiju" -> "追剧推荐、追更周历、详情页追更、剧评与 Trakt 双向同步"
+    "novel" -> "小说书架、分类与搜索，支持仿真翻页、TTS 朗读与分章离线下载"
+    "comic" -> "漫画书架、分类与搜索，支持条漫滚动、横屏双页与整话离线缓存"
+    "audio" -> "听书书架与黑胶沉浸播放页，支持后台播放、悬浮条与离线缓存"
+    "nodeprojects" -> "导入本地 Node.js 项目，安装依赖、托管进程与查看实时日志"
+    "demo" -> "独立扩展示例：表达式计算、状态管理与结果弹窗"
+    "webpages", "web", "webview" -> "内置网页浏览与规则调试扩展"
+    "ssh" -> "内置 SSH 终端连接与远程管理扩展"
+    else -> ""
 }
 
 /** Luminous top-right radial + vertical brand glow (mirrors BackupHeroCard). */

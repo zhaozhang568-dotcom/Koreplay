@@ -1380,6 +1380,11 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         }
     }
 
+    /** 换解析后的地址只存在于播放器，按请求编号核对，避免切集时误下上一集。 */
+    internal fun downloadRequest(expected: PlayRequest?): PlayRequest? =
+        request?.takeIf { expected != null && it.requestId == expected.requestId &&
+            it.title == expected.title && (it.url == expected.url || it.origin != null && it.origin == expected.origin) }
+
     /** 请求头，播放地址页展示用 */
     fun requestHeaders(): List<Pair<String, String>> =
         request?.headers?.map { it.key to it.value }.orEmpty()

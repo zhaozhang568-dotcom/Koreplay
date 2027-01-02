@@ -311,11 +311,26 @@ def upgrade_catalog_entries(data):
     check(len(hosts) == 1, "市场必须包含一个本体条目")
     data["entries"] = hosts + [entry for entry in legacy if entry["kind"] != "host"]
     entries = {entry["id"]: entry for entry in current}
-    for identity, name in (("novel", "小说"), ("comic", "漫画"), ("audio", "听书")):
+    extension_defaults = (
+        ("download", "离线下载", "按剧集和画质缓存视频，支持多任务并发、多线程加速、边下边播、断点续传与空间管理"),
+        ("novel", "小说", "小说书架、分类与搜索，支持仿真翻页、TTS 朗读与分章离线下载"),
+        ("comic", "漫画", "漫画书架、分类与搜索，支持条漫滚动、横屏双页与整话离线缓存"),
+        ("audio", "听书", "听书书架与黑胶沉浸播放页，支持后台播放、悬浮条与离线缓存"),
+    )
+    for identity, name, description in extension_defaults:
         if identity not in entries:
-            entry = {"id": identity, "name": name, "kind": "plugin", "category": "扩展", "versions": []}
+            entry = {
+                "id": identity,
+                "name": name,
+                "kind": "plugin",
+                "category": "扩展",
+                "description": description,
+                "versions": [],
+            }
             current.append(entry)
             entries[identity] = entry
+        elif not (entries[identity].get("description") or "").strip():
+            entries[identity]["description"] = description
     return entries
 
 

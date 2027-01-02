@@ -235,6 +235,11 @@
         </receiver>
 
         <service
+            android:name=".extension.ExtensionSyncService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
             android:name=".ui.player.BackgroundPlaybackService"
             android:exported="false"
             android:stopWithTask="false"

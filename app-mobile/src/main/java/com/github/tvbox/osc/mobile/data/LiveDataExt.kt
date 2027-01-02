@@ -4,7 +4,11 @@ import android.os.Handler
 import android.os.Looper
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -33,3 +37,13 @@ suspend fun <T> LiveData<T>.awaitNext(): T = suspendCancellableCoroutine { cont 
     // removeObserver 必须在主线程调用，且取消处理器里绝不能抛异常，否则会 直接 kill 进程。
     cont.invokeOnCancellation { runOnMain { removeObserver(observer) } }
 }
+
+/** 先注册观察者再发请求，避免同步结果/缓存回调丢失；每个请求实例隔离旧回包。 */
+internal suspend fun <T> LiveData<T>.request(timeoutMillis: Long = 30_000L, start: suspend () -> Unit): T? =
+    withTimeoutOrNull(timeoutMillis) {
+        coroutineScope {
+            val result = async(start = CoroutineStart.UNDISPATCHED) { awaitNext() }
+            start()
+            result.await()
+        }
+    }

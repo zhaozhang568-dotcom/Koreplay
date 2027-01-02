@@ -467,6 +467,8 @@ abstract class SealMobileApk extends DefaultTask {
             name.startsWith('com.github.tvbox.osc.event.') ||
 name.startsWith('com.github.tvbox.osc.mobile.MobileApp') ||
             name.startsWith('com.github.tvbox.osc.mobile.MainActivity') ||
+            // MainActivity reads appearance settings before mounting the optional UI.
+            name.startsWith('com.github.tvbox.osc.mobile.ui.theme.') ||
             name.startsWith('com.github.tvbox.osc.mobile.BuildConfig') ||
             name.startsWith('com.github.tvbox.osc.mobile.bootstrap.') ||
             name.startsWith('com.github.tvbox.osc.mobile.security.') ||
@@ -1171,6 +1173,12 @@ tasks.register('testIndependentPluginBoundary') {
         def installer = mobileType('MainActivity')
         def uiEntry = mobileType('plugins/BuiltinMobileUiPlugin')
         def uiScreen = mobileType('ui/KoreplayAppKt')
+        def startupTheme = ['ThemeConfig', 'ThemeState', 'ThemeMode', 'DarkStyle', 'FontScale', 'NavigationConfig']
+            .collect { 'ui/theme/' + it }
+        startupTheme.each {
+            assert !SealMobileApk.sealedClass('com.github.tvbox.osc.mobile.' + it.replace('/', '.')) :
+                "Startup theme must be available before core loading: $it"
+        }
         def installerHelpers = [
             'plugins/OpenSourceStarRepository', 'plugins/OpenSourceStarRepositoryKt',
             'plugins/OpenSourceStarRepository$refreshIfStale$2', 'plugins/OpenSourceStarState',
@@ -1182,7 +1190,7 @@ tasks.register('testIndependentPluginBoundary') {
             'plugins/PluginPackageInstaller', 'plugins/manager/PluginUpdateNoticeKt',
             'plugins/manager/PluginManagerViewModel', 'plugins/market/PluginMarketScreenKt',
             'plugins/market/MarketViewModel', 'plugins/manager/files/FileBrowserScreenKt',
-        ].collect { mobileType(it) }
+        ].plus(startupTheme).collect { mobileType(it) }
         def installerTypes = ([fixture(installer, installerHelpers), fixture(uiEntry, [uiScreen, installerHelpers[0]]),
             fixture(uiEntry.replace(';', '$mount$1;'), [uiScreen]), fixture(uiScreen, [])] +
             installerHelpers.collect { fixture(it, []) }).collectEntries { [(it.type): it] }

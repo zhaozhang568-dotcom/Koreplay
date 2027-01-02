@@ -1658,14 +1658,14 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
      * 接口没带弹幕时自动匹配：先走 node 源自带的 danmuSearchUrl，不受壳子自动匹配开关影响，没有再落到壳子的 LogVar 接口。
      * 全部落空提示「未找到匹配的弹幕」，同一集的相同提示去重。
      */
-    private fun autoMatchDanmaku(request: PlayRequest, fromFallback: Boolean = false) {
-        if (!fromFallback && request.danmaku.isNotBlank()) return
+    private fun autoMatchDanmaku(request: PlayRequest, fromFallback: Boolean = false, attempt: Int = 0) {
+        if (!fromFallback && attempt == 0 && request.danmaku.isNotBlank()) return
         val showName = request.title.substringBefore(" · ").trim()
         val episodeName = request.title.substringAfter(" · ", "").trim()
         if (showName.isBlank()) return
         // 集名可能都叫“正片”，用播放地址区分每一集，切集才会重新匹配
         val matchKey = request.url.ifBlank { request.title }
-        if (autoMatchKey == matchKey) return
+        if (attempt == 0 && autoMatchKey == matchKey) return
         autoMatchKey = matchKey
         android.util.Log.i("DanmakuAuto", "start title=${request.title} url=${request.url}")
         val captured = request
@@ -1681,15 +1681,18 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                     }
                     return@launch
                 }
-                main.post { if (this@PlayerSession.request === captured) autoMatchShellDanmaku(captured, matchKey) }
+                main.post { if (this@PlayerSession.request === captured) autoMatchShellDanmaku(captured, matchKey, attempt) }
             }
             return
         }
-        autoMatchShellDanmaku(captured, matchKey)
+        autoMatchShellDanmaku(captured, matchKey, attempt)
     }
 
-    private fun autoMatchShellDanmaku(captured: PlayRequest, matchKey: String) {
-        if (!DanmakuApi.canSearch()) return
+    private fun autoMatchShellDanmaku(captured: PlayRequest, matchKey: String, attempt: Int = 0) {
+        if (!DanmakuApi.canSearch()) {
+            scheduleAutoMatchRetry(captured, matchKey, attempt)
+            return
+        }
         val showName = captured.title.substringBefore(" · ").trim()
         DanmakuApi.search(showName, episodeQuery(captured.title.substringAfter(" · ", "")), object : DanmakuApi.SearchCallback {
             override fun onFound(url: String) {
@@ -1698,8 +1701,27 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                 useAutoMatchedDanmaku(url)
             }
 
-            override fun onNotFound() = showAutoMatchToastOnce(matchKey, "未找到匹配的弹幕")
+            override fun onNotFound() {
+                // 起播时本地弹幕服务/接口可能还没热，自动匹配延迟重试，
+                // 不用等播放很久再手动搜；重试用尽才提示
+                if (!scheduleAutoMatchRetry(captured, matchKey, attempt)) {
+                    showAutoMatchToastOnce(matchKey, "未找到匹配的弹幕")
+                }
+            }
         })
+    }
+
+    /** 自动匹配重试：12/30/60 秒各一次，仍在播同一集且还没弹幕才试 */
+    private fun scheduleAutoMatchRetry(captured: PlayRequest, matchKey: String, attempt: Int): Boolean {
+        if (attempt >= 3 || !DanmuHelper.isOpen()) return false
+        val delayMs = longArrayOf(12_000L, 30_000L, 60_000L)[attempt]
+        main.postDelayed({
+            if (this@PlayerSession.request === captured && captured.danmaku.isBlank()) {
+                DanmakuApi.clearLocalUnavailable()
+                autoMatchDanmaku(captured, fromFallback = true, attempt = attempt + 1)
+            }
+        }, delayMs)
+        return true
     }
 
     /** 自动匹配到的弹幕（http 地址、xml 或 ws:// 均可，loadDanmaku 统一分流） */

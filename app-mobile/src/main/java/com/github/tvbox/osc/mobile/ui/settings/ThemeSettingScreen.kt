@@ -180,10 +180,10 @@ fun ThemeSettingScreen(onBack: () -> Unit) {
         }
 
         if (!com.github.tvbox.osc.mobile.ui.tv.LocalTvMode.current) {
-            SettingsGroup("个性化启动页", footer = "节日窗口自动切换启动页主题，原 Logo 和图标不变；平时保持原启动页。点按启动页可跳过。下方可逐个预览全部 11 个节日主题。") {
+            SettingsGroup("个性化启动页", footer = "节日窗口自动切换启动页主题，原 Logo 和图标不变；平时保持原启动页。点按启动页可跳过。下方可逐个预览全部 14 个节日主题。") {
                 SettingsSwitchRow(
                     title = "节日启动页",
-                    subtitle = "11 个节日主题到时自动显示",
+                    subtitle = "14 个节日主题到时自动显示",
                     checked = festivalOn,
                     onCheckedChange = { on -> festivalOn = on; FestivalSplashPrefs.setEnabled(on) },
                 )

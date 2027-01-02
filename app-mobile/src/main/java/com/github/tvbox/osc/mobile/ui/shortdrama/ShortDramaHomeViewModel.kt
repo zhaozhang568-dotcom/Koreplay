@@ -72,6 +72,7 @@ internal class ShortDramaHomeViewModel : ViewModel() {
     private var lastBrowsedKey = ""
     private var deferredFeedFailure: DramaItem? = null
     private var consecutiveSkips = 0
+    private var feedAutoRetries = 0
     private val detailJobs = mutableMapOf<String, Job>()
     private var detailWindow = emptyList<DramaItem>()
     private val detailCache = LinkedHashMap<String, DramaDetail>(DETAIL_CACHE_SIZE, .75f, true)
@@ -202,7 +203,7 @@ internal class ShortDramaHomeViewModel : ViewModel() {
         }
     }
 
-    fun refreshFeed() {
+    fun refreshFeed(resetAutoRetries: Boolean = true) {
         val generation = ++feedGeneration
         cancelFeedRequests()
         cancelDetailRequests()
@@ -217,6 +218,7 @@ internal class ShortDramaHomeViewModel : ViewModel() {
         )
         ShortDramaRepository.invalidatePlayCache()
         consecutiveSkips = 0
+        if (resetAutoRetries) feedAutoRetries = 0
         deferredFeedFailure = null
         lastBrowsedKey = ""
         feedDirection = 1
@@ -236,7 +238,16 @@ internal class ShortDramaHomeViewModel : ViewModel() {
             mutable.update { it.copy(feedLoading = false, feedLoadingMore = false) }
             return
         }
-        if (!initialized || mutable.value.feedError.isNotEmpty()) return
+        if (!initialized) return
+        // 冷启动/覆盖安装后首次加载可能赶上接口与本地脚本还没就绪而失败：
+        // 重新进入推荐页时自动再试，不把错误页钉死到重启为止。
+        if (mutable.value.feed.isEmpty() && mutable.value.feedError.isNotEmpty()) {
+            feedAutoRetries = 0
+            mutable.update { it.copy(feedError = "") }
+            startFeedLoad(initial = true)
+            return
+        }
+        if (mutable.value.feedError.isNotEmpty()) return
         if (mutable.value.feed.isEmpty()) startFeedLoad(initial = true)
         else {
             preloadAround(mutable.value.feedIndex)
@@ -263,6 +274,7 @@ internal class ShortDramaHomeViewModel : ViewModel() {
             try {
                 loader.append(if (initial) 6 else 4) { items ->
                     if (generation == feedGeneration && request == feedRequest && feedActive) {
+                        feedAutoRetries = 0
                         mutable.update { it.copy(feed = merge(it.feed, items), feedLoading = false, feedLoadingMore = true, feedError = "") }
                         deferredFeedFailure?.takeIf { mutable.value.feed.size > 1 }?.let { failed ->
                             deferredFeedFailure = null
@@ -291,6 +303,23 @@ internal class ShortDramaHomeViewModel : ViewModel() {
                     }
                     if (feedActive && mutable.value.feed.isNotEmpty() && mutable.value.feedError.isEmpty() && needsMoreFeed()) {
                         loader.retryDelayMs()?.let { scheduleFeedRetry(it.coerceAtLeast(250L)) }
+                    }
+                    // 首次冷启动接口/本地 Python 源未就绪时首刷会超时或未加载成功，
+                    // 此前空推荐只报错不重试，必须重启才好。现在等3/6/12秒有限次
+                    // 自动重试，成功即停；手动重试按钮照常可用。
+                    if (feedActive && mutable.value.feed.isEmpty() && mutable.value.feedError.isNotEmpty() &&
+                        mutable.value.sources.isNotEmpty() && feedAutoRetries < 3
+                    ) {
+                        feedAutoRetries++
+                        val wait = 3_000L shl (feedAutoRetries - 1)
+                        feedRetryJob = viewModelScope.launch {
+                            delay(wait)
+                            feedRetryJob = null
+                            if (generation == feedGeneration && feedActive && mutable.value.feed.isEmpty()) {
+                                // 新加载器重刷，避开旧加载器的失败退避把重试空转掉
+                                refreshFeed(resetAutoRetries = false)
+                            }
+                        }
                     }
                 }
             }

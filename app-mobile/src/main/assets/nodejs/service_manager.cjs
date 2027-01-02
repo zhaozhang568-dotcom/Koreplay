@@ -99,10 +99,11 @@ function startWorker(id, scriptPath, workingDir, env) {
     const timeout = setTimeout(() => {
       if (settled) return;
       settled = true;
-      service.status = 'timeout';
-      service.lastError = 'worker did not report a port in 30s';
+      // 首启引导壳要在 Worker 内现下载数 MB 本体才监听：10 秒没报端口
+      // 只先回宿主继续探测，Worker 不杀、状态保持 starting，端口到了
+      // 下面的 message 处理照常置 running。
       resolve(service.port || 0);
-    }, 30000);
+    }, 10000);
 
     let worker;
     try {

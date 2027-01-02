@@ -29,7 +29,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.material3.Text
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.mobile.data.HomeUiState
 import com.github.tvbox.osc.mobile.ui.adaptive.tabContentPadding
 import com.github.tvbox.osc.mobile.data.LoadPhase
@@ -115,7 +117,19 @@ fun ModernHomeScreen(
         }
         val body = Modifier.fillMaxWidth().weight(1f)
         when (state.phase) {
-            LoadPhase.Loading -> HomeSkeleton(body, withCategories = true)
+            LoadPhase.Loading -> Box(body) {
+                HomeSkeleton(Modifier.fillMaxSize(), withCategories = true)
+                if (state.message.isNotBlank()) {
+                    Text(
+                        text = state.message,
+                        color = palette.secondary,
+                        fontSize = 14.sp,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                    )
+                }
+            }
 
             LoadPhase.NeedApi -> Box(body, contentAlignment = Alignment.Center) {
                 ModernEmpty(

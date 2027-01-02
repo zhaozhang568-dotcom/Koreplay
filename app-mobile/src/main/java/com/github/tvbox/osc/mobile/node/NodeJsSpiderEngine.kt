@@ -49,7 +49,9 @@ object NodeJsSpiderEngine : NodePlugin {
     private const val TAG = "NodeJsSpider"
     private const val SERVICE_ID = "nodejs_spider"
     private const val SCRIPT_NAME = "run-bundle.cjs"
-    private const val READY_TIMEOUT_MS = 15_000L
+    // 首启引导壳要在 Worker 内现下载数 MB 本体才监听，预算给足 3 分钟；
+    // Worker 真退出会在 awaitConfig 里按状态提前失败，不会干等满。
+    private const val READY_TIMEOUT_MS = 180_000L
     private const val PROBE_INTERVAL_MS = 80L
     private const val INIT_ATTEMPT_TIMEOUT_MS = 8_000L
     private const val PENDING_DANMU_RETENTION_MS = 30_000L
@@ -448,6 +450,18 @@ object NodeJsSpiderEngine : NodePlugin {
                 // The package owns its listening port; other instances are left untouched
                 // unless startup confirms a port conflict and enters the retry path.
             }
+            // 启动/下载期间每 5 秒把已等待时长写进状态，界面提示不假死
+            val startTicker = scope.launch {
+                while (true) {
+                    delay(5_000L)
+                    val st = _state.value
+                    if (st.phase != NodePhase.Starting) break
+                    val waited = (SystemClock.elapsedRealtime() - startAt) / 1000
+                    setState(NodePhase.Starting,
+                        step = "正在启动 Node.js...（已等待 ${waited} 秒，首次启动需下载源文件，请稍候）",
+                        url = target)
+                }
+            }
             val ready = try {
                 val reported = NodeServiceManager.startService(
                     context = context,
@@ -477,6 +491,8 @@ object NodeJsSpiderEngine : NodePlugin {
                 )
                 mark("workerRetry")
                 awaitConfig(context, dir, retryReported, targetServiceId)
+            } finally {
+                startTicker.cancel()
             }
             mark("ready")
 
@@ -550,6 +566,14 @@ object NodeJsSpiderEngine : NodePlugin {
             readObservedPorts(portsFile).forEach { candidates.add(it) }
             if (round % 10 == 0) {
                 NodeServiceManager.getServicePort(serviceId)?.let { candidates.add(it) }
+            }
+            // Worker 已退出/报错就提前失败，不等满首启预算
+            if (round % 12 == 11) {
+                val info = NodeServiceManager.serviceStatus(serviceId)
+                if (info != null && (info.status == "error" || info.status == "stopped")) {
+                    throw NodeSpiderException(
+                        info.lastError.ifBlank { "Node 服务已退出" })
+                }
             }
             round++
             for (port in candidates) {

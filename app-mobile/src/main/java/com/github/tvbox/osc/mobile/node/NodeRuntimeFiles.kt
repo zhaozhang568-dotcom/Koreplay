@@ -5,7 +5,9 @@ import android.util.Log
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -122,12 +124,19 @@ object NodeRuntimeFiles {
         // This file can be edited by the source's configuration center. A
         // bundle refresh is never permission to replace saved user settings.
         if (configFile.exists()) return
-        runCatching {
-            val text = httpGetText("$base/index.config.js", auth, readTimeoutMs = 3000)
-            if (text.isNotBlank()) atomicWrite(configFile, text)
-        }.onFailure {
-            Log.w(TAG, "index.config.js fetch failed: ${it.message}")
+        // 配置拉不到会变成空站点：给足超时并重试一次，别一慢就吞掉
+        var lastError: Throwable? = null
+        for (attempt in 1..2) {
+            val text = runCatching {
+                httpGetText("$base/index.config.js", auth, readTimeoutMs = 8000, connectTimeoutMs = 5000)
+            }.onFailure { lastError = it }.getOrNull()
+            if (!text.isNullOrBlank()) {
+                atomicWrite(configFile, text)
+                return
+            }
+            if (text != null) return
         }
+        Log.w(TAG, "index.config.js fetch failed: ${lastError?.message}")
     }
 
     private fun writeServerConfig(dir: File, base: String, auth: String?) {
@@ -148,55 +157,101 @@ object NodeRuntimeFiles {
     private fun downloadIndex(base: String, auth: String?, dir: File, expectedMd5: String, onProgress: (String) -> Unit) {
         val target = File(dir, "index.js")
         val temp = File(dir, "index.js.tmp")
-        val digest = MessageDigest.getInstance("MD5")
         val client = NodeServiceManager.httpClient.newBuilder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .build()
-        val request = Request.Builder().url("$base/index.js").get().apply {
-            auth?.let { header("Authorization", it) }
-        }.build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw NodeServiceException("下载 index.js 失败：HTTP ${response.code()}")
-            val length = response.body()!!.contentLength()
-            var downloaded = 0L
-            var lastUpdate = 0L
-            DigestInputStream(response.body()!!.byteStream(), digest).use { input ->
-                FileOutputStream(temp).use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                        downloaded += read
-                        val now = android.os.SystemClock.elapsedRealtime()
-                        if (now - lastUpdate >= 150 || downloaded == length) {
-                            val detail = if (length > 0) "${downloaded * 100 / length}%" else "${downloaded / 1024} KB"
-                            onProgress("正在下载 Node.js 源文件（$detail）")
-                            lastUpdate = now
+        // 断点续传 + 重试：电视网络一抖不用从零重下，临时文件保留进度
+        var lastError: Exception? = null
+        for (attempt in 1..3) {
+            val existing = if (temp.isFile) temp.length() else 0L
+            val request = Request.Builder().url("$base/index.js").get().apply {
+                auth?.let { header("Authorization", it) }
+                if (existing > 0) header("Range", "bytes=$existing-")
+            }.build()
+            try {
+                val digest = MessageDigest.getInstance("MD5")
+                client.newCall(request).execute().use { response ->
+                    if (response.code() == 416) {
+                        // 本地临时文件已不小于远端，丢弃重下
+                        temp.delete()
+                        throw IOException("range not satisfiable, restart download")
+                    }
+                    if (!response.isSuccessful) {
+                        if (response.code() >= 500) throw IOException("HTTP ${response.code()}")
+                        throw NodeServiceException("下载 index.js 失败：HTTP ${response.code()}")
+                    }
+                    val append = existing > 0 && response.code() == 206
+                    if (append) {
+                        FileInputStream(temp).use { input ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read < 0) break
+                                digest.update(buf, 0, read)
+                            }
+                        }
+                    }
+                    val bodyLength = response.body()!!.contentLength()
+                    val length = if (append && bodyLength > 0) existing + bodyLength else bodyLength
+                    var downloaded = if (append) existing else 0L
+                    var lastUpdate = 0L
+                    DigestInputStream(response.body()!!.byteStream(), digest).use { input ->
+                        FileOutputStream(temp, append).use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                output.write(buffer, 0, read)
+                                downloaded += read
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                if (now - lastUpdate >= 150 || downloaded == length) {
+                                    val detail = if (length > 0) "${downloaded * 100 / length}%" else "${downloaded / 1024} KB"
+                                    onProgress("正在下载 Node.js 源文件（$detail）")
+                                    lastUpdate = now
+                                }
+                            }
                         }
                     }
                 }
+                val got = digest.digest().joinToString("") { "%02x".format(it) }
+                if (expectedMd5.isNotEmpty() && got != expectedMd5) {
+                    temp.delete()
+                    throw NodeServiceException("index.js 校验失败，请稍后重试")
+                }
+                if (!temp.renameTo(target)) {
+                    temp.copyTo(target, overwrite = true)
+                    temp.delete()
+                }
+                Log.i(TAG, "index.js downloaded (${target.length()} bytes)")
+                return
+            } catch (error: NodeServiceException) {
+                throw error
+            } catch (error: IOException) {
+                lastError = error
+                Log.w(TAG, "index.js download attempt $attempt failed: ${error.message}")
+                if (attempt < 3) onProgress("正在下载 Node.js 源文件（网络中断，正在重试 $attempt/3）...")
             }
         }
-        val got = digest.digest().joinToString("") { "%02x".format(it) }
-        if (expectedMd5.isNotEmpty() && got != expectedMd5) {
-            temp.delete()
-            throw NodeServiceException("index.js 校验失败，请稍后重试")
-        }
-        if (!temp.renameTo(target)) {
-            temp.copyTo(target, overwrite = true)
-            temp.delete()
-        }
-        Log.i(TAG, "index.js downloaded (${target.length()} bytes)")
+        throw NodeServiceException("下载 index.js 失败：${lastError?.message ?: "网络异常"}")
     }
 
-    private fun fetchMd5(url: String, auth: String?): String =
-        normalizeMd5(httpGetText(url, auth, readTimeoutMs = 1500))
+    private fun fetchMd5(url: String, auth: String?): String {
+        // 电视网络一慢旧的 2s/1.5s 第一步就超时：放宽并重试 3 次
+        var lastError: Exception? = null
+        repeat(3) {
+            try {
+                return normalizeMd5(httpGetText(url, auth, readTimeoutMs = 5000, connectTimeoutMs = 5000))
+            } catch (error: Exception) {
+                lastError = error
+            }
+        }
+        throw lastError ?: NodeServiceException("下载 index.js.md5 失败")
+    }
 
-    private fun httpGetText(url: String, auth: String?, readTimeoutMs: Long): String {
+    private fun httpGetText(url: String, auth: String?, readTimeoutMs: Long, connectTimeoutMs: Long = 2000): String {
         val client = NodeServiceManager.httpClient.newBuilder()
-            .connectTimeout(2, TimeUnit.SECONDS)
+            .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
             .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
             .build()
         val request = Request.Builder().url(url).get().apply {

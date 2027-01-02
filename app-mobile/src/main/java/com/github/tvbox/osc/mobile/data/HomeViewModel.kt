@@ -1615,6 +1615,23 @@ class HomeViewModel : ViewModel() {
             com.github.tvbox.osc.mobile.node.NodeJsApiStore.setActive(apiUrl)
             // 上次成功的站点先铺出来，node 启动期间首页不空白
             val cached = com.github.tvbox.osc.mobile.node.NodeJsSpiderService.applyCachedSites(activity)
+            // 首启要下载源文件并启动 Node 服务：把引擎步骤接到首页加载文案，
+            // 显示正在启动 Node.js/下载进度/已等待时长，不再只转圈像拉不到
+            _state.update {
+                if (it.phase == LoadPhase.Loading) it.copy(message = "正在启动 Node.js...") else it
+            }
+            val nodeProgressJob = viewModelScope.launch {
+                com.github.tvbox.osc.mobile.node.NodeJsSpiderService.state.collect { st ->
+                    if (st.step.isNotBlank() &&
+                        (st.phase == com.github.tvbox.osc.mobile.node.NodePhase.Preparing ||
+                            st.phase == com.github.tvbox.osc.mobile.node.NodePhase.Starting)
+                    ) {
+                        _state.update {
+                            if (it.phase == LoadPhase.Loading) it.copy(message = st.step) else it
+                        }
+                    }
+                }
+            }
             val ready = try {
                 initError = null
                 val count = if (useCache) {
@@ -1640,6 +1657,8 @@ class HomeViewModel : ViewModel() {
                 } else {
                     false
                 }
+            } finally {
+                nodeProgressJob.cancel()
             }
             if (ready) reloadRefreshedLiveConfig(refreshedLiveUrl)
             return ready

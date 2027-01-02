@@ -315,7 +315,18 @@ fun HomeScreen(
             .weight(1f)
         when (state.phase) {
             LoadPhase.Loading -> Box(bodyModifier, contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = scheme.primary)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = scheme.primary)
+                    if (state.message.isNotBlank()) {
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            text = state.message,
+                            color = scheme.onSurfaceVariant,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                        )
+                    }
+                }
             }
 
             LoadPhase.NeedApi -> Box(bodyModifier, contentAlignment = Alignment.Center) {

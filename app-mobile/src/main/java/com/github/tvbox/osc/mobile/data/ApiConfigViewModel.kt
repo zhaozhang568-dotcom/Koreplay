@@ -425,7 +425,7 @@ class ApiConfigViewModel : ViewModel() {
             rememberHome(previous)
             restoreHome(target)
             val isNode = NodeJsApiStore.isNodeUrl(target)
-            _status.value = ApiStatus.Loading(if (isNode) "正在准备 Node 服务..." else "正在切换接口...")
+            _status.value = ApiStatus.Loading(if (isNode) "正在启动 Node.js..." else "正在切换接口...")
             HistoryHelper.putApiUrl(target)
             HistoryHelper.setApiHistory(target)
             refresh()
@@ -445,6 +445,17 @@ class ApiConfigViewModel : ViewModel() {
 
     /** 返回 (成功, 失败原因) */
     private suspend fun activateNodeJs(activity: Activity, target: String): Pair<Boolean, String> {
+        // 引擎步骤（下载进度/已等待时长）实时接到切换状态行
+        val progressJob = viewModelScope.launch {
+            NodeJsSpiderService.state.collect { st ->
+                if (st.step.isNotBlank() &&
+                    (st.phase == com.github.tvbox.osc.mobile.node.NodePhase.Preparing ||
+                        st.phase == com.github.tvbox.osc.mobile.node.NodePhase.Starting)
+                ) {
+                    _status.value = ApiStatus.Loading(st.step)
+                }
+            }
+        }
         return try {
             NodeJsApiStore.setActive(target)
             val count = NodeJsSpiderService.fetchAndMergeSites(activity)
@@ -455,6 +466,8 @@ class ApiConfigViewModel : ViewModel() {
         } catch (error: Exception) {
             android.util.Log.w("ApiConfigVM", "node activate failed", error)
             false to (error.message ?: "Node 服务启动失败")
+        } finally {
+            progressJob.cancel()
         }
     }
 

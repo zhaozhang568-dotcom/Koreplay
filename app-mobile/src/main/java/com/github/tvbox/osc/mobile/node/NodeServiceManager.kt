@@ -23,8 +23,8 @@ object NodeServiceManager {
     private const val TAG = "NodeServiceManager"
     private const val SERVICE_ID = "nodejs_spider"
 
-    /** 管理端口文件轮询（50ms × 300 = 15s） */
-    private const val MANAGER_PORT_ATTEMPTS = 300
+    /** 管理端口文件轮询（50ms × 600 = 30s，慢电视首启 libnode 给足时间） */
+    private const val MANAGER_PORT_ATTEMPTS = 600
     private const val POLL_MS = 50L
 
     data class ServiceInfo(
@@ -259,7 +259,8 @@ object NodeServiceManager {
     }
 
     private suspend fun pollServicePort(id: String): Int {
-        repeat(50) {
+        // 端口没及时上报不等于失败：调用方 awaitConfig 会继续探测到首启预算
+        repeat(10) {
             getServicePort(id)?.let { return it }
             delay(100)
         }

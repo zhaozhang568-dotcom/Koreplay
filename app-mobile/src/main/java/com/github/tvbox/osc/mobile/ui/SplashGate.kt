@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -84,24 +85,8 @@ fun SplashGate(content: @Composable () -> Unit) {
         Box(Modifier.fillMaxSize()) {
             content()
             if (showMobileSplash) {
-                val bitmap by produceState<android.graphics.Bitmap?>(null) {
-                    value = withContext(Dispatchers.Default) {
-                        runCatching {
-                            val bytes = Base64.decode(SPLASH_B64, Base64.DEFAULT)
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        }.getOrNull()
-                    }
-                }
                 Box(Modifier.fillMaxSize().background(Color(0xFF0B0E14))) {
-                    bitmap?.let {
-                        Image(
-                            bitmap = it.asImageBitmap(),
-                            contentDescription = null,
-                            // 整体上移：原 Logo 随原启动图上移 56dp，与文案/机器人/进度同步（TV 不动）
-                            modifier = Modifier.fillMaxSize().offset(y = (-56).dp),
-                            contentScale = ContentScale.Crop,
-                        )
-                    }
+                    MobileSplashBackdrop()
                     val theme = festival
                     if (theme != null) {
                         FestivalSplashOverlay(theme, splashProgress) { showMobileSplash = false }
@@ -214,6 +199,39 @@ fun SplashGate(content: @Composable () -> Unit) {
                         .padding(end = 28.dp, bottom = 22.dp),
                 )
             }
+        }
+    }
+}
+
+/**
+ * 手机原启动图底图（本地素材，原 Logo/图标不动）：冷启动与设置预览共用同一张，
+ * 保证平时/14 个节日预览与真机启动页同标准。整体上移与文案/机器人/进度同步；
+ * 平板按高度比例上移、横屏少移。TV 启动视频不走这里。
+ */
+@Composable
+internal fun MobileSplashBackdrop() {
+    val bitmap by produceState<android.graphics.Bitmap?>(null) {
+        value = withContext(Dispatchers.Default) {
+            runCatching {
+                val bytes = Base64.decode(SPLASH_B64, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val shift = when {
+            maxHeight < 600.dp -> (-28).dp
+            maxWidth > maxHeight -> (-36).dp
+            maxWidth >= 600.dp -> -(maxHeight * 0.055f)
+            else -> (-56).dp
+        }
+        bitmap?.let {
+            Image(
+                bitmap = it.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().offset(y = shift),
+                contentScale = ContentScale.Crop,
+            )
         }
     }
 }

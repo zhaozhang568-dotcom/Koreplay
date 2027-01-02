@@ -74,6 +74,7 @@ import com.github.tvbox.osc.mobile.ui.FestivalCalendar
 import com.github.tvbox.osc.mobile.ui.FestivalKind
 import com.github.tvbox.osc.mobile.ui.FestivalSplashOverlay
 import com.github.tvbox.osc.mobile.ui.FestivalSplashPrefs
+import com.github.tvbox.osc.mobile.ui.MobileSplashBackdrop
 import com.github.tvbox.osc.mobile.ui.component.ColorPickerDialog
 import com.github.tvbox.osc.mobile.ui.component.HueStops
 import com.github.tvbox.osc.mobile.ui.theme.AccentPresets
@@ -413,10 +414,11 @@ fun ThemeSettingScreen(onBack: () -> Unit) {
                 if (elapsed >= 1200) break
                 kotlinx.coroutines.delay(50)
             }
-            dailyPreview = false
+            // 预览停留看清效果，点按关闭（平时与 14 个节日同标准）
         }
         Dialog(onDismissRequest = { dailyPreview = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize().background(Color(0xFF0B0E14))) {
+                MobileSplashBackdrop()
                 DailySplashOverlay(previewProgress) { dailyPreview = false }
             }
         }
@@ -432,10 +434,11 @@ fun ThemeSettingScreen(onBack: () -> Unit) {
                 if (elapsed >= 1500) break
                 kotlinx.coroutines.delay(50)
             }
-            festivalPreview = null
+            // 预览停留看清效果，点按关闭（平时与 14 个节日同标准）
         }
         Dialog(onDismissRequest = { festivalPreview = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize().background(Color(0xFF0B0E14))) {
+                MobileSplashBackdrop()
                 FestivalSplashOverlay(FestivalCalendar.preview(kind), previewProgress) { festivalPreview = null }
             }
         }

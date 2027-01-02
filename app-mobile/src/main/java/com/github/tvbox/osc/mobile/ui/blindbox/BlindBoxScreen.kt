@@ -14,6 +14,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -114,31 +117,31 @@ Mood(
 "热血",
 listOf("动作", "战争", "冒险", "武侠", "热血", "战斗", "竞技", "体育", "功夫", "枪战", "超级英雄"),
 listOf(28, 12, 10752, 37), listOf(10759, 10768),
-listOf("热血", "燃向", "摇滚 热血"),
+listOf("热血", "燃向", "摇滚 热血", "励志 歌曲", "战斗 BGM", "运动 燃", "动漫 热血", "摇滚 经典"),
 ),
 Mood(
 "治愈",
 listOf("剧情", "家庭", "生活", "治愈", "温情", "亲情", "成长", "美食", "田园"),
 listOf(18, 10751), listOf(18, 10751),
-listOf("治愈", "温暖 治愈", "民谣 治愈"),
+listOf("治愈", "温暖 治愈", "民谣 治愈", "温柔 歌曲", "安静 民谣", "睡前 治愈", "钢琴 治愈", "小清新"),
 ),
 Mood(
 "心跳",
 listOf("爱情", "悬疑", "惊悚", "恐怖", "心跳", "恋爱", "甜宠", "灵异"),
 listOf(10749, 53, 27, 9648), listOf(9648),
-listOf("心动 情歌", "甜蜜 爱情", "浪漫 情歌"),
+listOf("心动 情歌", "甜蜜 爱情", "浪漫 情歌", "恋爱 歌曲", "告白 情歌", "甜歌", "心跳 歌曲", "情歌 对唱"),
 ),
 Mood(
 "烧脑",
 listOf("悬疑", "科幻", "犯罪", "推理", "烧脑", "谍战", "刑侦", "悬念"),
 listOf(9648, 878, 80), listOf(9648, 10765, 80),
-listOf("电子 烧脑", "悬疑 纯音乐", "科幻 电子"),
+listOf("电子 烧脑", "悬疑 纯音乐", "科幻 电子", "推理 BGM", "悬疑 音乐", "未来 电子", "氛围 电子", "电影 配乐 悬疑"),
 ),
 Mood(
 "轻松",
 listOf("喜剧", "动画", "家庭", "轻松", "搞笑", "综艺", "动漫", "少儿"),
 listOf(35, 16, 10751), listOf(35, 16, 10762),
-listOf("轻松 欢快", "搞笑 歌曲", "轻音乐 轻松"),
+listOf("轻松 欢快", "搞笑 歌曲", "轻音乐 轻松", "欢快 歌曲", "快乐 歌曲", "儿歌 欢快", "夏日 轻快", "爵士 轻松"),
 ),
 )
 
@@ -193,102 +196,129 @@ prefs.edit().putString("date", today).putInt("used", used + 1).apply()
 return (DAILY_LIMIT - used - 1).coerceAtLeast(0)
 }
 
-/** TMDB 热门池：全部走趋势+热门，心情走 discover 按类型拉；失败自动重试 3 次。 */
+/** TMDB 热门池：全部走趋势+热门多页，心情走 discover 按类型多页拉；
+ * 每页单独容错（一页失败不丢整池），池子扩到足够铺墙；失败自动重试。 */
 private suspend fun fetchTmdbCards(mood: Mood, homeByTitle: Map<String, VodItem>): List<WallCard> {
 if (!TmdbApi.isConfigured) return emptyList()
 repeat(3) { attempt ->
-val items = runCatching {
 val raw = mutableListOf<TmdbItem>()
-if (mood.label == "全部") {
-raw += TmdbApi.getTrending("all", "day", 1).results
-raw += TmdbApi.getTrending("all", "week", 1).results
-raw += TmdbApi.getPopularMovies(1).results
-raw += TmdbApi.getPopularTv(1).results
-} else {
-raw += TmdbApi.discoverMovie(
-mapOf("with_genres" to mood.movieGenres.joinToString("|")), 1,
-).results
-raw += TmdbApi.discoverTv(
-mapOf("with_genres" to mood.tvGenres.joinToString("|")), 1,
-).results
-raw += TmdbApi.discoverMovie(
-mapOf("with_genres" to mood.movieGenres.joinToString("|")), 2,
-).results
+suspend fun add(block: suspend () -> List<TmdbItem>) {
+raw += runCatching { block() }.getOrDefault(emptyList())
 }
-raw
-}.getOrDefault(emptyList())
-val cards = items
-.filter { it.displayTitle.isNotBlank() &&!it.posterPath.isNullOrBlank()}
-.distinctBy { normalizeTitle(it.displayTitle)}
+if (mood.label == "全部") {
+add { TmdbApi.getTrending("all", "day", 1).results }
+add { TmdbApi.getTrending("all", "week", 1).results }
+add { TmdbApi.getTrending("all", "week", 2).results }
+add { TmdbApi.getPopularMovies(1).results }
+add { TmdbApi.getPopularMovies(2).results }
+add { TmdbApi.getPopularTv(1).results }
+add { TmdbApi.getPopularTv(2).results }
+} else {
+val sort = mapOf("sort_by" to "popularity.desc")
+for (page in 1..4) add {
+TmdbApi.discoverMovie(sort + ("with_genres" to mood.movieGenres.joinToString("|")), page).results
+}
+for (page in 1..3) add {
+TmdbApi.discoverTv(sort + ("with_genres" to mood.tvGenres.joinToString("|")), page).results
+}
+// 趋势/热门里同类型条目补进来，心情池不靠单一路
+val genreSet = (mood.movieGenres + mood.tvGenres).toSet()
+add { TmdbApi.getTrending("all", "week", 1).results.filter { it.genreIds.orEmpty().any(genreSet::contains) } }
+add { TmdbApi.getPopularMovies(1).results.filter { it.genreIds.orEmpty().any(genreSet::contains) } }
+add { TmdbApi.getPopularTv(1).results.filter { it.genreIds.orEmpty().any(genreSet::contains) } }
+}
+val cards = raw
+.filter { it.displayTitle.isNotBlank() && !it.posterPath.isNullOrBlank() }
+.distinctBy { normalizeTitle(it.displayTitle) }
+.distinctBy { it.posterPath }
 .mapIndexed { index, item ->
 val title = item.displayTitle.trim()
-val genres = item.genreIds.orEmpty().mapNotNull { GenreNames[it]}.take(2)
-val year = item.date?.take(4)?.takeIf { it.all(Char::isDigit)}.orEmpty()
-val rating = item.voteAverage?.takeIf { it > 0}
-?.let { "★" + String.format(Locale.US, "%.1f", it)}.orEmpty()
+val genres = item.genreIds.orEmpty().mapNotNull { GenreNames[it] }.take(2)
+val year = item.date?.take(4)?.takeIf { it.all(Char::isDigit) }.orEmpty()
+val rating = item.voteAverage?.takeIf { it > 0 }
+?.let { "★" + String.format(Locale.US, "%.1f", it) }.orEmpty()
 val kind = when (item.mediaType) {
 "tv" -> "剧集"
 "movie" -> "电影"
-else -> if (item.title!= null) "电影" else "剧集"
+else -> if (item.title != null) "电影" else "剧集"
 }
 WallCard(
-key = "tmdb|" + (item.mediaType?: kind) + "|" + item.id,
+key = "tmdb|" + (item.mediaType ?: kind) + "|" + item.id,
 title = title,
 image = TmdbApi.getImageUrl(item.posterPath, "w500"),
 meta = listOf(kind, genres.joinToString("/"), year, rating)
-.filter { it.isNotBlank()}.joinToString(" · "),
+.filter { it.isNotBlank() }.joinToString(" · "),
 rank = index + 1,
-// 首页有同名站源条目就直接进详情，没有才点开全站搜索
 vod = homeByTitle[normalizeTitle(title)],
 searchTitle = title,
 )
 }
-.filter { validPic(it.image)}
-if (cards.isNotEmpty()) return cards
+.filter { validPic(it.image) }
+.take(60)
+if (cards.size >= 18 || (cards.isNotEmpty() && attempt == 2)) return cards
 if (attempt < 2) delay(1200L * (attempt + 1))
 }
 return emptyList()
 }
 
-/** 音乐池：全部扩榜单（多榜+多平台+收藏），心情按关键词搜；去重、过滤空封面、失败重试。 */
+/** 歌名归一：去括号版本标注与 Live/DJ/伴奏等后缀，同名不同版本只留一首。 */
+private fun normalizeSongName(raw: String): String {
+var name = raw.replace(Regex("<[^>]*>"), "")
+name = name.replace(Regex("[（(\\[【].*?[）)\\]】]"), "")
+name = name.replace(
+Regex("(?i)[\\s\\-—_·]*(live|dj|remix|伴奏|纯音乐|完整版|高清版|原版|翻唱|cover|版)$"), "",
+)
+return normalizeTitle(name)
+}
+
+/** 音乐池：全部扩榜单（多榜+多平台+收藏），心情多关键词多平台搜；
+ * 按歌名去重（同名不同版本/平台只留一首），过滤空封面，失败重试。 */
 private fun fetchSongs(mood: Mood): List<Song> {
 fun clean(list: List<Song>): List<Song> = list
-.filter { it.name.isNotBlank() && validPic(it.img)}
-.distinctBy { it.source + "|" + it.songmid}
-.distinctBy { normalizeTitle(it.name) + "|" + normalizeTitle(it.singer)}
-.distinctBy { it.img.substringBefore('?')}
+.filter { it.name.isNotBlank() && validPic(it.img) }
+.distinctBy { normalizeSongName(it.name) }
+.distinctBy { it.img.substringBefore('?') }
 
 repeat(3) { attempt ->
 val out = mutableListOf<Song>()
 if (mood.label == "全部") {
 out += MusicState.chartSongs
 out += MusicState.favorites
-// 当前平台三榜先扩，不够再借其它平台热歌榜，池子太小不重复铺满
+for (platform in listOf(MusicState.platform, "kw", "wy", "tx", "kg", "mg")) {
 for (kind in listOf("hot", "new", "rise")) {
-if (clean(out).size >= 36) break
-out += runCatching { Search.chart(MusicState.platform, kind)}.getOrDefault(emptyList())
+if (clean(out).size >= 48) break
+out += runCatching { Search.chart(platform, kind) }.getOrDefault(emptyList())
 }
-for (platform in listOf("kw", "wy", "tx", "kg")) {
-if (clean(out).size >= 36) break
-if (platform == MusicState.platform) continue
-out += runCatching { Search.chart(platform, "hot")}.getOrDefault(emptyList())
+if (clean(out).size >= 48) break
 }
-if (clean(out).size < 12) {
-out += runCatching { Search.search(MusicState.platform, "热歌")}.getOrDefault(emptyList())
-out += runCatching { Search.search("kw", "热门歌曲")}.getOrDefault(emptyList())
+if (clean(out).size < 24) {
+out += runCatching { Search.search(MusicState.platform, "热歌") }.getOrDefault(emptyList())
+out += runCatching { Search.search("kw", "热门歌曲") }.getOrDefault(emptyList())
 }
 } else {
-for (query in mood.musicQueries) {
-if (clean(out).size >= 24) break
-out += runCatching { Search.search(MusicState.platform, query)}.getOrDefault(emptyList())
-if (clean(out).size < 12) {
-out += runCatching { Search.search("kw", query)}.getOrDefault(emptyList())
-out += runCatching { Search.search("wy", query)}.getOrDefault(emptyList())
+val platforms = listOf(MusicState.platform, "kw", "wy", "tx", "kg").distinct()
+for ((index, query) in mood.musicQueries.withIndex()) {
+if (clean(out).size >= 36) break
+// 每词换平台轮搜，避免单平台同名版本刷屏
+out += runCatching { Search.search(platforms[index % platforms.size], query) }.getOrDefault(emptyList())
+if (clean(out).size < 24) {
+out += runCatching { Search.search(platforms[(index + 1) % platforms.size], query) }.getOrDefault(emptyList())
+}
+}
+if (clean(out).size < 18) {
+for (platform in platforms) {
+if (clean(out).size >= 36) break
+out += runCatching { Search.chart(platform, "hot") }.getOrDefault(emptyList())
+.filter { song ->
+mood.musicQueries.any { q ->
+q.split(" ").any { k -> k.length >= 2 && (song.name.contains(k) || song.singer.contains(k)) }
 }
 }
 }
-val cleaned = clean(out)
-if (cleaned.isNotEmpty()) return cleaned
+}
+}
+val cleaned = clean(out).take(60)
+if (cleaned.size >= 18 || (cleaned.isNotEmpty() && attempt == 2)) return cleaned
 if (attempt < 2) Thread.sleep(1000L * (attempt + 1))
 }
 return emptyList()
@@ -362,10 +392,15 @@ homeCards.mapNotNull { card -> card.vod?.let { normalizeTitle(card.title) to it}
 var tmdbByMood by remember { mutableStateOf<Map<String, List<WallCard>>>(emptyMap())}
 var tmdbLoading by remember { mutableStateOf(false)}
 LaunchedEffect(mood, reloadTick) {
-if (tmdbByMood[mood.label].isNullOrEmpty()) {
+if ((tmdbByMood[mood.label]?.size ?: 0) < 24) {
 tmdbLoading = true
 val fetched = fetchTmdbCards(mood, homeByTitle)
-if (fetched.isNotEmpty()) tmdbByMood = tmdbByMood + (mood.label to fetched)
+if (fetched.isNotEmpty()) {
+val merged = (fetched + tmdbByMood[mood.label].orEmpty())
+.distinctBy { normalizeTitle(it.title) }
+.distinctBy { it.image.substringBefore('@').substringBefore('?') }
+tmdbByMood = tmdbByMood + (mood.label to merged)
+}
 tmdbLoading = false
 }
 }
@@ -399,10 +434,14 @@ var songsByMood by remember { mutableStateOf<Map<String, List<Song>>>(emptyMap()
 var songsLoading by remember { mutableStateOf(false)}
 val songs = songsByMood[mood.label].orEmpty()
 LaunchedEffect(page, mood, reloadTick) {
-if (page == 1 && songsByMood[mood.label].isNullOrEmpty() &&!songsLoading) {
+if (page == 1 && (songsByMood[mood.label]?.size ?: 0) < 24 &&!songsLoading) {
 songsLoading = true
 val fetched = withContext(Dispatchers.IO) { fetchSongs(mood)}
-if (fetched.isNotEmpty()) songsByMood = songsByMood + (mood.label to fetched)
+if (fetched.isNotEmpty()) {
+val merged = (fetched + songsByMood[mood.label].orEmpty())
+.distinctBy { normalizeSongName(it.name) }
+songsByMood = songsByMood + (mood.label to merged)
+}
 songsLoading = false
 if (fetched.isEmpty()) {
 status = if (mood.label == "全部") {
@@ -503,7 +542,7 @@ Modifier.fillMaxSize().background(Bg)
 interactionSource = androidx.compose.foundation.interaction.MutableInteractionSource(),
 indication = null,
 ) {} else Modifier)
-.then(if (embeddedPage == null) Modifier.statusBarsPadding() else Modifier.padding(top = 64.dp))
+.then(if (embeddedPage == null) Modifier.statusBarsPadding() else Modifier.statusBarsPadding().padding(top = 54.dp))
 .padding(horizontal = 16.dp).padding(bottom = bottomPadding),
 ) {
 // 顶部小盲盒卡片：电影/音乐只点这里切换，不滑动切页
@@ -771,50 +810,63 @@ if (attempt < 1) attempt++ else failed = true
 }
 
 /**
-* 热门卡片墙：三列 3D 倾斜、无限向上漂移，卡片带 HOT 排名/片名/类型年份评分，
-* 点卡打开。墙面只用不重复采样：池子小就少列少格，绝不同一张铺满；
-* 只有列内足够多（循环副本不会与本体同屏）才做无缝漂移循环。
+* 热门卡片墙（参考效果）：小封面 3D 静止不动，手指拖动跟随方向旋转整墙
+* （横拖绕 Y 轴可 360 度转，竖拖绕 X 轴俯仰），竖向位移按一整圈周期取模
+* 无限回绕，拖多久都不走空变空白。拖动超过触摸阈值才旋转，点卡打开不误触：
+* 轻点走卡片点击，拖动被墙面手势接管后点击自动取消。
 */
 @Composable
 private fun PosterWall(cards: List<WallCard>, square: Boolean, onCardClick: (WallCard) -> Unit) {
 if (cards.isEmpty()) return
-val wallCards = remember(cards) { cards.take(24)}
-val columns = minOf(3, wallCards.size)
-val transition = rememberInfiniteTransition(label = "posterWall")
-val drift by transition.animateFloat(
-initialValue = 0f, targetValue = 1f,
-animationSpec = infiniteRepeatable(tween(30000, easing = LinearEasing), RepeatMode.Restart),
-label = "drift",
-)
-val tileH = if (square) 132 else 188
+val wallCards = remember(cards) { cards.take(40) }
+val columns = minOf(4, wallCards.size)
+val tileH = if (square) 110 else 152
+var rotationY by remember { mutableFloatStateOf(-8f) }
+var rotationX by remember { mutableFloatStateOf(6f) }
+var dragTotalY by remember { mutableFloatStateOf(0f) }
 Box(
-Modifier.fillMaxSize().graphicsLayer {
-rotationX = 7f; rotationY = -6f; cameraDistance = 14f * density
-scaleX = 1.1f; scaleY = 1.1f
+Modifier.fillMaxSize()
+.pointerInput(wallCards) {
+detectDragGestures { change, dragAmount ->
+change.consume()
+rotationY += dragAmount.x * 0.45f
+rotationX = (rotationX - dragAmount.y * 0.30f).coerceIn(-70f, 70f)
+dragTotalY += dragAmount.y * 1.4f
+}
+}
+.graphicsLayer {
+this.rotationX = rotationX
+this.rotationY = rotationY % 360f
+cameraDistance = 16f * density
+scaleX = 1.08f; scaleY = 1.08f
 },
 ) {
 Row(
-Modifier.fillMaxSize().padding(horizontal = 10.dp),
-horizontalArrangement = Arrangement.spacedBy(10.dp),
+Modifier.fillMaxSize().padding(horizontal = 8.dp),
+horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
 repeat(columns) { col ->
-val colCards = wallCards.filterIndexed { i, _ -> i % columns == col}
-val loop = colCards.size >= 5
-val cyclePx = with(LocalDensity.current) { ((tileH + 10) * colCards.size).dp.toPx()}
-val offsetY = if (loop && cyclePx > 0f) {
--(((drift * cyclePx) + col * 150f) % cyclePx)
+// 每列旋转错位：同屏横向不撞同一张
+val step = maxOf(1, wallCards.size / columns)
+val rotated = wallCards.drop((col * step) % wallCards.size) +
+wallCards.take((col * step) % wallCards.size)
+// 铺满行数：一圈 + 一屏余量，位移取模后底部永远有卡接上
+val rows = maxOf(wallCards.size * 2, 12)
+val tiles = List(rows) { rotated[it % rotated.size] }
+val cyclePx = with(LocalDensity.current) { ((tileH + 8) * wallCards.size).dp.toPx() }
+val offsetY = if (cyclePx > 0f) {
+val raw = dragTotalY + col * 120f
+((raw % cyclePx) + cyclePx) % cyclePx - cyclePx
 } else {
--col * 36f
+0f
 }
 Column(
 Modifier.weight(1f)
-.offset { IntOffset(0, offsetY.roundToInt())},
-verticalArrangement = Arrangement.spacedBy(10.dp),
+.offset { IntOffset(0, offsetY.roundToInt()) },
+verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {
-repeat(if (loop) 2 else 1) {
-colCards.forEach { card ->
-WallTile(card, tileH, square) { onCardClick(card)}
-}
+tiles.forEach { card ->
+WallTile(card, tileH, square) { onCardClick(card) }
 }
 }
 }
@@ -822,10 +874,17 @@ WallTile(card, tileH, square) { onCardClick(card)}
 Box(
 Modifier.fillMaxSize().background(
 Brush.verticalGradient(
-listOf(Bg.copy(alpha = 0.5f), Color.Transparent, Bg.copy(alpha = 0.6f)),
+listOf(Bg.copy(alpha = 0.45f), Color.Transparent, Bg.copy(alpha = 0.55f)),
 ),
 ),
 )
+Box(
+Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
+.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f))
+.padding(horizontal = 12.dp, vertical = 5.dp),
+) {
+Text("拖动旋转整墙 · 点卡打开", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp)
+}
 }
 }
 

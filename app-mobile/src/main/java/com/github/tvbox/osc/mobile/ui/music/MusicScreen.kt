@@ -1,6 +1,8 @@
 package com.github.tvbox.osc.mobile.ui.music
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -136,12 +138,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 /** 插件级状态：Tab 切走不丢，进程退出清空（音源文件持久化在私有目录）。 */
 internal object MusicState {
     // 懒初始化：静态初始化不碰 Dispatchers.Main，避免首触 clinit 失败把类标记 erroneous
     val scope: CoroutineScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
     var sources by mutableStateOf<List<LxSourceFile>>(emptyList())
+    var importingSources by mutableStateOf(false)
     var currentSourceId by mutableStateOf<String?>(null)
     var quality by mutableStateOf("flac")
     var keyword by mutableStateOf("")
@@ -814,6 +818,11 @@ internal object MusicState {
             status = "脚本是空的"
             return
         }
+        if (importingSources) {
+            status = "音源正在导入，等这一批完成再导入"
+            return
+        }
+        importingSources = true
         status = "导入中，验证音源…"
         scope.launch {
             try {
@@ -831,8 +840,113 @@ internal object MusicState {
                 done()
             } catch (e: Exception) {
                 status = "导入了但音源没跑起来：${e.message}"
+            } finally {
+                importingSources = false
             }
         }
+    }
+
+    /** 批量导入：一次多选文件，逐个读入并验证；重复跳过，单个坏文件不影响其他文件。 */
+    fun importFiles(context: Context, uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        if (importingSources) {
+            status = "音源正在导入，等这一批完成再导入"
+            return
+        }
+        importingSources = true
+        val selected = uris.take(100)
+        val skipped = uris.size - selected.size
+        val previousCurrentId = currentSourceId
+        status = "批量导入中，共 ${selected.size} 个…"
+        scope.launch {
+            var success = 0
+            var duplicate = 0
+            var failed = 0
+            var firstSuccessId: String? = null
+            val seenIds = sources.map { it.id }.toMutableSet()
+            try {
+                for ((index, uri) in selected.withIndex()) {
+                    status = "批量导入 ${index + 1}/${selected.size}，验证音源…"
+                    try {
+                        val (fileName, script) = withContext(Dispatchers.IO) {
+                            readImportFile(context, uri)
+                        }
+                        if (script.isBlank()) throw IllegalStateException("文件是空的")
+                        val id = Store.idFor(script)
+                        if (id in seenIds) {
+                            duplicate++
+                            continue
+                        }
+                        val (list, entry) = withContext(Dispatchers.IO) {
+                            Store.add(context, script, "批量文件导入 · $fileName")
+                        }
+                        sources = list
+                        seenIds.add(entry.id)
+                        // 独立运行时逐个验证，不切换正在使用的当前音源
+                        val rt = LxRuntime(context, script)
+                        try {
+                            rt.start()
+                            val platforms = rt.awaitInited()
+                            sources = withContext(Dispatchers.IO) {
+                                Store.updatePlatforms(context, entry.id, platforms)
+                            }
+                        } finally {
+                            rt.close()
+                        }
+                        success++
+                        if (firstSuccessId == null) firstSuccessId = entry.id
+                    } catch (e: Exception) {
+                        failed++
+                    }
+                }
+                val targetId = previousCurrentId?.takeIf { id -> sources.any { it.id == id } }
+                    ?: firstSuccessId
+                    ?: sources.firstOrNull()?.id
+                if (targetId != null && targetId != currentSourceId) {
+                    selectSource(context, targetId)
+                }
+                showTransientStatus(
+                    buildString {
+                        append("批量导入完成：成功 $success 个")
+                        if (duplicate > 0) append("，重复跳过 $duplicate 个")
+                        if (failed > 0) append("，失败 $failed 个")
+                        if (skipped > 0) append("，超过100个未导入 $skipped 个")
+                    },
+                    7000L,
+                )
+            } finally {
+                importingSources = false
+            }
+        }
+    }
+
+    private fun readImportFile(context: Context, uri: Uri): Pair<String, String> {
+        val fileName = runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')
+            ?: "音源文件"
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("文件读不到内容")
+        val bytes = input.use { stream ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > 8 * 1024 * 1024) {
+                    throw IllegalStateException("文件太大（超过8MB）")
+                }
+                out.write(buffer, 0, read)
+            }
+            out.toByteArray()
+        }
+        return fileName to bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
     }
 
     fun importFromUrl(context: Context, url: String, done: () -> Unit) {
@@ -841,6 +955,11 @@ internal object MusicState {
             status = "填 http/https 开头的音源链接"
             return
         }
+        if (importingSources) {
+            status = "音源正在导入，等这一批完成再导入"
+            return
+        }
+        importingSources = true
         status = "下载音源中…"
         scope.launch {
             try {
@@ -849,8 +968,10 @@ internal object MusicState {
                     if (r.status !in 200..299) throw IllegalStateException("下载失败 HTTP ${r.status}")
                     r.text
                 }
+                importingSources = false
                 importScript(context, script, u, done)
             } catch (e: Exception) {
+                importingSources = false
                 status = "下载失败：${e.message}"
             }
         }
@@ -2008,6 +2129,12 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
             else MusicState.status = "文件读不到内容，换个 .js 文件试试"
         }
     }
+    // 批量文件导入：系统文件选择器里一次勾选多个 .js 音源
+    val batchFileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) MusicState.importFiles(context, uris)
+    }
     Column(
         modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -2102,12 +2229,34 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
         }
         Spacer(Modifier.height(6.dp))
         SectionTitle("导入音源")
-        Button(
-            onClick = { fileLauncher.launch(arrayOf("*/*")) },
-            modifier = Modifier.fillMaxWidth().height(50.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Accent),
-        ) { Text("从文件导入（选 .js 音源）", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Button(
+                onClick = { fileLauncher.launch(arrayOf("*/*")) },
+                enabled = !MusicState.importingSources,
+                modifier = Modifier.weight(1f).height(50.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent),
+            ) { Text("单个导入", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+            Button(
+                onClick = { batchFileLauncher.launch(arrayOf("*/*")) },
+                enabled = !MusicState.importingSources,
+                modifier = Modifier.weight(1f).height(50.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent),
+            ) {
+                Text(
+                    if (MusicState.importingSources) "导入中…" else "批量导入（多选）",
+                    color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        Text(
+            "批量导入可一次多选 .js 音源，重复自动跳过，坏文件不影响其他；已有当前音源不会被换掉。",
+            color = TextGray, fontSize = 12.sp,
+        )
         OutlinedTextField(
             value = url, onValueChange = { url = it },
             label = { Text("音源链接（https://…/xxx.js）") },
@@ -2117,6 +2266,7 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
         )
         Button(
             onClick = { MusicState.importFromUrl(context, url) { url = "" } },
+            enabled = !MusicState.importingSources,
             modifier = Modifier.fillMaxWidth().height(50.dp),
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Accent),
@@ -2130,6 +2280,7 @@ private fun SourcesPane(context: Context, modifier: Modifier) {
         )
         Button(
             onClick = { MusicState.importScript(context, paste, "粘贴导入") { paste = "" } },
+            enabled = !MusicState.importingSources,
             modifier = Modifier.fillMaxWidth().height(50.dp),
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Accent),

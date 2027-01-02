@@ -59,14 +59,19 @@ internal object Store {
     fun script(context: Context, id: String): String? =
         scriptFile(context, id).takeIf { it.isFile }?.readText()
 
-    /** 导入脚本，返回更新后的列表与新条目。同名同内容覆盖。 */
-    fun add(context: Context, script: String, origin: String): Pair<List<LxSourceFile>, LxSourceFile> {
-        val header = parseScriptHeader(script)
+    /** 同内容脚本的稳定 ID，批量导入用它提前识别重复文件。 */
+    fun idFor(script: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(script.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }.take(16)
+        return "src_$digest"
+    }
+
+    /** 导入脚本，返回更新后的列表与新条目。同名同内容覆盖。 */
+    fun add(context: Context, script: String, origin: String): Pair<List<LxSourceFile>, LxSourceFile> {
+        val header = parseScriptHeader(script)
         val entry = LxSourceFile(
-            id = "src_$digest",
+            id = idFor(script),
             name = header["name"]?.ifBlank { null } ?: "未命名音源",
             version = header["version"] ?: "",
             author = header["author"] ?: "",

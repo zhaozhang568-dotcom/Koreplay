@@ -2137,6 +2137,12 @@ fun MobileRoot() {
                                 bottomPadding = (bottomInset ?: (systemBottom + 76.dp)) + 8.dp,
                                 onOpenDetail = { item -> openVodItem(item) },
                                 onEnsureSections = homeVm::ensureSections,
+                                onSearchTitle = { title ->
+                                    searchVm.onInput(title)
+                                    searchVm.search(title, allSources = true)
+                                    navForward = true
+                                    page = Page.Search
+                                },
                             )
 
                             Tab.Settings -> SettingsScreen(

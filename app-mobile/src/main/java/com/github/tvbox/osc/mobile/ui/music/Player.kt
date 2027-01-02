@@ -14,7 +14,14 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player as Media3Player
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.database.StandaloneDatabaseProvider
+import java.io.File
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -35,6 +42,9 @@ internal object Player {
     var preparing: Boolean by mutableStateOf(false); private set
     var durationMs: Int by mutableStateOf(0); private set
     var positionMs: Int by mutableStateOf(0)
+    var bufferedMs: Int by mutableStateOf(0); private set
+    var speed: Float by mutableStateOf(1f); private set
+    private var mediaCache: SimpleCache? = null
 
     var queue: List<Song> = emptyList()
     var queueIndex: Int = -1
@@ -58,8 +68,41 @@ internal object Player {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(30000)
+        val upstreamFactory = DefaultDataSource.Factory(ctx, httpFactory)
+        // 不换内核：仍是原 ExoPlayer，只给网络歌曲加一层媒体缓存；电台直播与本地文件绕过缓存。
+        val cacheFactory = runCatching {
+            val cache = mediaCache ?: SimpleCache(
+                File(ctx.cacheDir, "music-media-cache"),
+                LeastRecentlyUsedCacheEvictor(512L * 1024L * 1024L),
+                StandaloneDatabaseProvider(ctx),
+            ).also { mediaCache = it }
+            CacheDataSource.Factory()
+                .setCache(cache)
+                .setUpstreamDataSourceFactory(upstreamFactory)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        }.getOrNull()
+        val dataSourceFactory = DataSource.Factory {
+            val upstream = upstreamFactory.createDataSource()
+            val cached = cacheFactory?.createDataSource()
+            object : DataSource by upstream {
+                private var active: DataSource = upstream
+                override fun open(dataSpec: DataSpec): Long {
+                    active = if (cached != null && dataSpec.key?.startsWith("music|") == true) cached else upstream
+                    return active.open(dataSpec)
+                }
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                    active.read(buffer, offset, length)
+                override fun getUri() = active.uri
+                override fun getResponseHeaders() = active.responseHeaders
+                override fun close() = active.close()
+                override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) {
+                    upstream.addTransferListener(transferListener)
+                    cached?.addTransferListener(transferListener)
+                }
+            }
+        }
         val player = ExoPlayer.Builder(ctx, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, httpFactory)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -130,6 +173,8 @@ internal object Player {
         playing = false
         positionMs = 0
         durationMs = 0
+        bufferedMs = 0
+        if (song.source == "radio") speed = 1f
         main.post {
             try {
                 val player = ensure() ?: run {
@@ -139,6 +184,7 @@ internal object Player {
                 player.setMediaItem(
                     MediaItem.Builder()
                         .setUri(url)
+                        .setCustomCacheKey(cacheKey(song, url))
                         .setMediaMetadata(
                             MediaMetadata.Builder()
                                 .setTitle(song.name)
@@ -152,6 +198,7 @@ internal object Player {
                         )
                         .build()
                 )
+                player.setPlaybackSpeed(speed)
                 player.prepare()
                 player.play()
                 // 准备超时兜底：链接失效时一直转圈不报错就判失败换档/跳歌
@@ -193,6 +240,31 @@ internal object Player {
         }
     }
 
+    private fun cacheKey(song: Song, url: String): String {
+        if (song.source == "radio" || song.source == "local") return "${song.source}|${song.songmid}"
+        val uri = runCatching { Uri.parse(url) }.getOrNull()
+        val stableUrl = if (uri?.scheme?.startsWith("http") == true) {
+            "${uri.scheme}://${uri.host}${uri.path.orEmpty()}"
+        } else url.substringBefore('?')
+        // 键含稳定地址：换音质/换候选链接不会误吃上一条坏缓存，签名参数变化仍能命中。
+        return "music|${song.source}|${song.songmid}|${song.hash}|$stableUrl"
+    }
+
+    fun setSpeed(value: Float) {
+        speed = if (current?.source == "radio") 1f else value.coerceIn(0.5f, 2f)
+        main.post {
+            runCatching { exo?.setPlaybackSpeed(speed) }
+            onStateChanged?.invoke()
+        }
+    }
+
+    fun seekBy(deltaMs: Int) {
+        if (current?.source == "radio") return
+        val target = (positionMs + deltaMs).coerceAtLeast(0)
+            .let { if (durationMs > 0) it.coerceAtMost(durationMs) else it }
+        seekTo(target)
+    }
+
     fun seekTo(ms: Int) {
         main.post {
             runCatching { exo?.seekTo(ms.toLong()) }
@@ -207,6 +279,7 @@ internal object Player {
         if (preparing) return
         runCatching {
             positionMs = player.currentPosition.coerceAtLeast(0).toInt()
+            bufferedMs = player.bufferedPosition.coerceAtLeast(0).toInt()
             if (durationMs <= 0) durationMs = player.duration.coerceAtLeast(0).toInt()
             playing = player.isPlaying
         }

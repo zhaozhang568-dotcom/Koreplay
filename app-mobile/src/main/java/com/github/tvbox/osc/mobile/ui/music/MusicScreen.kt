@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -2599,9 +2600,14 @@ private fun ImmersivePlayer(context: Context) {
     var showQueue by remember { mutableStateOf(false) }
     var showQuality by remember { mutableStateOf(false) }
     var showTimer by remember { mutableStateOf(false) }
+    var showSpeed by remember { mutableStateOf(false) }
     // 手机返回键回音乐主页（先关队列抽屉），不再跳回软件主页
     BackHandler {
-        if (showQueue) showQueue = false else MusicState.showPlayer = false
+        when {
+            showQueue -> showQueue = false
+            showQuality || showTimer || showSpeed -> { showQuality = false; showTimer = false; showSpeed = false }
+            else -> MusicState.showPlayer = false
+        }
     }
     val lines = remember(MusicState.lyric) { parseLrc(MusicState.lyric) }
     // 歌词校准：每首歌单独记偏移，正数=高亮延后（歌词比唱的快时调大）
@@ -2865,6 +2871,17 @@ private fun ImmersivePlayer(context: Context) {
                 } else {
                     Text(fmtTime(Player.positionMs), color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,
                         modifier = Modifier.weight(1f))
+                    Text("-15s", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f))
+                            .clickable { Player.seekBy(-15_000) }.padding(horizontal = 8.dp, vertical = 4.dp))
+                    val cachePct = if (Player.durationMs > 0)
+                        (Player.bufferedMs * 100 / Player.durationMs).coerceIn(0, 100) else 0
+                    Text("缓存$cachePct%", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 4.dp))
+                    Text("+15s", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f))
+                            .clickable { Player.seekBy(15_000) }.padding(horizontal = 8.dp, vertical = 4.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(fmtTime(Player.durationMs), color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp)
                 }
             }
@@ -2899,7 +2916,7 @@ private fun ImmersivePlayer(context: Context) {
                 Icon(Icons.Rounded.SkipNext, "下一首", tint = Color.White,
                     modifier = Modifier.size(40.dp).clickable { MusicState.playRelative(context, 1) }.padding(2.dp))
                 Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.QueueMusic, "播放队列", tint = Color.White,
+                    Icon(Icons.Rounded.QueueMusic, "节目单", tint = Color.White,
                         modifier = Modifier.size(28.dp).clickable { showQueue = true }.padding(2.dp))
                     if (Player.queue.isNotEmpty()) {
                         Text(Player.queue.size.toString(), color = Color.White, fontSize = 11.sp,
@@ -2937,6 +2954,7 @@ private fun ImmersivePlayer(context: Context) {
                 }
                 PlayerAction(Icons.Rounded.HighQuality, "音质", Color.White) { showQuality = true }
                 PlayerAction(Icons.Rounded.Timer, if (MusicState.sleepMinutes > 0) "定时${MusicState.sleepMinutes}分" else "定时", Color.White) { showTimer = true }
+                PlayerAction(Icons.Rounded.Speed, "倍速${if (Player.speed == 1f) "" else Player.speed.toString().removeSuffix(".0") + "x"}", Color.White) { showSpeed = true }
                 PlayerAction(Icons.Rounded.SwapHoriz, "切源", Color.White) {
                     val list = MusicState.sources
                     if (list.size > 1) {
@@ -2949,15 +2967,19 @@ private fun ImmersivePlayer(context: Context) {
             }
             Spacer(Modifier.height(14.dp))
         }
-        if (showQuality || showTimer) {
+        if (showQuality || showTimer || showSpeed) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
-                .clickable { showQuality = false; showTimer = false }) {
+                .clickable { showQuality = false; showTimer = false; showSpeed = false }) {
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(CardBg)
                     .clickable(enabled = false) {}
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (showQuality) "选择音质（选完按新音质重播当前歌）" else "定时关闭",
+                    Text(when {
+                        showQuality -> "选择音质（选完按新音质重播当前歌）"
+                        showSpeed -> "播放倍速"
+                        else -> "定时关闭"
+                    },
                         color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     if (showQuality) {
                         for ((q, label) in listOf("auto" to "自动（最高优先）", "flac" to "无损 FLAC", "320k" to "320k", "128k" to "128k")) {
@@ -2967,6 +2989,16 @@ private fun ImmersivePlayer(context: Context) {
                                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                     .background(if (on) Accent.copy(alpha = 0.18f) else Color.Transparent)
                                     .clickable { MusicState.setQuality(context, q); showQuality = false; MusicState.replayCurrent(context) }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp))
+                        }
+                    } else if (showSpeed) {
+                        for (speed in listOf(0.75f, 1f, 1.25f, 1.5f, 2f)) {
+                            val on = Player.speed == speed
+                            Text((if (on) "● " else "○ ") + speed.toString().removeSuffix(".0") + "x",
+                                color = if (on) Accent else Color.White, fontSize = 16.sp,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                    .background(if (on) Accent.copy(alpha = 0.18f) else Color.Transparent)
+                                    .clickable { Player.setSpeed(speed); showSpeed = false }
                                     .padding(horizontal = 14.dp, vertical = 12.dp))
                         }
                     } else {
@@ -2995,7 +3027,7 @@ private fun ImmersivePlayer(context: Context) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.QueueMusic, null, tint = Color.White, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (current.source == "radio") "电台列表 ${Player.queue.size} 台" else "播放队列 ${Player.queue.size} 首", color = Color.White, fontSize = 17.sp,
+                        Text(if (current.source == "radio") "电台节目单 ${Player.queue.size} 台" else "节目单 ${Player.queue.size} 首", color = Color.White, fontSize = 17.sp,
                             fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Text("✕", color = Color.White.copy(alpha = 0.65f), fontSize = 18.sp,
                             modifier = Modifier.clickable { showQueue = false }.padding(6.dp))
@@ -3037,7 +3069,7 @@ private fun ImmersivePlayer(context: Context) {
 private fun PlayerAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, click: () -> Unit,
 ) {
-    Column(Modifier.width(60.dp).clickable { click() }.padding(vertical = 4.dp),
+    Column(Modifier.width(52.dp).clickable { click() }.padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, label, tint = tint, modifier = Modifier.size(28.dp))
         Spacer(Modifier.height(5.dp))

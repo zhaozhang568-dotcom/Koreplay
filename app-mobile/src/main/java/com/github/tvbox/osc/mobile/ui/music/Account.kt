@@ -850,7 +850,7 @@ internal object Account {
                             (item.optJSONObject("trans_param")?.optString("union_cover") ?: "")
                                 .replace("{size}", "240")
                         },
-                    hash = hash,
+                    hash = hash, isVip = item.optInt("pay_type") == 3,
                 ),
             )
         }
@@ -943,6 +943,10 @@ internal object Account {
                                 intervalSec = (node.optLong("duration") / 1000).toInt()
                                     .takeIf { it > 0 } ?: node.optInt("duration"),
                                 img = cover,
+                                isVip = node.optJSONObject("qishui_label_info")
+                                    ?.optBoolean("only_vip_playable") == true ||
+                                    node.optJSONObject("label_info")
+                                        ?.optBoolean("only_vip_playable") == true,
                             ),
                         )
                     }

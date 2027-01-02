@@ -16,6 +16,8 @@ internal data class Song(
     val hash: String = "",
     val copyrightId: String = "",
     val lrcUrl: String = "",
+    /** 平台字段明确标示 VIP 才为 true，无字段不乱标。 */
+    val isVip: Boolean = false,
 ) {
     val intervalText: String
         get() = if (intervalSec > 0) "%d:%02d".format(intervalSec / 60, intervalSec % 60) else ""

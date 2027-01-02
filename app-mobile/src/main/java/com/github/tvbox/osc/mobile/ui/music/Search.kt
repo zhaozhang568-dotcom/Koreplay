@@ -53,6 +53,7 @@ internal object Search {
                     albumId = field("ALBUMID"),
                     intervalSec = field("DURATION").toIntOrNull() ?: 0,
                     img = if (picShort.isNotBlank()) "https://img1.kuwo.cn/star/albumcover/$picShort" else "",
+                    isVip = Regex("'feeType':\\{'album':'[^']*','bookvip':'[^']*','song':'[^']*','vip':'(1)'").containsMatchIn(item),
                 )
             )
         }
@@ -124,6 +125,7 @@ internal object Search {
                     albumId = album?.optLong("id")?.toString() ?: "",
                     intervalSec = (item.optLong("duration") / 1000).toInt(),
                     img = album?.optString("picUrl") ?: "",
+                    isVip = item.optInt("fee") == 1,
                 )
             )
         }
@@ -207,7 +209,8 @@ internal object Search {
                 intervalSec = item.optString("duration").toIntOrNull() ?: 0,
                 img = item.optString("albumpic").ifBlank {
                     "https://artistpicserver.kuwo.cn/pic.web?corp=kuwo&type=rid_pic&pictype=500&size=500&rid=$id"
-                }))
+                },
+                isVip = item.optJSONObject("payInfo")?.optJSONObject("feeType")?.optString("vip") == "1"))
         }
         return songs
     }
@@ -280,7 +283,8 @@ internal object Search {
                 albumName = cleanText(album?.optString("name") ?: ""),
                 albumId = albumMid, intervalSec = item.optInt("interval"),
                 img = if (albumMid.isNotBlank())
-                    "https://y.gtimg.cn/music/photo_new/T002R300x300M000$albumMid.jpg" else ""))
+                    "https://y.gtimg.cn/music/photo_new/T002R300x300M000$albumMid.jpg" else "",
+                isVip = item.optJSONObject("pay")?.optInt("payplay") == 1))
         }
         return songs
     }
@@ -322,7 +326,7 @@ internal object Search {
                 albumId = item.optString("album_id"), intervalSec = item.optInt("duration"),
                 img = (item.optJSONObject("trans_param")?.optString("union_cover") ?: "")
                     .replace("{size}", "240"),
-                hash = hash))
+                hash = hash, isVip = item.optInt("pay_type") == 3))
         }
         return songs
     }
@@ -356,6 +360,7 @@ internal object Search {
                     intervalSec = item.optString("duration").toIntOrNull()
                         ?: item.optInt("song_duration"),
                     img = "https://artistpicserver.kuwo.cn/pic.web?corp=kuwo&type=rid_pic&pictype=500&size=500&rid=$id",
+                    isVip = item.optJSONObject("payInfo")?.optJSONObject("feeType")?.optString("vip") == "1",
                 )
             )
         }
@@ -394,6 +399,7 @@ internal object Search {
                     intervalSec = data.optInt("interval"),
                     img = if (albumMid.isNotBlank())
                         "https://y.gtimg.cn/music/photo_new/T002R300x300M000$albumMid.jpg" else "",
+                    isVip = data.optJSONObject("pay")?.optInt("payplay") == 1,
                 )
             )
         }
@@ -431,6 +437,7 @@ internal object Search {
                     albumId = album?.optLong("id")?.toString() ?: "",
                     intervalSec = (item.optLong("duration") / 1000).toInt(),
                     img = album?.optString("picUrl") ?: "",
+                    isVip = item.optInt("fee") == 1,
                 )
             )
         }
@@ -462,7 +469,7 @@ internal object Search {
                     intervalSec = item.optInt("duration"),
                     img = (item.optJSONObject("trans_param")?.optString("union_cover") ?: "")
                         .replace("{size}", "240"),
-                    hash = hash,
+                    hash = hash, isVip = item.optInt("pay_type") == 3,
                 )
             )
         }
@@ -498,7 +505,7 @@ internal object Search {
                     albumId = item.optString("album_id"),
                     intervalSec = item.optInt("duration"),
                     img = avatar.replace("{size}", "240"),
-                    hash = hash,
+                    hash = hash, isVip = item.optInt("pay_type") == 3,
                 )
             )
         }
@@ -526,6 +533,7 @@ internal object Search {
                     singer = cleanText(item.optJSONObject("author_info")?.optString("name") ?: ""),
                     intervalSec = item.optInt("duration"),
                     img = item.optString("cover_url"),
+                    isVip = item.optJSONObject("qishui_label_info")?.optBoolean("only_vip_playable") == true,
                 )
             )
         }
@@ -616,6 +624,7 @@ internal object Search {
                     albumId = item.optString("albumId"),
                     img = img,
                     copyrightId = item.optString("copyrightId"),
+                    isVip = item.optString("vipFlag") == "1",
                 )
             )
         }

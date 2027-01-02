@@ -1611,6 +1611,16 @@ private fun EqualizerBars(playing: Boolean, bars: Int = 40, heightDp: Int = 38) 
 }
 
 @Composable
+private fun VipBadge() {
+    Text(
+        "VIP", color = Color(0xFF3A2A00), fontSize = 10.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.clip(RoundedCornerShape(5.dp))
+            .background(Brush.horizontalGradient(listOf(Color(0xFFFFD76A), Color(0xFFF0A92E))))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    )
+}
+
+@Composable
 private fun SongRow(song: Song, playing: Boolean, rank: Int = 0, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onClick() }
@@ -1636,12 +1646,15 @@ private fun SongRow(song: Song, playing: Boolean, rank: Int = 0, onClick: () -> 
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(2.dp))
-            Text(
-                listOf(song.singer, song.albumName).filter { it.isNotBlank() }
-                    .joinToString(" · "),
-                color = TextGray, fontSize = 13.sp, maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    listOf(song.singer, song.albumName).filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                    color = TextGray, fontSize = 13.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                if (song.isVip) { Spacer(Modifier.width(6.dp)); VipBadge() }
+            }
         }
         if (playing) {
             Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Accent,
@@ -1924,8 +1937,12 @@ private fun PlayerBar(context: Context) {
         Column(Modifier.weight(1f)) {
             Text(current.name, color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(current.singer, color = Accent, fontSize = 14.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(current.singer, color = Accent, fontSize = 14.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
+                if (current.isVip) { Spacer(Modifier.width(6.dp)); VipBadge() }
+            }
         }
         Box(Modifier.width(54.dp)) { EqualizerBars(playing = Player.playing, bars = 12, heightDp = 26) }
         Spacer(Modifier.width(10.dp))
@@ -2090,6 +2107,7 @@ private fun ImmersivePlayer(context: Context) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(current.singer, color = Color.White.copy(alpha = 0.65f), fontSize = 15.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (current.isVip) VipBadge()
                             val platName = if (current.source == "radio") "电台直播" else Search.platforms.firstOrNull { it.first == current.source }?.second ?: ""
                             if (platName.isNotBlank()) Text(platName, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp,
                                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(FieldBg)
@@ -2415,8 +2433,12 @@ private fun ImmersivePlayer(context: Context) {
                                     Text(song.name, color = if (on) Accent else TextMain, fontSize = 15.sp,
                                         fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(song.singer, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(song.singer, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false))
+                                        if (song.isVip) { Spacer(Modifier.width(6.dp)); VipBadge() }
+                                    }
                                 }
                                 if (on) Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     null, tint = Accent, modifier = Modifier.size(24.dp))

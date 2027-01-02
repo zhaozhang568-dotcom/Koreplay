@@ -113,7 +113,7 @@ internal object Store {
                 Song(o.optString("source"), o.optString("songmid"), o.optString("name"),
                     o.optString("singer"), o.optString("albumName"), o.optString("albumId"),
                     o.optInt("intervalSec"), o.optString("img"), o.optString("hash"),
-                    o.optString("copyrightId"), o.optString("lrcUrl"))
+                    o.optString("copyrightId"), o.optString("lrcUrl"), o.optBoolean("isVip"))
             }.filter { it.songmid.isNotBlank() && it.name.isNotBlank() }
         } catch (e: Exception) { emptyList() }
     }
@@ -122,7 +122,7 @@ internal object Store {
         list.forEach { arr.put(JSONObject().put("source", it.source).put("songmid", it.songmid)
             .put("name", it.name).put("singer", it.singer).put("albumName", it.albumName)
             .put("albumId", it.albumId).put("intervalSec", it.intervalSec).put("img", it.img).put("hash", it.hash)
-            .put("copyrightId", it.copyrightId).put("lrcUrl", it.lrcUrl)) }
+            .put("copyrightId", it.copyrightId).put("lrcUrl", it.lrcUrl).put("isVip", it.isVip)) }
         prefs(context).edit().putString("favorites", arr.toString()).apply()
     }
 }

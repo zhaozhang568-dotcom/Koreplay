@@ -1250,18 +1250,45 @@ private fun FavPane(context: Context, modifier: Modifier) {
 private fun LocalPane(context: Context, modifier: Modifier, goTab: (Int) -> Unit) {
     var localSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var localMsg by remember { mutableStateOf("") }
-    fun scanLocal() {
+    // 下载与本地隔离：download 只读影视车专门目录 Music/Yingshiche，other 只读其他本地音乐，两边不混
+    var localMode by remember { mutableStateOf("download") }
+    var pendingMode by remember { mutableStateOf("download") }
+    fun scanLocal(mode: String) {
         val list = mutableListOf<Song>()
         runCatching {
             val uri = android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            val proj = arrayOf(android.provider.MediaStore.Audio.Media._ID,
+            val sdk29 = android.os.Build.VERSION.SDK_INT >= 29
+            val proj = if (sdk29) arrayOf(android.provider.MediaStore.Audio.Media._ID,
                 android.provider.MediaStore.Audio.Media.TITLE,
                 android.provider.MediaStore.Audio.Media.ARTIST,
-                android.provider.MediaStore.Audio.Media.DURATION)
-            context.contentResolver.query(uri, proj,
-                android.provider.MediaStore.Audio.Media.IS_MUSIC + "!=0", null,
+                android.provider.MediaStore.Audio.Media.DURATION,
+                android.provider.MediaStore.Audio.Media.RELATIVE_PATH)
+            else arrayOf(android.provider.MediaStore.Audio.Media._ID,
+                android.provider.MediaStore.Audio.Media.TITLE,
+                android.provider.MediaStore.Audio.Media.ARTIST,
+                android.provider.MediaStore.Audio.Media.DURATION,
+                android.provider.MediaStore.Audio.Media.DATA)
+            val selection: String
+            val args: Array<String>?
+            if (sdk29) {
+                selection = if (mode == "download")
+                    android.provider.MediaStore.Audio.Media.RELATIVE_PATH + "=?"
+                else android.provider.MediaStore.Audio.Media.IS_MUSIC + "!=0 AND (" +
+                    android.provider.MediaStore.Audio.Media.RELATIVE_PATH + " IS NULL OR " +
+                    android.provider.MediaStore.Audio.Media.RELATIVE_PATH + "!=?)"
+                args = arrayOf("Music/Yingshiche/")
+            } else {
+                selection = android.provider.MediaStore.Audio.Media.IS_MUSIC + "!=0"
+                args = null
+            }
+            context.contentResolver.query(uri, proj, selection, args,
                 android.provider.MediaStore.Audio.Media.TITLE + " ASC")?.use { c ->
                 while (c.moveToNext()) {
+                    if (!sdk29) {
+                        val path = c.getString(4).orEmpty().replace('\\', '/')
+                        val inDownloadDir = path.contains("/Music/Yingshiche/")
+                        if ((mode == "download") != inDownloadDir) continue
+                    }
                     val id = c.getLong(0)
                     list.add(Song(source = "local",
                         songmid = android.content.ContentUris.withAppendedId(uri, id).toString(),
@@ -1270,13 +1297,52 @@ private fun LocalPane(context: Context, modifier: Modifier, goTab: (Int) -> Unit
                         intervalSec = ((c.getLong(3)) / 1000).toInt()))
                 }
             }
+            // Android 9 及以下写不进公共目录时下载落在应用外部目录，下载区一并扫到、按歌名去重
+            if (mode == "download") {
+                val seen = list.map { it.name.lowercase() }.toMutableSet()
+                val fallbackDir = java.io.File(
+                    context.getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC), "Yingshiche")
+                fallbackDir.listFiles()?.filter {
+                    it.isFile && it.extension.lowercase() in setOf("flac", "mp3", "m4a", "ogg", "wav", "aac")
+                }?.sortedBy { it.name }?.forEach { f ->
+                    val base = f.nameWithoutExtension
+                    val title = base.substringAfter(" - ", base)
+                    if (seen.add(title.lowercase())) {
+                        list.add(Song(source = "local", songmid = f.absolutePath,
+                            name = title,
+                            singer = base.substringBefore(" - ", "未知歌手"),
+                            intervalSec = 0))
+                    }
+                }
+            }
         }
         localSongs = list
-        localMsg = if (list.isEmpty()) "没扫到本地音乐" else "本地音乐 ${list.size} 首"
+        localMsg = if (mode == "download")
+            if (list.isEmpty()) "下载目录 Music/Yingshiche 还没有歌" else "影视车下载 ${list.size} 首 · Music/Yingshiche"
+        else if (list.isEmpty()) "没扫到其他本地音乐" else "其他本地音乐 ${list.size} 首"
     }
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) scanLocal() else localMsg = "没给音乐权限，读不了本地音乐"
+        if (granted) scanLocal(pendingMode) else localMsg = "没给音乐权限，读不了本地音乐"
+    }
+    fun requestScan(mode: String) {
+        localMode = mode
+        val perm = if (android.os.Build.VERSION.SDK_INT >= 33)
+            android.Manifest.permission.READ_MEDIA_AUDIO
+        else android.Manifest.permission.READ_EXTERNAL_STORAGE
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, perm) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) scanLocal(mode)
+        else { pendingMode = mode; permLauncher.launch(perm) }
+    }
+    // 进本地页默认打开下载专门目录；刚下完一首回来也自动刷新下载区
+    LaunchedEffect(MusicState.downloadedNames) {
+        if (localMode == "download") {
+            val perm = if (android.os.Build.VERSION.SDK_INT >= 33)
+                android.Manifest.permission.READ_MEDIA_AUDIO
+            else android.Manifest.permission.READ_EXTERNAL_STORAGE
+            if (androidx.core.content.ContextCompat.checkSelfPermission(context, perm) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED) scanLocal("download")
+        }
     }
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1293,27 +1359,37 @@ private fun LocalPane(context: Context, modifier: Modifier, goTab: (Int) -> Unit
             Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(CardBg).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("本地音乐", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(if (localMsg.isBlank()) "读取手机里的音乐" else localMsg,
+                Text(if (localMsg.isBlank()) "下载单独放 Music/Yingshiche，不跟其他本地混" else localMsg,
                     color = TextGray, fontSize = 13.sp, maxLines = 2)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("download" to "影视车下载", "other" to "其他本地").forEach { (mode, label) ->
+                        Text(label,
+                            color = if (localMode == mode) Color.White else TextGray,
+                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                                .background(if (localMode == mode) Accent else Color.Transparent)
+                                .clickable { requestScan(mode) }
+                                .padding(horizontal = 10.dp, vertical = 4.dp))
+                    }
+                }
                 Spacer(Modifier.weight(1f))
-                Text("读取本地音乐", color = Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable {
-                        val perm = if (android.os.Build.VERSION.SDK_INT >= 33)
-                            android.Manifest.permission.READ_MEDIA_AUDIO
-                        else android.Manifest.permission.READ_EXTERNAL_STORAGE
-                        if (androidx.core.content.ContextCompat.checkSelfPermission(context, perm) ==
-                            android.content.pm.PackageManager.PERMISSION_GRANTED) scanLocal()
-                        else permLauncher.launch(perm)
-                    }.padding(vertical = 4.dp))
+                Text(if (localMode == "download") "读取下载目录" else "读取本地音乐",
+                    color = Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { requestScan(localMode) }.padding(vertical = 4.dp))
             }
         }
         if (localSongs.isNotEmpty()) {
-            Text("本地音乐", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(if (localMode == "download") "影视车下载" else "其他本地音乐",
+                color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Column(Modifier.clip(RoundedCornerShape(20.dp)).background(CardBg)) {
                 localSongs.forEachIndexed { index, song ->
                     SongRow(song, playing = Player.current == song) { MusicState.playAt(context, localSongs, index) }
                 }
             }
+        } else if (localMsg.isNotBlank()) {
+            Text(if (localMode == "download") "还没下载的歌，去榜单点收藏下边的下载按钮，下好就单独出现在这里"
+                else "其他本地音乐没扫到，影视车下载的歌在「影视车下载」里",
+                color = TextGray, fontSize = 14.sp)
         }
         Text("播放队列", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         if (Player.queue.isEmpty()) Text("暂无队列，先去推荐里点一首", color = TextGray, fontSize = 14.sp)
@@ -1325,7 +1401,6 @@ private fun LocalPane(context: Context, modifier: Modifier, goTab: (Int) -> Unit
         Spacer(Modifier.height(20.dp))
     }
 }
-
 @Composable
 private fun SearchOnlyPane(context: Context, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {

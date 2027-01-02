@@ -815,7 +815,7 @@ private fun sphereBasePoint(index: Int, count: Int): SphereVec {
 @Composable
 private fun PosterWall(cards: List<WallCard>, square: Boolean, onCardClick: (WallCard) -> Unit) {
     if (cards.isEmpty()) return
-    val wallCards = remember(cards) { cards.take(72) }
+    val wallCards = remember(cards) { cards.take(36) }
     var quat by remember {
         mutableStateOf(
             SphereQuat.axisAngle(0f, 1f, 0f, -0.14f) *
@@ -837,17 +837,17 @@ private fun PosterWall(cards: List<WallCard>, square: Boolean, onCardClick: (Wal
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
-        val radius = minOf(widthPx * 0.52f, heightPx * 0.46f)
-        val baseW = widthPx / 6.4f
+        val radius = minOf(widthPx * 0.68f, heightPx * 0.52f)
+        val baseW = widthPx / 6.9f
         val projected = wallCards.mapIndexed { index, card ->
             val p = quat.rotate(sphereBasePoint(index, wallCards.size))
             Triple(card, p, index)
         }.filter { it.second.z > -0.05f }
             .sortedBy { it.second.z }
         projected.forEach { (card, p, _) ->
-            val persp = 1f / (1f - p.z * 0.52f)
+            val persp = 1f / (1f - p.z * 0.44f)
             val depth = ((p.z + 1f) / 2f).coerceIn(0f, 1f)
-            val depthScale = 0.48f + 0.62f * depth * depth
+            val depthScale = 0.54f + 0.52f * depth * depth
             val cardW = baseW * persp * depthScale
             val cardH = if (square) cardW else cardW * 1.38f
             val cx = widthPx / 2f + p.x * radius * persp

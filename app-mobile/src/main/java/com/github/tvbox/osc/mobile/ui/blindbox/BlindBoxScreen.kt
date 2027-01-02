@@ -298,8 +298,9 @@ return emptyList()
 * 盲盒双页：第一页盲盒电影（TMDB 热门+首页推荐海报墙倾斜漂移、HOT 排名卡片、
 * 点海报进详情/搜索、加速随机停一部），第二页盲盒音乐（热门封面墙同款卡片、
 * 随机开歌、点封面切歌、上一首/下一首按钮切歌）。
-* 切页只点顶部电影/音乐，墙面不做滑动切页/切歌，防误触。
-* 入口默认收在底栏「更多」里；每日开启次数有限，顶部小卡显示今日剩余。
+* 切页只点顶部切换，墙面不做滑动切页/切歌，防误触。
+* 入口在推荐页顶部（推荐/电影盲盒/音乐盲盒），底栏不再单独占入口；
+* 每日开启次数有限，顶部小卡显示今日剩余。
 */
 @Composable
 internal fun BlindBoxScreen(
@@ -308,9 +309,12 @@ bottomPadding: Dp,
 onOpenDetail: (VodItem) -> Unit,
 onEnsureSections: () -> Unit,
 onSearchTitle: (String) -> Unit = {},
+embeddedPage: Int? = null,
 ) {
 val context = LocalContext.current
-var page by remember { mutableIntStateOf(0)}
+var page by remember { mutableIntStateOf(embeddedPage ?: 0)}
+// 嵌入推荐页时由顶部三切换驱动电影/音乐，只点切换不滑动
+LaunchedEffect(embeddedPage) { if (embeddedPage != null) page = embeddedPage }
 var remaining by remember { mutableIntStateOf(remainingToday(context))}
 var mood by remember { mutableStateOf(Moods.first())}
 var status by remember { mutableStateOf<String?>(null)}
@@ -493,7 +497,13 @@ playSongAt(Math.floorMod((if (musicIndex < 0) 0 else musicIndex) + delta, songs.
 }
 
 Column(
-Modifier.fillMaxSize().background(Bg).statusBarsPadding()
+Modifier.fillMaxSize().background(Bg)
+// 嵌入推荐页时盖住下层推荐列表，空白处也吃掉触摸不误滚
+.then(if (embeddedPage != null) Modifier.clickable(
+interactionSource = androidx.compose.foundation.interaction.MutableInteractionSource(),
+indication = null,
+) {} else Modifier)
+.then(if (embeddedPage == null) Modifier.statusBarsPadding() else Modifier.padding(top = 64.dp))
 .padding(horizontal = 16.dp).padding(bottom = bottomPadding),
 ) {
 // 顶部小盲盒卡片：电影/音乐只点这里切换，不滑动切页
@@ -509,7 +519,7 @@ Column(Modifier.weight(1f)) {
 Text("开启未知", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
 Text("今日剩余 $remaining 次 · 心情选影，随机开歌", color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp)
 }
-Row(
+if (embeddedPage == null) Row(
 Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.25f)).padding(3.dp),
 ) {
 listOf("电影", "音乐").forEachIndexed { index, label ->

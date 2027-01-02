@@ -43,6 +43,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -67,6 +68,10 @@ import com.github.tvbox.osc.mobile.ui.adaptive.tabContentPadding
 import com.github.tvbox.osc.mobile.ui.adaptive.windowLayout
 import com.github.tvbox.osc.mobile.ui.theme.SystemBarIconClaim
 import com.github.tvbox.osc.mobile.ui.theme.LocalThemeConfig
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.github.tvbox.osc.mobile.data.HomeViewModel
+import com.github.tvbox.osc.mobile.extension.LocalExtensionNavigator
+import com.github.tvbox.osc.mobile.ui.blindbox.BlindBoxScreen
 import kotlinx.coroutines.launch
 
 private fun openMatched(item: RecommendItem, onOpenTmdbDetail: (Int, Boolean) -> Unit) {
@@ -111,6 +116,12 @@ fun RecommendScreen(
     LaunchedEffect(Unit) { vm.loadAll() }
 
     var activeShelf by remember { mutableStateOf<Pair<ShelfDef, String?>?>(null) }
+    // 顶部三切换：0 推荐（默认）/ 1 电影盲盒 / 2 音乐盲盒，只点切换不滑动，底栏不再多一个盲盒入口
+    var topPage by remember { mutableIntStateOf(0) }
+    BackHandler(enabled = topPage != 0 && activeShelf == null) { topPage = 0 }
+    val navigator = LocalExtensionNavigator.current
+    val homeVm: HomeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val homeState by homeVm.state.collectAsStateWithLifecycle()
     val setAppNavigationHidden = LocalSetAppNavigationHidden.current
     LaunchedEffect(activeShelf != null, setAppNavigationHidden) {
         setAppNavigationHidden(activeShelf != null)
@@ -171,7 +182,7 @@ fun RecommendScreen(
                             .fillMaxSize()
                             .tabContentPadding(),
                         contentPadding = PaddingValues(
-                            top = statusTop + (if (landscape) 10.dp else 12.dp),
+                            top = statusTop + 58.dp,
                             bottom = bottomNavClearance(106.dp + bottomInset.calculateBottomPadding()),
                         ),
                     ) {
@@ -308,6 +319,48 @@ fun RecommendScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            if (topPage != 0) {
+                BlindBoxScreen(
+                    homeState = homeState,
+                    bottomPadding = bottomNavClearance(20.dp + bottomInset.calculateBottomPadding()),
+                    onOpenDetail = { item -> navigator.openVod(item.sourceKey, item.id, item.name, item.pic) },
+                    onEnsureSections = homeVm::ensureSections,
+                    onSearchTitle = onOpenSearch,
+                    embeddedPage = topPage - 1,
+                )
+            }
+
+            // 顶部三切换：默认推荐，点电影盲盒/音乐盲盒进盲盒双墙（只点不滑防误触）
+            if (activeShelf == null) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = statusTop + 8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(c.surface.copy(alpha = 0.92f))
+                        .border(0.6.dp, c.hairline, RoundedCornerShape(50))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    listOf("推荐", "电影盲盒", "音乐盲盒").forEachIndexed { index, label ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (topPage == index) c.gold else androidx.compose.ui.graphics.Color.Transparent)
+                                .clickable { topPage = index }
+                                .padding(horizontal = 16.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                label,
+                                color = if (topPage == index) androidx.compose.ui.graphics.Color.White else c.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
                 }

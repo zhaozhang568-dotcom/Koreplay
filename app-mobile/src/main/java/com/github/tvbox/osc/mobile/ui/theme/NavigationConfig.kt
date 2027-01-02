@@ -93,8 +93,8 @@ data class NavigationConfig(
     val optionalItems: Set<String> = emptySet(),
     val order: List<String> = emptyList(),
     val hidden: Set<String> = emptySet(),
-    /** 盲盒默认收进底栏「更多」；用户在导航设置里移出后靠标记记住，不再塞回去 */
-    val overflow: Set<String> = setOf("blindBox"),
+    /** 收进底栏「更多」的入口；盲盒已并入推荐页顶部，旧配置里的 blindBox 在 normalize 时清掉 */
+    val overflow: Set<String> = emptySet(),
     val blindBoxOverflowInitialized: Boolean = false,
     val itemOverrides: Map<String, NavItemOverride> = emptyMap(),
     /** Empty follows the existing startup choice. "last" restores the last available tab. */
@@ -164,8 +164,8 @@ private fun NavColors.normalized(): NavColors = copy(
 fun normalizeNavigation(config: NavigationConfig): NavigationConfig {
     fun keys(values: Iterable<String>): List<String> = values.asSequence()
         .mapNotNull(::navigationKey).distinct().take(MAX_NAVIGATION_ITEMS).toList()
-    val hidden = keys(config.hidden).filterNot { it == "home" || it == "settings" }.toSet()
-    val overflow = keys(config.overflow).filterNot { it == "home" || it in hidden }.toSet()
+    val hidden = keys(config.hidden).filterNot { it == "home" || it == "settings" || it == "blindBox" }.toSet()
+    val overflow = keys(config.overflow).filterNot { it == "home" || it == "blindBox" || it in hidden }.toSet()
     val defaults = NavigationConfig()
     return config.copy(
         heightDp = config.heightDp.coerceIn(48, 96),
@@ -189,10 +189,10 @@ fun normalizeNavigation(config: NavigationConfig): NavigationConfig {
         indicatorOpacity = config.indicatorOpacity.unitOr(defaults.indicatorOpacity),
         indicatorInsetDp = config.indicatorInsetDp.coerceIn(0, 16),
         indicatorBorder = config.indicatorBorder.takeIf { it.isFinite() }?.coerceIn(0f, 4f) ?: defaults.indicatorBorder,
-        optionalItems = keys(config.optionalItems).toSet(),
-        order = keys(config.order),
+        optionalItems = keys(config.optionalItems).filterNot { it == "blindBox" }.toSet(),
+        order = keys(config.order).filterNot { it == "blindBox" },
         hidden = hidden,
-        overflow = if (config.blindBoxOverflowInitialized) overflow else overflow + "blindBox",
+        overflow = overflow,
         blindBoxOverflowInitialized = true,
         itemOverrides = config.itemOverrides.entries.asSequence().mapNotNull { (key, value) ->
             navigationKey(key)?.let { id ->
@@ -200,7 +200,7 @@ fun normalizeNavigation(config: NavigationConfig): NavigationConfig {
                 (id to item).takeUnless { item.label.isEmpty() && item.icon.isEmpty() }
             }
         }.distinctBy { it.first }.take(MAX_NAVIGATION_ITEMS).toMap(),
-        startupKey = navigationKey(config.startupKey).orEmpty().let { if (it in hidden) "" else it },
+        startupKey = navigationKey(config.startupKey).orEmpty().let { if (it in hidden || it == "blindBox") "" else it },
     )
 }
 

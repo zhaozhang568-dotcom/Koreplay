@@ -546,17 +546,106 @@ if (songs.size > 1) while (next == musicIndex) next = Random.nextInt(songs.size)
 playSongAt(next)
 }
 
-Column(
+Box(
 Modifier.fillMaxSize().background(Bg)
 // 嵌入推荐页时盖住下层推荐列表，空白处也吃掉触摸不误滚
 .then(if (embeddedPage != null) Modifier.clickable(
 interactionSource = MutableInteractionSource(),
 indication = null,
 ) {} else Modifier)
-.then(if (embeddedPage == null) Modifier.statusBarsPadding() else Modifier.statusBarsPadding().padding(top = 54.dp))
-.padding(horizontal = 16.dp).padding(bottom = bottomPadding),
 ) {
-// 顶部小盲盒卡片：电影/音乐只点这里切换，不滑动切页
+// 球占满全屏，顶栏/开启未知/心情浮在球上层，不压缩球形
+AnimatedContent(
+targetState = page,
+transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(260))},
+label = "blindBoxPage",
+modifier = Modifier.fillMaxSize(),
+) { current ->
+if (current == 0) {
+Box(Modifier.fillMaxSize()) {
+PosterWall(moviePool, square = false, bottomPadding = bottomPadding, onCardClick =::openCard)
+val shown = revealed?: highlight
+if (shown!= null) {
+Column(
+Modifier.align(Alignment.Center).width(190.dp)
+.clip(RoundedCornerShape(20.dp))
+.background(Color.Black.copy(alpha = 0.78f))
+.border(2.dp, if (revealed!= null) Accent2 else Accent, RoundedCornerShape(20.dp))
+.padding(12.dp),
+horizontalAlignment = Alignment.CenterHorizontally,
+) {
+WallImage(shown, Modifier.width(120.dp).height(168.dp).clip(RoundedCornerShape(14.dp)))
+Spacer(Modifier.height(8.dp))
+Text(shown.title, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+maxLines = 1, overflow = TextOverflow.Ellipsis)
+if (shown.meta.isNotBlank()) {
+Text(shown.meta, color = TextSub, fontSize = 11.sp,
+maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+Text(
+if (revealed!= null) "开出来啦，马上打开" else "命运转动中…",
+color = TextSub, fontSize = 12.sp,
+)
+}
+} else if (moviePool.isEmpty()) {
+EmptyWall(
+text = when {
+movieLoading -> "热门海报墙加载中…"
+mood.label == "全部" -> "海报墙暂时没内容"
+else -> "「${mood.label}」心情暂时没匹配到片子"
+},
+loading = movieLoading,
+onRetry = { onEnsureSections(); reloadTick++},
+modifier = Modifier.align(Alignment.Center),
+)
+}
+}
+} else {
+Box(Modifier.fillMaxSize()) {
+PosterWall(songCards, square = true, bottomPadding = bottomPadding, onCardClick = { playSongAt(it.songIndex)})
+val currentSong = Player.current
+if (currentSong!= null && musicIndex >= 0) {
+Column(
+Modifier.align(Alignment.Center).width(210.dp)
+.clip(RoundedCornerShape(20.dp))
+.background(Color.Black.copy(alpha = 0.78f))
+.border(2.dp, Accent, RoundedCornerShape(20.dp))
+.clickable { openMusic()}
+.padding(12.dp),
+horizontalAlignment = Alignment.CenterHorizontally,
+) {
+WallImage(
+WallCard("now", currentSong.name, currentSong.img, "", 0),
+Modifier.size(140.dp).clip(RoundedCornerShape(14.dp)),
+)
+Spacer(Modifier.height(8.dp))
+Text(currentSong.name, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+maxLines = 1, overflow = TextOverflow.Ellipsis)
+Text(currentSong.singer, color = TextSub, fontSize = 12.sp,
+maxLines = 1, overflow = TextOverflow.Ellipsis)
+Text("点封面再开一首", color = TextSub, fontSize = 11.sp)
+}
+} else if (songs.isEmpty()) {
+EmptyWall(
+text = when {
+songsLoading -> "热门封面墙加载中…"
+mood.label == "全部" -> "封面墙暂时没内容"
+else -> "「${mood.label}」心情暂时没匹配到歌"
+},
+loading = songsLoading,
+onRetry = { reloadTick++},
+modifier = Modifier.align(Alignment.Center),
+)
+}
+}
+}
+}
+// 浮层：开启未知 logo 卡 + 心情选项，盖在球上层
+Column(
+Modifier.align(Alignment.TopCenter).fillMaxWidth()
+.then(if (embeddedPage == null) Modifier.statusBarsPadding() else Modifier.statusBarsPadding().padding(top = 54.dp))
+.padding(horizontal = 16.dp),
+) {
 Row(
 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
 .background(Brush.horizontalGradient(listOf(Accent, Accent2)))
@@ -605,107 +694,12 @@ fontWeight = if (mood == m) FontWeight.Bold else FontWeight.Normal)
 }
 }
 }
-Spacer(Modifier.height(12.dp))
-
-AnimatedContent(
-targetState = page,
-transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(260))},
-label = "blindBoxPage",
-modifier = Modifier.weight(1f),
-) { current ->
-if (current == 0) {
-Column(Modifier.fillMaxSize()) {
-Box(
-Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(24.dp))
-.background(CardBg),
-) {
-PosterWall(moviePool, square = false, onCardClick =::openCard)
-val shown = revealed?: highlight
-if (shown!= null) {
-Column(
-Modifier.align(Alignment.Center).width(190.dp)
-.clip(RoundedCornerShape(20.dp))
-.background(Color.Black.copy(alpha = 0.78f))
-.border(2.dp, if (revealed!= null) Accent2 else Accent, RoundedCornerShape(20.dp))
-.padding(12.dp),
-horizontalAlignment = Alignment.CenterHorizontally,
-) {
-WallImage(shown, Modifier.width(120.dp).height(168.dp).clip(RoundedCornerShape(14.dp)))
-Spacer(Modifier.height(8.dp))
-Text(shown.title, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-maxLines = 1, overflow = TextOverflow.Ellipsis)
-if (shown.meta.isNotBlank()) {
-Text(shown.meta, color = TextSub, fontSize = 11.sp,
-maxLines = 1, overflow = TextOverflow.Ellipsis)
-}
-Text(
-if (revealed!= null) "开出来啦，马上打开" else "命运转动中…",
-color = TextSub, fontSize = 12.sp,
-)
-}
-} else if (moviePool.isEmpty()) {
-EmptyWall(
-text = when {
-movieLoading -> "热门海报墙加载中…"
-mood.label == "全部" -> "海报墙暂时没内容"
-else -> "「${mood.label}」心情暂时没匹配到片子"
-},
-loading = movieLoading,
-onRetry = { onEnsureSections(); reloadTick++},
-modifier = Modifier.align(Alignment.Center),
-)
-}
-}
-}
-} else {
-Column(Modifier.fillMaxSize()) {
-Box(
-Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(24.dp))
-.background(CardBg),
-) {
-// 滑动停下后点哪首封面直接播放哪首；不滑动切歌
-PosterWall(songCards, square = true, onCardClick = { playSongAt(it.songIndex)})
-val currentSong = Player.current
-if (currentSong!= null && musicIndex >= 0) {
-Column(
-Modifier.align(Alignment.Center).width(210.dp)
-.clip(RoundedCornerShape(20.dp))
-.background(Color.Black.copy(alpha = 0.78f))
-.border(2.dp, Accent, RoundedCornerShape(20.dp))
-.clickable { openMusic()}
-.padding(12.dp),
-horizontalAlignment = Alignment.CenterHorizontally,
-) {
-WallImage(
-WallCard("now", currentSong.name, currentSong.img, "", 0),
-Modifier.size(140.dp).clip(RoundedCornerShape(14.dp)),
-)
-Spacer(Modifier.height(8.dp))
-Text(currentSong.name, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-maxLines = 1, overflow = TextOverflow.Ellipsis)
-Text(currentSong.singer, color = TextSub, fontSize = 12.sp,
-maxLines = 1, overflow = TextOverflow.Ellipsis)
-Text("点封面再开一首", color = TextSub, fontSize = 11.sp)
-}
-} else if (songs.isEmpty()) {
-EmptyWall(
-text = when {
-songsLoading -> "热门封面墙加载中…"
-mood.label == "全部" -> "封面墙暂时没内容"
-else -> "「${mood.label}」心情暂时没匹配到歌"
-},
-loading = songsLoading,
-onRetry = { reloadTick++},
-modifier = Modifier.align(Alignment.Center),
-)
-}
-}
-}
-}
 }
 status?.let {
-Spacer(Modifier.height(8.dp))
-Text(it, color = Accent2, fontSize = 13.sp)
+Text(it, color = Accent2, fontSize = 13.sp,
+modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding + 44.dp)
+.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f))
+.padding(horizontal = 12.dp, vertical = 5.dp))
 }
 }
 }
@@ -813,9 +807,10 @@ private fun sphereBasePoint(index: Int, count: Int): SphereVec {
 }
 
 @Composable
-private fun PosterWall(cards: List<WallCard>, square: Boolean, onCardClick: (WallCard) -> Unit) {
+private fun PosterWall(cards: List<WallCard>, square: Boolean, bottomPadding: Dp = 0.dp, onCardClick: (WallCard) -> Unit) {
     if (cards.isEmpty()) return
-    val wallCards = remember(cards) { cards.take(36) }
+    // 参考球面：整球约24张大卡，正面可见约10-12张，松散不挤
+    val wallCards = remember(cards) { cards.take(24) }
     var quat by remember {
         mutableStateOf(
             SphereQuat.axisAngle(0f, 1f, 0f, -0.14f) *
@@ -828,8 +823,8 @@ private fun PosterWall(cards: List<WallCard>, square: Boolean, onCardClick: (Wal
                 detectDragGestures { change, dragAmount ->
                     change.consume()
                     // 拖动增量转四元数：横拖绕 Y 轴、竖拖绕 X 轴，跟随手指方向
-                    val qy = SphereQuat.axisAngle(0f, 1f, 0f, dragAmount.x * 0.006f)
-                    val qx = SphereQuat.axisAngle(1f, 0f, 0f, dragAmount.y * 0.006f)
+                    val qy = SphereQuat.axisAngle(0f, 1f, 0f, dragAmount.x * 0.0048f)
+                    val qx = SphereQuat.axisAngle(1f, 0f, 0f, dragAmount.y * 0.0048f)
                     quat = (qy * qx * quat).normalized()
                 }
             },
@@ -837,39 +832,44 @@ private fun PosterWall(cards: List<WallCard>, square: Boolean, onCardClick: (Wal
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
-        val radius = minOf(widthPx * 0.68f, heightPx * 0.52f)
-        val baseW = widthPx / 6.9f
+        // 参考量测：球心约在屏高52%，卡心横向溢出屏边、纵向约占屏高一半；
+        // 正面卡宽约屏宽1/3，边缘卡约0.28屏宽，近大远小幅度温和
+        val radiusX = widthPx * 0.44f
+        val radiusY = heightPx * 0.27f
+        val baseW = widthPx / 3.05f
         val projected = wallCards.mapIndexed { index, card ->
             val p = quat.rotate(sphereBasePoint(index, wallCards.size))
             Triple(card, p, index)
-        }.filter { it.second.z > -0.05f }
+        }.filter { it.second.z > -0.18f }
             .sortedBy { it.second.z }
         projected.forEach { (card, p, _) ->
-            val persp = 1f / (1f - p.z * 0.44f)
+            val persp = 1f / (1f - p.z * 0.18f)
             val depth = ((p.z + 1f) / 2f).coerceIn(0f, 1f)
-            val depthScale = 0.54f + 0.52f * depth * depth
+            val depthScale = 0.76f + 0.30f * depth
             val cardW = baseW * persp * depthScale
-            val cardH = if (square) cardW else cardW * 1.38f
-            val cx = widthPx / 2f + p.x * radius * persp
-            val cy = heightPx / 2f + p.y * radius * persp
+            val cardH = if (square) cardW else cardW * 1.42f
+            val cx = widthPx / 2f + p.x * radiusX * persp
+            val cy = heightPx * 0.54f + p.y * radiusY * persp
             Box(
                 Modifier
                     .offset { IntOffset((cx - cardW / 2f).roundToInt(), (cy - cardH / 2f).roundToInt()) }
                     .size(with(density) { cardW.toDp() }, with(density) { cardH.toDp() })
-                    .shadow((10f * depth).dp, RoundedCornerShape(9.dp), clip = false)
+                    .shadow((14f * depth).dp, RoundedCornerShape(18.dp), clip = false)
                     .graphicsLayer {
-                        rotationY = Math.toDegrees(atan2(p.x, p.z).toDouble()).toFloat()
-                        rotationX = -Math.toDegrees(asin(p.y.coerceIn(-1f, 1f)).toDouble()).toFloat()
-                        cameraDistance = 7f * density.density
-                        alpha = 0.16f + 0.84f * depth * depth
-                        shadowElevation = 18f * depth
+                        rotationY = Math.toDegrees(atan2(p.x, p.z).toDouble()).toFloat() * 0.72f
+                        rotationX = -Math.toDegrees(asin(p.y.coerceIn(-1f, 1f)).toDouble()).toFloat() * 0.72f
+                        // 参考卡片带平面倾斜：越靠左右边缘越向外倒
+                        rotationZ = p.x * 16f + p.y * p.x * 8f
+                        cameraDistance = 14f * density.density
+                        alpha = 0.42f + 0.58f * depth
+                        shadowElevation = 22f * depth
                     },
             ) {
                 WallTile(card, -1, square) { onCardClick(card) }
             }
         }
         Box(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
+            Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding + 10.dp)
                 .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f))
                 .padding(horizontal = 12.dp, vertical = 5.dp),
         ) {
@@ -883,14 +883,31 @@ private fun WallTile(card: WallCard, tileH: Int, square: Boolean, onClick: () ->
 val tileInteraction = remember { MutableInteractionSource() }
 Box(
 if (tileH > 0) Modifier.fillMaxWidth().height(tileH.dp) else Modifier.fillMaxSize()
-.clip(RoundedCornerShape(if (tileH == -1) 9.dp else 14.dp))
-.border(0.5.dp, Color.White.copy(alpha = if (tileH == -1) 0.22f else 0.14f), RoundedCornerShape(if (tileH == -1) 9.dp else 14.dp))
+.clip(RoundedCornerShape(if (tileH == -1) 18.dp else 14.dp))
+.border(0.5.dp, Color.White.copy(alpha = if (tileH == -1) 0.22f else 0.14f), RoundedCornerShape(if (tileH == -1) 18.dp else 14.dp))
 .clickable(
 interactionSource = tileInteraction,
 indication = null,
 ) { onClick() },
 ) {
 WallImage(card, Modifier.fillMaxSize())
+if (tileH == -1) {
+// 参考卡面：左下小标签 + 片名/歌名 + 类型·年份（或歌手）
+Column(
+Modifier.align(Alignment.BottomStart).fillMaxWidth()
+.background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))))
+.padding(horizontal = 10.dp, vertical = 8.dp),
+) {
+Text(if (card.rank in 1..10) "HOT ${card.rank}" else if (square) "音乐" else "TMDB",
+color = Color.White.copy(alpha = 0.85f), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+Text(card.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black,
+maxLines = 2, overflow = TextOverflow.Ellipsis)
+if (card.meta.isNotBlank()) {
+Text(card.meta, color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp,
+maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+}
+}
 if (tileH != -1) {
 // HOT 排名角标
 Box(

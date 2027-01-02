@@ -156,6 +156,19 @@ internal object MusicState {
     var homePlaylists by mutableStateOf<Map<String, List<Playlist>>>(emptyMap())
     private val playlistsLoading = mutableSetOf<String>()
     var status by mutableStateOf<String?>(null)
+    private var statusJob: Job? = null
+    private var statusSeq = 0L
+
+    /** 一次性提示：显示几秒后自动消失；期间来了新提示就不再清掉新的。 */
+    fun showTransientStatus(message: String, millis: Long = 3500L) {
+        val seq = ++statusSeq
+        statusJob?.cancel()
+        status = message
+        statusJob = scope.launch {
+            delay(millis)
+            if (seq == statusSeq && status == message) status = null
+        }
+    }
     var lyric by mutableStateOf("")
     var showLyric by mutableStateOf(false)
     var resolving by mutableStateOf(false)
@@ -249,11 +262,11 @@ internal object MusicState {
     fun downloadSong(context: Context, song: Song) {
         val appCtx = context.applicationContext
         when (song.source) {
-            "local" -> { status = "这首已经在手机本地了"; return }
-            "radio" -> { status = "电台是直播流，不能下载"; return }
+            "local" -> { showTransientStatus("这首已经在手机本地了"); return }
+            "radio" -> { showTransientStatus("电台是直播流，不能下载"); return }
         }
         val key = downloadKey(song)
-        if (downloading.containsKey(key)) { status = "正在下载：${song.name}"; return }
+        if (downloading.containsKey(key)) { showTransientStatus("正在下载：${song.name}"); return }
         downloading = downloading + (key to -1)
         status = "解析下载链接：${song.name}"
         scope.launch {
@@ -273,9 +286,9 @@ internal object MusicState {
                 }
                 if (savedPath == null) throw lastError ?: IllegalStateException("全部链接都下载失败")
                 downloadedNames = downloadedNames + songBaseName(song).lowercase()
-                status = "下载完成：${song.name}（$savedPath）"
+                showTransientStatus("下载完成：${song.name}（$savedPath）", 4000L)
             } catch (e: Exception) {
-                status = "下载失败：${song.name}（${e.message}）"
+                showTransientStatus("下载失败：${song.name}（${e.message}）", 6000L)
             } finally {
                 downloading = downloading - key
             }

@@ -197,7 +197,8 @@ internal fun SettingsScreen(
     }
     val version = remember(context) { "v${versionName(context)}" }
 
-    // 接口验证：进设置时只验一次（本进程内记住结果，不反复验、不在启动时验），
+    // 接口验证：一天只验一次，每天第一次启动时验（见 InternalLoginGate）；
+    // 启动时离线没验成的话，进设置时补验一次，当天验过就不再验。
     // 只验登录生成的「影视车」接口；当前是本地/自定义接口时不触发验证。
     // 设置不再锁定：验证中、离线、超时都能正常用设置；只有服务器有响应却
     // 拉不到站源（账号失效）才提示验证失败并踢回登录。验证走干净直连客户端，
@@ -208,13 +209,16 @@ internal fun SettingsScreen(
         if (settingsChecking || showVerifyFailed) return
         val url = InternalAuth.loginUrl()
         if (url.isBlank() || !isInternalCurrentApi(url)) return
-        if (sessionVerifiedUrl == url) return
+        if (sessionVerifiedUrl == url || !InternalAuth.needsDailyVerify(url)) return
         settingsChecking = true
         scope.launch {
             val result = verifyInternalApi(url)
             settingsChecking = false
             when (result) {
-                VerifyResult.Passed -> sessionVerifiedUrl = url
+                VerifyResult.Passed -> {
+                    sessionVerifiedUrl = url
+                    InternalAuth.markDailyVerified(url)
+                }
                 VerifyResult.Rejected -> showVerifyFailed = true
                 // 离线/超时不踢、不锁，本次进程内不再重试，避免反复打扰
                 VerifyResult.Unreachable -> sessionVerifiedUrl = url
@@ -801,7 +805,7 @@ private fun clearRememberedSettingsVerified() {
  * 本地聚合（clan/file/sources.json）与用户自己添加的自定义接口都不算：
  * 那些状态下设置不锁、也不触发验证。
  */
-private fun isInternalCurrentApi(loginUrl: String): Boolean {
+internal fun isInternalCurrentApi(loginUrl: String): Boolean {
     val current = runCatching { com.github.tvbox.osc.util.HistoryHelper.getApiUrl().trim() }
         .getOrDefault("")
     if (current.isBlank()) return true
@@ -833,7 +837,7 @@ private fun isInternalCurrentApi(loginUrl: String): Boolean {
     return fromLoginCollection && currentLine != null
 }
 
-private enum class VerifyResult { Passed, Rejected, Unreachable }
+internal enum class VerifyResult { Passed, Rejected, Unreachable }
 
 /**
  * 直连拉取登录生成的接口验证账号：绕过 ApiConfig 的缓存兜底（拉取失败吃缓存也算成功，不能拿来验证），
@@ -841,7 +845,7 @@ private enum class VerifyResult { Passed, Rejected, Unreachable }
  * 服务器有响应却拉不到站源记 Rejected（踢回登录）；离线、超时、DNS 等无响应
  * 记 Unreachable（不踢）。两次尝试都须服务器有响应才判定 Rejected，避免误踢。
  */
-private suspend fun verifyInternalApi(url: String): VerifyResult = withContext(Dispatchers.IO) {
+internal suspend fun verifyInternalApi(url: String): VerifyResult = withContext(Dispatchers.IO) {
     var rejected = 0
     repeat(2) { attempt ->
         val result = runCatching {

@@ -572,7 +572,7 @@ object NodeJsSpiderEngine : NodePlugin {
                 val info = NodeServiceManager.serviceStatus(serviceId)
                 if (info != null && (info.status == "error" || info.status == "stopped")) {
                     throw NodeSpiderException(
-                        info.lastError.ifBlank { "Node 服务已退出" })
+                        info.lastError?.ifBlank { "Node 服务已退出" } ?: "Node 服务已退出")
                 }
             }
             round++

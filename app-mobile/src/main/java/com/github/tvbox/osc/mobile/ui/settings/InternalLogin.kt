@@ -89,6 +89,7 @@ object InternalAuth {
     private const val KEY_TRIAL_FIRST_PREFIX = "internalTrialFirst_"
     private const val KEY_TRIAL_SEEN_PREFIX = "internalTrialSeen_"
     private const val KEY_TRIAL_DEVICE_FALLBACK = "internalTrialDeviceFallback"
+    private const val KEY_DAILY_VERIFIED = "internalDailyVerified"
 
     data class Saved(val user: String, val pass: String, val imei: String)
 
@@ -149,6 +150,8 @@ object InternalAuth {
         Hawk.put(KEY_PASS, ApiLinkCrypto.encryptSecret(pass))
         Hawk.put(KEY_IMEI, imei)
         Hawk.put(KEY_OK, true)
+        // 新登录（换账号/重新登录）当天也要验一次，不吃旧账号的每日记录
+        Hawk.delete(KEY_DAILY_VERIFIED)
         val url = buildLoginUrl(user, pass, imei)
         Hawk.put(KEY_URL, ApiLinkCrypto.encryptSecret(url))
         ensureApiLine(url)
@@ -218,6 +221,25 @@ object InternalAuth {
         Hawk.delete(KEY_IMEI)
         Hawk.delete(KEY_OK)
         Hawk.delete(KEY_URL)
+        Hawk.delete(KEY_DAILY_VERIFIED)
+    }
+
+    /**
+     * 接口一天只验证一次：验证通过后把「日期 + 登录接口指纹」落盘，
+     * 当天之后每次启动、进设置都不再验证；第二天第一次启动再验一次。
+     * 离线没验成不落盘，下次启动/进设置会再试，不会把没验当已验。
+     */
+    fun needsDailyVerify(url: String): Boolean {
+        if (url.isBlank()) return false
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            .format(java.util.Date())
+        return Hawk.get<String>(KEY_DAILY_VERIFIED, "").orEmpty() != today + "|" + md5(url)
+    }
+
+    fun markDailyVerified(url: String) {
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            .format(java.util.Date())
+        Hawk.put(KEY_DAILY_VERIFIED, today + "|" + md5(url))
     }
 
     fun savedUser(): String = Hawk.get<String>(KEY_USER, "").orEmpty()
@@ -240,6 +262,8 @@ fun InternalLoginGate(content: @Composable () -> Unit) {
     var showTrialEndedDialog by remember { mutableStateOf(initial.second != null) }
     var trialRemainingMs by remember { mutableStateOf<Long?>(null) }
     var state by remember { mutableStateOf(initial.first) }
+    var verifyingDaily by remember { mutableStateOf(false) }
+    var showVerifyFailed by remember { mutableStateOf(false) }
 
     // 测试账号登录期间每秒核对倒计时，到点立即踢回登录；正式账号不查、不显示。
     LaunchedEffect(state) {
@@ -260,6 +284,25 @@ fun InternalLoginGate(content: @Composable () -> Unit) {
             }
             trialRemainingMs = status.remainingMs
             delay(1000)
+        }
+    }
+
+    // 接口一天验证一次：每天第一次启动（已登录进入）验一次，当天之后启动不再验。
+    // 只验登录生成的影视车接口且当前正在用它时；本地/自定义接口不触发。
+    // 不锁界面：验证中照常进首页，离线不踢也不记已验，只有服务器有响应却
+    // 拉不到站源（账号失效）才弹窗踢回登录。
+    LaunchedEffect(state) {
+        if (state != LoginState.Authed) return@LaunchedEffect
+        val url = InternalAuth.loginUrl()
+        if (url.isBlank() || !isInternalCurrentApi(url)) return@LaunchedEffect
+        if (!InternalAuth.needsDailyVerify(url)) return@LaunchedEffect
+        verifyingDaily = true
+        val result = verifyInternalApi(url)
+        verifyingDaily = false
+        when (result) {
+            VerifyResult.Passed -> InternalAuth.markDailyVerified(url)
+            VerifyResult.Rejected -> showVerifyFailed = true
+            VerifyResult.Unreachable -> Unit
         }
     }
 
@@ -286,6 +329,24 @@ fun InternalLoginGate(content: @Composable () -> Unit) {
                     )
                 }
             }
+            if (verifyingDaily) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = if (trialRemainingMs != null) 52.dp else 8.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(CinemaCard.copy(alpha = 0.88f))
+                        .border(1.dp, CinemaLine, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        "正在验证接口…",
+                        color = CinemaText,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
         }
         LoginState.Form -> LoginForm(
             initialError = trialError,
@@ -299,6 +360,21 @@ fun InternalLoginGate(content: @Composable () -> Unit) {
                     InternalAuth.save(user, pass, imei)
                     state = LoginState.Authed
                 }
+            },
+        )
+    }
+
+    if (showVerifyFailed) {
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text("提示") },
+            text = { Text("验证失败请重新登录") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showVerifyFailed = false
+                    InternalAuth.clear()
+                    state = LoginState.Form
+                }) { Text("重新登录") }
             },
         )
     }

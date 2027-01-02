@@ -1,5 +1,6 @@
 package com.github.tvbox.osc.mobile.ui
 
+import android.graphics.BitmapFactory
 import android.icu.util.ChineseCalendar
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -35,14 +36,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.mobile.ui.ai.AiMascot
 import com.orhanobut.hawk.Hawk
@@ -354,6 +359,165 @@ private fun RobotHalo(color: Color, alpha: Float) {
     }
 }
 
+
+/** 望舒素材包整图：本地 assets 打包，不联网；文件名与节日一一对应。 */
+private fun festivalSplashAsset(kind: FestivalKind): String = when (kind) {
+    FestivalKind.NEW_YEAR -> "festival_splash/01-yuandan.jpg"
+    FestivalKind.XIAONIAN -> "festival_splash/02-xiaonian.jpg"
+    FestivalKind.CHUXI -> "festival_splash/03-chuxi.jpg"
+    FestivalKind.SPRING -> "festival_splash/04-chunjie.jpg"
+    FestivalKind.LANTERN -> "festival_splash/05-yuanxiao.jpg"
+    FestivalKind.QINGMING -> "festival_splash/06-qingming.jpg"
+    FestivalKind.MAY_DAY -> "festival_splash/07-wuyi.jpg"
+    FestivalKind.DRAGON_BOAT -> "festival_splash/08-duanwu.jpg"
+    FestivalKind.QIXI -> "festival_splash/09-qixi.jpg"
+    FestivalKind.MID_AUTUMN -> "festival_splash/10-zhongqiu.jpg"
+    FestivalKind.NATIONAL -> "festival_splash/11-guoqing.jpg"
+    FestivalKind.CHONGYANG -> "festival_splash/12-chongyang.jpg"
+    FestivalKind.WINTER -> "festival_splash/13-dongzhi.jpg"
+    FestivalKind.CHRISTMAS -> "festival_splash/14-shengdan.jpg"
+}
+
+/**
+ * 素材包整图叠轻动画：整图已含原 Logo、「影视车」大字、打造一站式观影体验、
+ * 祥云、节日专属元素、机器人与节日徽章；这里只叠粒子/烟花/雨雪星点、
+ * 真实跳过与真实进度。裁掉整图底部约 6.5% 的示意进度区，避免双进度条；
+ * centerCrop 等比填充不拉伸，平板/横屏同样。素材缺失时回退旧 Canvas 版。
+ */
+@Composable
+private fun AssetSplashOverlay(
+    assetName: String,
+    kind: FestivalKind?,
+    progress: Float,
+    onSkip: () -> Unit,
+    fallback: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val bitmap = remember(assetName) {
+        runCatching {
+            context.assets.open(assetName).use { BitmapFactory.decodeStream(it) }
+        }.getOrNull()
+    }
+    if (bitmap == null) {
+        fallback()
+        return
+    }
+    val transition = rememberInfiniteTransition(label = "assetSplash")
+    val phase by transition.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(6000, easing = LinearEasing)), label = "assetPhase",
+    )
+    val enter = (progress / 0.30f).coerceIn(0f, 1f)
+    val particles = remember {
+        List(44) { i ->
+            val sx = ((i * 2654435761L) % 10000L) / 10000f
+            val sy = ((i * 40503L + 7919L) % 10000L) / 10000f
+            sx to sy
+        }
+    }
+    Box(
+        Modifier.fillMaxSize().background(Color(0xFF060A18))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSkip() },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val srcW = bitmap.width
+            val srcH = (bitmap.height * 0.935f).toInt().coerceAtLeast(1)
+            val zoom = 1f + 0.03f * enter
+            val scale = maxOf(size.width / srcW, size.height / srcH) * zoom
+            val dstW = (srcW * scale).toInt()
+            val dstH = (srcH * scale).toInt()
+            drawImage(
+                image = bitmap.asImageBitmap(),
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(srcW, srcH),
+                dstOffset = IntOffset(((size.width - dstW) / 2f).toInt(), ((size.height - dstH) / 2f).toInt()),
+                dstSize = IntSize(dstW, dstH),
+                alpha = enter,
+            )
+            val u = (size.minDimension / 1080f).coerceIn(0.7f, 2.2f)
+            when (kind) {
+                FestivalKind.QINGMING -> particles.forEachIndexed { i, (sx, sy) ->
+                    val y = ((sy + phase * 1.4f) % 1f) * size.height
+                    val x = sx * size.width
+                    drawLine(
+                        Color(0xFFDCEFE2).copy(alpha = 0.38f * enter),
+                        Offset(x, y), Offset(x - 7f * u, y + 30f * u),
+                        strokeWidth = 2f * u, cap = StrokeCap.Round,
+                    )
+                }
+                FestivalKind.WINTER, FestivalKind.CHRISTMAS -> particles.forEachIndexed { i, (sx, sy) ->
+                    val y = ((sy + phase * 0.55f) % 1f) * size.height
+                    val x = sx * size.width + sin((phase * 2f + i) * PI.toFloat()) * 16f * u
+                    drawCircle(Color.White.copy(alpha = 0.72f * enter), radius = (2.2f + i % 4) * u, center = Offset(x, y))
+                }
+                FestivalKind.QIXI -> particles.forEachIndexed { i, (sx, sy) ->
+                    val tw = 0.35f + 0.65f * (0.5f + 0.5f * sin((phase * 3f + i) * PI.toFloat()))
+                    drawSparkle(
+                        Offset(sx * size.width, sy * size.height * 0.72f),
+                        (6f + i % 3 * 2f) * u, Color(0xFFFFD7EC), 0.75f * tw * enter, u,
+                    )
+                }
+                FestivalKind.NEW_YEAR, FestivalKind.CHUXI, FestivalKind.SPRING, FestivalKind.NATIONAL -> {
+                    val centers = listOf(0.18f to 0.16f, 0.82f to 0.13f, 0.68f to 0.30f)
+                    centers.forEachIndexed { ci, (fx, fy) ->
+                        val local = (phase * 2f + ci * 0.37f) % 1f
+                        val radius = size.minDimension * (0.035f + local * 0.13f)
+                        repeat(18) { i ->
+                            val a = i / 18f * 2f * PI.toFloat()
+                            drawCircle(
+                                if (i % 3 == 0) Color(0xFFFFD54F) else Color(0xFFFFF3C4),
+                                radius = 2.6f * u,
+                                center = Offset(
+                                    size.width * fx + cos(a) * radius,
+                                    size.height * fy + sin(a) * radius,
+                                ),
+                                alpha = (1f - local) * 0.85f * enter,
+                            )
+                        }
+                    }
+                    particles.take(24).forEachIndexed { i, (sx, sy) ->
+                        val y = size.height * (1f - ((sy + phase * 0.45f) % 1f))
+                        drawCircle(Color(0xFFFFD54F), radius = (2f + i % 3) * u, center = Offset(sx * size.width, y), alpha = 0.55f * enter)
+                    }
+                }
+                else -> particles.forEachIndexed { i, (sx, sy) ->
+                    val drift = (sy + phase * 0.45f) % 1f
+                    val y = size.height * (1f - drift)
+                    val x = sx * size.width + sin((phase * 2f + i) * PI.toFloat()) * 10f * u
+                    val a = (0.25f + 0.55f * (1f - kotlin.math.abs(drift - 0.5f) * 2f)) * enter
+                    if (i % 6 == 0) drawSparkle(Offset(x, y), 7f * u, Color(0xFFFFE9A8), a, u)
+                    else drawCircle(Color(0xFFFFD54F), radius = (2f + i % 3) * u, center = Offset(x, y), alpha = a)
+                }
+            }
+        }
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 18.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color.Black.copy(alpha = 0.42f * enter))
+                .border(1.dp, Color.White.copy(alpha = 0.45f * enter), RoundedCornerShape(999.dp))
+                .padding(horizontal = 13.dp, vertical = 6.dp),
+        ) {
+            Text("跳过 ›", color = Color.White.copy(alpha = enter), fontSize = 13.sp)
+        }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 28.dp, vertical = 26.dp)) {
+            SplashProgress(progress, Color(0xFFFFB300), Color(0xFFFFD54F))
+        }
+    }
+}
+
+@Composable
+fun DailySplashOverlay(progress: Float, onSkip: () -> Unit) {
+    AssetSplashOverlay("festival_splash/00-default.jpg", null, progress, onSkip) {
+        LegacyDailySplashOverlay(progress, onSkip)
+    }
+}
+
+@Composable
+fun FestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> Unit) {
+    AssetSplashOverlay(festivalSplashAsset(theme.kind), theme.kind, progress, onSkip) {
+        LegacyFestivalSplashOverlay(theme, progress, onSkip)
+    }
+}
+
 /**
  * 平时启动图叠层：原启动图（含原 Logo/图标/机器人形象）在下层保留不动，
  * 这里只叠动态光效：中央粉蓝呼吸光晕与轨道光点衬 Logo、两侧胶片孔滚动、
@@ -361,7 +525,7 @@ private fun RobotHalo(color: Color, alpha: Float) {
  * 时长由调用方保持原平时约 1.2 秒，点按跳过、底部进度。
  */
 @Composable
-fun DailySplashOverlay(progress: Float, onSkip: () -> Unit) {
+private fun LegacyDailySplashOverlay(progress: Float, onSkip: () -> Unit) {
     val transition = rememberInfiniteTransition(label = "daily")
     val phase by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "dailyPhase")
     val particles = remember {
@@ -483,7 +647,7 @@ fun DailySplashOverlay(progress: Float, onSkip: () -> Unit) {
 
 /** 节日叠层：原启动图在下层保留，这里只加光晕、粒子、文案、机器人与配饰。 */
 @Composable
-fun FestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> Unit) {
+private fun LegacyFestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> Unit) {
     val transition = rememberInfiniteTransition(label = "festival")
     val phase by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "phase")
     val particles = remember(theme.kind) {

@@ -1,18 +1,11 @@
 package com.github.tvbox.osc.mobile.ui.shortdrama
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import android.graphics.PixelFormat
-import android.view.Surface
-import android.view.SurfaceHolder
-import android.view.SurfaceView
-import android.view.TextureView
-import android.view.View
 import android.view.ViewGroup
 import androidx.compose.runtime.*
 import com.github.tvbox.osc.mobile.data.shortdrama.DramaPlay
@@ -21,8 +14,8 @@ import xyz.doikki.videoplayer.player.AbstractPlayer
 import xyz.doikki.videoplayer.player.PlayerFactory
 import xyz.doikki.videoplayer.player.VideoView
 import xyz.doikki.videoplayer.render.IRenderView
-import xyz.doikki.videoplayer.render.MeasureHelper
 import xyz.doikki.videoplayer.render.RenderViewFactory
+import xyz.doikki.videoplayer.render.TextureRenderView
 
 internal data class DramaDecoderKey(val owner: Any, val source: Int, val episode: Int)
 internal class DramaPlaybackPool {
@@ -39,10 +32,6 @@ internal val LocalDramaPlaybackPool = staticCompositionLocalOf<DramaPlaybackPool
 internal class DramaDecoder(
     context: Context, val play: DramaPlay, loop: Boolean, startAt: Long = 0,
     val resolutionId: String = "",
-    // 详情播放页照主播放器用 SurfaceView：TextureView 靠应用渲染管线出画，
-    // 进小窗/切后台时管线被系统停住就只剩声音、画面冻住；SurfaceView 解码器
-    // 直达合成器，和正常视频小窗/后台同一条路。推荐流要翻页裁剪，仍用 TextureView。
-    private val useSurfaceView: Boolean = false,
 ) {
     /** Display size after container rotation; 0 until the first video format arrives. */
     var videoWidth by mutableIntStateOf(0)
@@ -124,16 +113,13 @@ internal class DramaDecoder(
                 player.setOnRenderedFirstFrameListener {
                     if (!released) {
                         firstFrame = true
-                        // SurfaceView 没有逐帧更新回调，首帧渲染即让封面让位
-                        if (useSurfaceView) frameShown = true
                         if (activationAt > 0) reportFirstFrame(false)
                     }
                 }
             }
         })
         view.setRenderViewFactory(object : RenderViewFactory() {
-            override fun createRenderView(context: Context): IRenderView =
-                if (useSurfaceView) FrameSurfaceRenderView(context) else FrameRenderView(context)
+            override fun createRenderView(context: Context): IRenderView = FrameRenderView(context)
         })
         view.setScreenScaleType(VideoView.SCREEN_SCALE_DEFAULT)
         view.setProgressManager(null)
@@ -253,167 +239,17 @@ internal class DramaDecoder(
         (view.parent as? ViewGroup)?.removeView(view)
     }
 
-    /**
-     * 短剧画布：与主播放器 SurfaceView 同一套摘挂语义。
-     * 切后台、切集翻页、全屏进出都会销毁/重建 SurfaceTexture；旧实现把已销毁的
-     * SurfaceTexture 留着复用、重挂时又不重新把 Surface 交给播放器，解码器就往
-     * 一块没人消费的画布里出帧——有声音、卡封面、画面冻住。这里销毁时摘掉
-     * 播放器 Surface 并交还系统释放，重挂时用新 SurfaceTexture 重新接上，
-     * 正在播的顺手再 start 一下把首帧顶出来；frameShown 只认当前这块画布
-     * 真正更新过，封面才让位。
-     */
-    private inner class FrameRenderView(context: Context) :
-        TextureView(context), IRenderView, TextureView.SurfaceTextureListener {
-        private val measureHelper = MeasureHelper()
-        private var player: AbstractPlayer? = null
-        private var surface: Surface? = null
-
-        init { surfaceTextureListener = this }
-
-        override fun attachToPlayer(player: AbstractPlayer) {
-            this.player = player
-            surface?.let { player.setSurface(it) }
+    /** 只关心"这块画布上出现过画面"，用来决定封面什么时候让位 */
+    private inner class FrameRenderView(context: Context) : TextureRenderView(context) {
+        override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+            super.onSurfaceTextureAvailable(surface, width, height)
+            // 已经出过画的画布重新挂上来时保留上一帧，只有还没出画才需要露封面
+            if (!released && !firstFrame) frameShown = false
         }
 
-        override fun setVideoSize(videoWidth: Int, videoHeight: Int) {
-            if (videoWidth > 0 && videoHeight > 0) {
-                measureHelper.setVideoSize(videoWidth, videoHeight)
-                requestLayout()
-            }
-        }
-
-        override fun setVideoRotation(degree: Int) {
-            measureHelper.setVideoRotation(degree)
-            rotation = degree.toFloat()
-        }
-
-        override fun setScaleType(scaleType: Int) {
-            measureHelper.setScreenScale(scaleType)
-            requestLayout()
-        }
-
-        override fun getView(): View = this
-
-        override fun doScreenShot(): Bitmap? = bitmap
-
-        override fun release() {
-            player?.setSurface(null)
-            player = null
-            surface?.release()
-            surface = null
-        }
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val size = measureHelper.doMeasure(widthMeasureSpec, heightMeasureSpec)
-            setMeasuredDimension(size[0], size[1])
-        }
-
-        override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
-            if (!released) frameShown = false
-            surface?.release()
-            val next = Surface(surfaceTexture)
-            surface = next
-            player?.let {
-                it.setSurfaceSize(width, height)
-                it.setSurface(next)
-            }
-            // 切集/回前台/退全屏后画布是新的：正在播的把帧顶到新画布上，别只出声不出画
-            if (!released && wanted && !pausedByUser) this@DramaDecoder.view.start()
-        }
-
-        override fun onSurfaceTextureSizeChanged(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
-            // 进出小窗/全屏只是尺寸变、画布不销毁：不重新交 Surface，解码器还往
-            // 旧尺寸的缓冲里出帧，画面冻住只有声音。重新接上并顶一帧。
-            player?.let { p ->
-                p.setSurfaceSize(width, height)
-                surface?.let { p.setSurface(it) }
-            }
-            if (!released && wanted && !pausedByUser) this@DramaDecoder.view.start()
-        }
-
-        override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
-            if (!released) frameShown = false
-            player?.setSurface(null)
-            surface?.release()
-            surface = null
-            return true
-        }
-
-        override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
+        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
+            super.onSurfaceTextureUpdated(surface)
             if (!released && !frameShown) frameShown = true
-        }
-    }
-
-    /**
-     * 详情页画布：照主播放器 SurfaceRenderView 同一套摘挂语义。
-     * surfaceCreated/Changed 都重新 setDisplay，销毁摘掉；小窗、后台、全屏
-     * 进出都走这条，解码器直达合成器不靠应用渲染管线，画面不再冻住。
-     */
-    private inner class FrameSurfaceRenderView(context: Context) :
-        SurfaceView(context), IRenderView, SurfaceHolder.Callback {
-        private val measureHelper = MeasureHelper()
-        private var player: AbstractPlayer? = null
-
-        init {
-            holder.addCallback(this)
-            holder.setFormat(PixelFormat.RGBX_8888)
-        }
-
-        override fun attachToPlayer(player: AbstractPlayer) {
-            this.player = player
-            val surface = holder.surface
-            if (surface != null && surface.isValid) player.setDisplay(holder)
-        }
-
-        override fun setVideoSize(videoWidth: Int, videoHeight: Int) {
-            if (videoWidth > 0 && videoHeight > 0) {
-                measureHelper.setVideoSize(videoWidth, videoHeight)
-                requestLayout()
-            }
-        }
-
-        override fun setVideoRotation(degree: Int) {
-            measureHelper.setVideoRotation(degree)
-            rotation = degree.toFloat()
-        }
-
-        override fun setScaleType(scaleType: Int) {
-            measureHelper.setScreenScale(scaleType)
-            requestLayout()
-        }
-
-        override fun getView(): View = this
-
-        override fun doScreenShot(): Bitmap? = null
-
-        override fun release() {
-            player?.setDisplay(null)
-            player = null
-        }
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val size = measureHelper.doMeasure(widthMeasureSpec, heightMeasureSpec)
-            setMeasuredDimension(size[0], size[1])
-        }
-
-        override fun surfaceCreated(holder: SurfaceHolder) {
-            if (!released) frameShown = firstFrame
-            player?.setDisplay(holder)
-            if (!released && wanted && !pausedByUser) this@DramaDecoder.view.start()
-        }
-
-        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-            player?.let {
-                it.setSurfaceSize(width, height)
-                it.setDisplay(holder)
-            }
-            if (!released && firstFrame) frameShown = true
-            if (!released && wanted && !pausedByUser) this@DramaDecoder.view.start()
-        }
-
-        override fun surfaceDestroyed(holder: SurfaceHolder) {
-            if (!released) frameShown = false
-            player?.setDisplay(null)
         }
     }
 }

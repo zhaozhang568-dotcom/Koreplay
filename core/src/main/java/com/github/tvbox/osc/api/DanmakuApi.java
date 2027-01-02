@@ -39,7 +39,7 @@ public class DanmakuApi {
     private static final int EPISODE_QUERY_EMPTY = 1;
     private static final Handler handler = new Handler(Looper.getMainLooper());
     private static final AtomicInteger searchSeq = new AtomicInteger();
-    private static final long LOCAL_TIMEOUT = TimeUnit.SECONDS.toMillis(3);
+    private static final long LOCAL_TIMEOUT = TimeUnit.SECONDS.toMillis(15);
     private static final long LOCAL_UNAVAILABLE_TTL = TimeUnit.SECONDS.toMillis(30);
     /** 本会话内连不上的本地地址及标记时间，避免每集反复等它超时。 */
     private static final ConcurrentHashMap<String, Long> localUnavailableAt = new ConcurrentHashMap<>();
@@ -132,7 +132,11 @@ public class DanmakuApi {
         };
         try {
             if (!hasPlaceholder(apiUrl) && !isDanmakuSearchApi(apiUrl)) {
-                searchBuiltin(apiUrl, name, episode, wrapped, 0, seq);
+                if (isShellApiUrl(apiUrl)) {
+                    searchShellLikeLogvar(apiUrl, name, episode, wrapped, seq);
+                } else {
+                    searchBuiltin(apiUrl, name, episode, wrapped, 0, seq);
+                }
                 return;
             }
             newCall(apiUrl, name, episode).enqueue(new Callback() {
@@ -304,6 +308,31 @@ public class DanmakuApi {
         }
     }
 
+
+    private static boolean isShellApiUrl(String apiUrl) {
+        String shell = shellApiUrl();
+        return !TextUtils.isEmpty(shell) && normalizeBaseUrl(shell).equals(normalizeBaseUrl(apiUrl));
+    }
+
+    /**
+     * 影视车弹幕框与下方 LogVar 手动搜索同逻辑：先 /api/v2/search/anime
+     * 再 /api/v2/bangumi/{id} 选集，最后 comment xml。自建服务对
+     * search/episodes 聚合慢、本地短超时易误判未搜到；此路没结果再回落
+     * search/episodes，最后才试降级链下一处。
+     */
+    private static void searchShellLikeLogvar(String apiUrl, String name, String episode,
+                                              SearchCallback wrapped, int seq) {
+        SearchCallback fallback = new SearchCallback() {
+            @Override public void onFound(String url) { wrapped.onFound(url); }
+            @Override public void onFound(String url, String a, String e) { wrapped.onFound(url, a, e); }
+            @Override public void onNotFound() {
+                if (isCurrentSearch(seq)) searchBuiltin(apiUrl, name, episode, wrapped, 0, seq);
+            }
+        };
+        searchBuiltinAnime(normalizeBaseUrl(apiUrl), Trans.t2s(name == null ? "" : name),
+                Trans.t2s(episode == null ? "" : episode), fallback, seq, true);
+    }
+
     private static void searchBuiltinList(String apiUrl, String name, SearchListCallback callback, int seq) {
         String baseUrl = normalizeBaseUrl(apiUrl);
         String searchUrl = baseUrl + "/api/v2/search/episodes?anime=" + encode(Trans.t2s(name == null ? "" : name));
@@ -344,7 +373,7 @@ public class DanmakuApi {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 if (!isCurrentSearch(seq)) return;
-                if (retry < (isLocalUrl(apiUrl) ? 0 : BUILTIN_MAX_RETRY)) {
+                if (retry < BUILTIN_MAX_RETRY) {
                     LOG.e("echo-danmaku builtin search error: " + e.getMessage() + ", retry later");
                     handler.postDelayed(new Runnable() {
                         @Override
@@ -472,7 +501,7 @@ public class DanmakuApi {
     }
 
     private static void loadBuiltinComment(String baseUrl, String title, String episode, EpisodeMatch episodeMatch, SearchCallback callback, int seq) {
-        final String commentUrl = baseUrl + "/api/v2/comment/" + episodeMatch.id + "?format=json";
+        final String commentUrl = baseUrl + "/api/v2/comment/" + episodeMatch.id + "?format=xml";
         LOG.i("echo-danmaku builtin load title: " + safeLog(title)
                 + ", request episode: " + safeLog(episode)
                 + ", matched episode: " + safeLog(episodeMatch.title)
@@ -493,7 +522,7 @@ public class DanmakuApi {
                 if (!isCurrentSearch(seq)) return;
                 try {
                     String body = response.body() == null ? "" : response.body().string();
-                    final String xml = commentJsonToXml(body);
+                    final String xml = body != null && body.contains("<d") ? body : commentJsonToXml(body);
                     if (TextUtils.isEmpty(xml) || !isCurrentSearch(seq)) {
                         notifyNotFound(callback, seq);
                         return;

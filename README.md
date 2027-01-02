@@ -48,7 +48,7 @@ Android 8.0+ · ARM64 · Kotlin / Jetpack Compose · [AGPL-3.0](LICENSE)
 
 ## 开发
 
-本仓库是影视车手机版源码。正式版经 GitHub Actions 云端编译，产物见 [Releases](https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases)。当前正式版 1.8.2。
+本仓库是影视车手机版源码。正式版经 GitHub Actions 云端编译，产物见 [Releases](https://github.com/zhaozhang568-dotcom/yingshiche-mobile/releases)。当前正式版 1.8.3。
 
 ## 许可
 

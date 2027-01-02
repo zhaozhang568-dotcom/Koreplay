@@ -40,7 +40,7 @@ public class DanmakuApi {
     private static final Handler handler = new Handler(Looper.getMainLooper());
     private static final AtomicInteger searchSeq = new AtomicInteger();
     private static final long LOCAL_TIMEOUT = TimeUnit.SECONDS.toMillis(3);
-    private static final long LOCAL_UNAVAILABLE_TTL = TimeUnit.MINUTES.toMillis(5);
+    private static final long LOCAL_UNAVAILABLE_TTL = TimeUnit.SECONDS.toMillis(30);
     /** 本会话内连不上的本地地址及标记时间，避免每集反复等它超时。 */
     private static final ConcurrentHashMap<String, Long> localUnavailableAt = new ConcurrentHashMap<>();
 
@@ -363,8 +363,22 @@ public class DanmakuApi {
             public void onResponse(@NonNull Call call, @NonNull Response response) {
                 if (!isCurrentSearch(seq)) return;
                 try {
+                    if (!response.isSuccessful()) {
+                        // 限流/服务端错误：退避重试，别把错误页当空结果放弃自动匹配
+                        if ((response.code() == 429 || response.code() >= 500) && retry < BUILTIN_MAX_RETRY) {
+                            handler.postDelayed(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (isCurrentSearch(seq)) searchBuiltin(apiUrl, name, episode, callback, retry + 1, seq, queryMode);
+                                }
+                            }, 1500L * (retry + 1));
+                        } else {
+                            searchBuiltinAnime(baseUrl, simpleName, simpleEpisode, callback, seq, true);
+                        }
+                        return;
+                    }
                     String body = response.body() == null ? "" : response.body().string();
-                    EpisodeMatch episodeMatch = findEpisodeFromSearchEpisodes(body, simpleEpisode);
+                    EpisodeMatch episodeMatch = findEpisodeFromSearchEpisodes(body, simpleName, simpleEpisode);
                     if (episodeMatch != null && !TextUtils.isEmpty(episodeMatch.id)) {
                         loadBuiltinComment(baseUrl, simpleName, simpleEpisode, episodeMatch, callback, seq);
                         return;
@@ -411,7 +425,7 @@ public class DanmakuApi {
                 if (!isCurrentSearch(seq)) return;
                 try {
                     String body = response.body() == null ? "" : response.body().string();
-                    String animeId = findAnimeId(body);
+                    String animeId = findAnimeId(body, name);
                     if (TextUtils.isEmpty(animeId)) {
                         if (notifyOnEmpty) notifyNotFound(callback, seq);
                         return;
@@ -526,9 +540,9 @@ public class DanmakuApi {
 
     /**
      * 弹幕降级链（播放自动匹配与手动搜索一致）：
-     * 1) 壳子弹幕框（danmaku_shell_base）填的地址，不预置、没填就是空；
-     * 2) 接口自带弹幕地址（ApiConfig.getDanmaku()）；
-     * 3) 下方 LogVar 列表第一个。
+     * 1) 下方 LogVar 列表第一个（实测秒加载，优先走 LogVar 通道）；
+     * 2) 壳子弹幕框（danmaku_shell_base）填的地址，不预置、没填就是空；
+     * 3) 接口自带弹幕地址（ApiConfig.getDanmaku()）。
      * 前一处连不上/超时/空结果依次试下一处。
      */
     private static String getApiUrl() {
@@ -538,9 +552,9 @@ public class DanmakuApi {
 
     private static List<String> candidateApiUrls() {
         List<String> candidates = new ArrayList<>();
+        addCandidate(candidates, listFirstApiUrl());
         addCandidate(candidates, shellApiUrl());
         addCandidate(candidates, ApiConfig.get().getDanmaku());
-        addCandidate(candidates, listFirstApiUrl());
         // 本会话刚连不上的本地地址先跳过，避免每集反复等超时；全被跳过时仍保留原链试一次
         List<String> available = new ArrayList<>();
         for (String candidate : candidates) {
@@ -651,26 +665,54 @@ public class DanmakuApi {
         return -1;
     }
 
-    private static String findAnimeId(String body) throws Exception {
+    private static String findAnimeId(String body, String name) throws Exception {
         JSONObject object = new JSONObject(body);
         JSONArray array = object.optJSONArray("animes");
         if (array == null) array = object.optJSONArray("anime");
         if (array == null) array = object.optJSONArray("data");
         if (array == null || array.length() <= 0) return "";
-        JSONObject item = array.optJSONObject(0);
-        if (item == null) return "";
-        String id = item.optString("animeId", "");
-        if (TextUtils.isEmpty(id)) id = item.optString("id", "");
+        JSONObject best = null;
+        int bestScore = -1;
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject item = array.optJSONObject(i);
+            if (item == null) continue;
+            int score = titleScore(name, firstString(item, "animeTitle", "title", "name"));
+            if (score > bestScore) { bestScore = score; best = item; }
+        }
+        if (best == null) return "";
+        String id = best.optString("animeId", "");
+        if (TextUtils.isEmpty(id)) id = best.optString("id", "");
         return id;
     }
 
-    private static EpisodeMatch findEpisode(String body, String episode) throws Exception {
-        return findEpisode(body, episode, true);
+    /** 标题归一后打分：完全一致最高，互为包含次之，避免自动匹配拿搜索第一个结果乱配。 */
+    private static int titleScore(String wanted, String candidate) {
+        String a = normalizeTitle(wanted);
+        String b = normalizeTitle(candidate);
+        if (a.isEmpty() || b.isEmpty()) return 0;
+        if (a.equals(b)) return 100;
+        if (b.startsWith(a) || a.startsWith(b)) return 80;
+        if (b.contains(a) || a.contains(b)) return 60;
+        int common = 0;
+        for (int i = 0; i < a.length(); i++) if (b.indexOf(a.charAt(i)) >= 0) common++;
+        return common * 40 / Math.max(a.length(), 1);
     }
 
-    private static EpisodeMatch findEpisode(String body, String episode, boolean allowMovieFallback) throws Exception {
+    private static String normalizeTitle(String text) {
+        if (text == null) return "";
+        return text.replaceAll("【[^】]*】", "")
+                .replaceAll("\\[[^\\]]*\\]", "")
+                .replaceAll("[\\s·・:：\\-—_《》<>"'“”‘’()（）]", "")
+                .toLowerCase();
+    }
+
+    private static EpisodeMatch findEpisode(String body, String episode) throws Exception {
+        return findEpisode(body, "", episode, true);
+    }
+
+    private static EpisodeMatch findEpisode(String body, String name, String episode, boolean allowMovieFallback) throws Exception {
         JSONObject object = new JSONObject(body);
-        EpisodeList episodeList = findEpisodeList(object);
+        EpisodeList episodeList = findEpisodeList(object, name);
         JSONArray episodes = episodeList == null ? null : episodeList.episodes;
         if (episodes == null || episodes.length() <= 0) return null;
         int targetNumber = extractNumber(episode);
@@ -697,8 +739,8 @@ public class DanmakuApi {
         return null;
     }
 
-    private static EpisodeMatch findEpisodeFromSearchEpisodes(String body, String episode) throws Exception {
-        EpisodeMatch match = findEpisode(body, episode, false);
+    private static EpisodeMatch findEpisodeFromSearchEpisodes(String body, String name, String episode) throws Exception {
+        EpisodeMatch match = findEpisode(body, name, episode, false);
         if (match != null) return match;
         EpisodeMatch movieFallback = findMovieFallback(new JSONObject(body), episode);
         if (movieFallback != null) {
@@ -713,6 +755,10 @@ public class DanmakuApi {
     }
 
     private static EpisodeList findEpisodeList(JSONObject object) {
+        return findEpisodeList(object, "");
+    }
+
+    private static EpisodeList findEpisodeList(JSONObject object, String name) {
         JSONArray array = object.optJSONArray("episodes");
         if (array != null) return new EpisodeList(array, isMovieType(object));
         JSONObject bangumi = object.optJSONObject("bangumi");
@@ -724,12 +770,17 @@ public class DanmakuApi {
         if (animes == null) animes = object.optJSONArray("anime");
         if (animes == null) animes = object.optJSONArray("data");
         if (animes != null) {
+            JSONObject best = null;
+            int bestScore = -1;
             for (int i = 0; i < animes.length(); i++) {
                 JSONObject item = animes.optJSONObject(i);
                 if (item == null) continue;
                 array = item.optJSONArray("episodes");
-                if (array != null && array.length() > 0) return new EpisodeList(array, isMovieType(item));
+                if (array == null || array.length() == 0) continue;
+                int score = titleScore(name, firstString(item, "animeTitle", "title", "name"));
+                if (score > bestScore) { bestScore = score; best = item; }
             }
+            if (best != null) return new EpisodeList(best.optJSONArray("episodes"), isMovieType(best));
         }
         return null;
     }

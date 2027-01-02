@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhoneIphone
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -235,7 +236,8 @@ fun InternalLoginGate(content: @Composable () -> Unit) {
         (if (saved != null && !expiredOnLaunch) LoginState.Authed else LoginState.Form) to
             if (expiredOnLaunch) "测试账号试用已结束，请使用正式账号登录" else null
     }
-    var trialError by remember { mutableStateOf(initial.second) }
+    var trialError by remember { mutableStateOf<String?>(null) }
+    var showTrialEndedDialog by remember { mutableStateOf(initial.second != null) }
     var trialRemainingMs by remember { mutableStateOf<Long?>(null) }
     var state by remember { mutableStateOf(initial.first) }
 
@@ -251,7 +253,8 @@ fun InternalLoginGate(content: @Composable () -> Unit) {
             if (status.expired) {
                 trialRemainingMs = null
                 InternalAuth.clear()
-                trialError = "测试账号试用已结束，请使用正式账号登录"
+                trialError = null
+                showTrialEndedDialog = true
                 state = LoginState.Form
                 break
             }
@@ -289,12 +292,24 @@ fun InternalLoginGate(content: @Composable () -> Unit) {
             onSubmit = { user, pass, imei, done ->
                 // 首次登录 ysccs 在这里开始 1 小时计时；同设备已过期直接拦下，不重置。
                 if (InternalAuth.trialStatus(context, user).expired) {
-                    done("测试账号试用已结束，请使用正式账号登录")
+                    showTrialEndedDialog = true
+                    done("")
                 } else {
                     trialError = null
                     InternalAuth.save(user, pass, imei)
                     state = LoginState.Authed
                 }
+            },
+        )
+    }
+
+    if (showTrialEndedDialog) {
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text("提示") },
+            text = { Text("试用已结束请开通正式账号") },
+            confirmButton = {
+                TextButton(onClick = { showTrialEndedDialog = false }) { Text("重新登录") }
             },
         )
     }
@@ -472,7 +487,7 @@ private fun LoginForm(
                             error = null
                             onSubmit(user.trim(), pass, imei) { fail ->
                                 busy = false
-                                error = fail
+                                error = fail.ifBlank { null }
                             }
                         }
                     }

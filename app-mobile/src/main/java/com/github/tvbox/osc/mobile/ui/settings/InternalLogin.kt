@@ -1,5 +1,7 @@
 package com.github.tvbox.osc.mobile.ui.settings
 
+import android.content.Context
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -63,6 +66,17 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import kotlinx.coroutines.delay
 
+/** 测试账号试用规则：只认账号，不认密码/imei，换密码或 imei 都不能重置试用。 */
+internal object TrialAccountPolicy {
+    const val ACCOUNT = "ysccs"
+    const val DURATION_MS = 60L * 60L * 1000L
+
+    fun isTrialAccount(user: String): Boolean = user.trim().equals(ACCOUNT, ignoreCase = true)
+
+    fun remainingMs(firstSeenMs: Long, nowMs: Long): Long =
+        (DURATION_MS - (nowMs - firstSeenMs).coerceAtLeast(0L)).coerceAtLeast(0L)
+}
+
 /** 内部专用登录：填账号即进，保存后生成登录链接，并在接口配置里生成「影视车」接口设为当前使用，不做服务器校验。 */
 object InternalAuth {
     private const val KEY_USER = "internalLoginUser"
@@ -71,8 +85,55 @@ object InternalAuth {
     private const val KEY_OK = "internalLoginOk"
     private const val KEY_URL = "internalLoginUrl"
     private const val API_NAME = "影视车"
+    private const val KEY_TRIAL_FIRST_PREFIX = "internalTrialFirst_"
+    private const val KEY_TRIAL_SEEN_PREFIX = "internalTrialSeen_"
+    private const val KEY_TRIAL_DEVICE_FALLBACK = "internalTrialDeviceFallback"
 
     data class Saved(val user: String, val pass: String, val imei: String)
+
+    data class TrialStatus(val isTrial: Boolean, val remainingMs: Long) {
+        val expired: Boolean get() = isTrial && remainingMs <= 0L
+    }
+
+    /**
+     * 查询（首次则开始）测试账号在本机的试用计时。
+     * 首次判定只看「账号 + 设备号」：同设备反复登录、退出、换密码/imei 都不重置；
+     * 换一台新设备没有记录，才重新计时。其他账号直接返回非试用，不受影响。
+     */
+    fun trialStatus(context: Context, user: String = savedUser()): TrialStatus {
+        if (!TrialAccountPolicy.isTrialAccount(user)) {
+            return TrialStatus(isTrial = false, remainingMs = Long.MAX_VALUE)
+        }
+        val recordId = md5(TrialAccountPolicy.ACCOUNT + "|" + deviceId(context))
+        val firstKey = KEY_TRIAL_FIRST_PREFIX + recordId
+        val seenKey = KEY_TRIAL_SEEN_PREFIX + recordId
+        // 记住见过的最晚时间，往回调系统时钟也不能把试用续回去。
+        val effectiveNow = maxOf(System.currentTimeMillis(), Hawk.get(seenKey, 0L))
+        Hawk.put(seenKey, effectiveNow)
+        var firstSeen = Hawk.get(firstKey, 0L)
+        if (firstSeen <= 0L) {
+            firstSeen = effectiveNow
+            Hawk.put(firstKey, firstSeen)
+        }
+        return TrialStatus(
+            isTrial = true,
+            remainingMs = TrialAccountPolicy.remainingMs(firstSeen, effectiveNow),
+        )
+    }
+
+    private fun deviceId(context: Context): String {
+        val androidId = runCatching {
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+        }.getOrNull()?.trim().orEmpty()
+        if (androidId.isNotBlank()) return androidId
+        // 极少数拿不到设备号的机器用本机生成的标识兜底，仍按本机一份记录走。
+        var fallback = Hawk.get<String>(KEY_TRIAL_DEVICE_FALLBACK, "").orEmpty()
+        if (fallback.isBlank()) {
+            fallback = java.util.UUID.randomUUID().toString()
+            Hawk.put(KEY_TRIAL_DEVICE_FALLBACK, fallback)
+        }
+        return fallback
+    }
 
     fun saved(): Saved? {
         if (!Hawk.get(KEY_OK, false)) return null
@@ -150,6 +211,7 @@ object InternalAuth {
     }
 
     fun clear() {
+        // 只清登录态；测试账号的试用记录故意保留，退出再登不能重置 1 小时。
         Hawk.delete(KEY_USER)
         Hawk.delete(KEY_PASS)
         Hawk.delete(KEY_IMEI)
@@ -165,16 +227,74 @@ private enum class LoginState { Form, Authed }
 
 @Composable
 fun InternalLoginGate(content: @Composable () -> Unit) {
-    var state by remember {
-        mutableStateOf(if (InternalAuth.saved() != null) LoginState.Authed else LoginState.Form)
+    val context = LocalContext.current
+    val initial = remember {
+        val saved = InternalAuth.saved()
+        val expiredOnLaunch = saved != null && InternalAuth.trialStatus(context, saved.user).expired
+        if (expiredOnLaunch) InternalAuth.clear()
+        (if (saved != null && !expiredOnLaunch) LoginState.Authed else LoginState.Form) to
+            if (expiredOnLaunch) "测试账号试用已结束，请使用正式账号登录" else null
     }
+    var trialError by remember { mutableStateOf(initial.second) }
+    var trialRemainingMs by remember { mutableStateOf<Long?>(null) }
+    var state by remember { mutableStateOf(initial.first) }
+
+    // 测试账号登录期间每秒核对倒计时，到点立即踢回登录；正式账号不查、不显示。
+    LaunchedEffect(state) {
+        if (state != LoginState.Authed) return@LaunchedEffect
+        while (true) {
+            val status = InternalAuth.trialStatus(context)
+            if (!status.isTrial) {
+                trialRemainingMs = null
+                break
+            }
+            if (status.expired) {
+                trialRemainingMs = null
+                InternalAuth.clear()
+                trialError = "测试账号试用已结束，请使用正式账号登录"
+                state = LoginState.Form
+                break
+            }
+            trialRemainingMs = status.remainingMs
+            delay(1000)
+        }
+    }
+
     when (state) {
-        LoginState.Authed -> content()
+        LoginState.Authed -> Box(Modifier.fillMaxSize()) {
+            content()
+            trialRemainingMs?.let { remaining ->
+                val totalSeconds = (remaining + 999L) / 1000L
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(CinemaCard.copy(alpha = 0.88f))
+                        .border(1.dp, CinemaLine, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        "测试账号试用剩余 %02d:%02d".format(totalSeconds / 60, totalSeconds % 60),
+                        color = CinemaGold,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
         LoginState.Form -> LoginForm(
-            initialError = null,
-            onSubmit = { user, pass, imei, _ ->
-                InternalAuth.save(user, pass, imei)
-                state = LoginState.Authed
+            initialError = trialError,
+            onSubmit = { user, pass, imei, done ->
+                // 首次登录 ysccs 在这里开始 1 小时计时；同设备已过期直接拦下，不重置。
+                if (InternalAuth.trialStatus(context, user).expired) {
+                    done("测试账号试用已结束，请使用正式账号登录")
+                } else {
+                    trialError = null
+                    InternalAuth.save(user, pass, imei)
+                    state = LoginState.Authed
+                }
             },
         )
     }

@@ -253,12 +253,12 @@ fun DailySplashOverlay(progress: Float, onSkip: () -> Unit) {
                 }
             }
         }
-        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 148.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 176.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("好片开场", color = Color.White.copy(alpha = enter), fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Text("即刻启程 · 精彩相伴", color = Color.White.copy(alpha = 0.85f * enter), fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
         }
         // 机器人默认原形象右下角探头（平时不加配饰、不改形象）
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 110.dp).size(104.dp)) {
+        Box(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 138.dp).size(104.dp)) {
             AiMascot(Modifier.fillMaxSize(), waving = true)
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 28.dp, end = 28.dp, bottom = 78.dp)) {
@@ -432,12 +432,12 @@ fun FestivalSplashOverlay(theme: FestivalTheme, progress: Float, onSkip: () -> U
                 }
             }
         }
-        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 148.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 176.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(theme.greeting, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
             Text(theme.subtitle, color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
         }
         // 机器人原形象右下角探头 + 节日配饰牌
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 110.dp).size(104.dp)) {
+        Box(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 138.dp).size(104.dp)) {
             AiMascot(Modifier.fillMaxSize(), waving = true)
             FestivalRobotAccessory(theme)
             Box(

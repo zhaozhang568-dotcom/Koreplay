@@ -38,9 +38,6 @@ import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -337,7 +334,7 @@ return emptyList()
 /**
 * 盲盒双页：第一页盲盒电影（TMDB 热门+首页推荐海报墙倾斜漂移、HOT 排名卡片、
 * 点海报进详情/搜索、加速随机停一部），第二页盲盒音乐（热门封面墙同款卡片、
-* 随机开歌、点封面切歌、上一首/下一首按钮切歌）。
+* 随机开歌、点封面直接播放）。
 * 切页只点顶部切换，墙面不做滑动切页/切歌，防误触。
 * 入口在推荐页顶部（推荐/电影盲盒/音乐盲盒），底栏不再单独占入口；
 * 每日开启次数有限，顶部小卡显示今日剩余。
@@ -540,10 +537,6 @@ var next = Random.nextInt(songs.size)
 if (songs.size > 1) while (next == musicIndex) next = Random.nextInt(songs.size)
 playSongAt(next)
 }
-fun switchMusic(delta: Int) {
-if (songs.isEmpty()) return
-playSongAt(Math.floorMod((if (musicIndex < 0) 0 else musicIndex) + delta, songs.size))
-}
 
 Column(
 Modifier.fillMaxSize().background(Bg)
@@ -655,18 +648,6 @@ modifier = Modifier.align(Alignment.Center),
 )
 }
 }
-Spacer(Modifier.height(14.dp))
-Button(
-onClick =::openMovie,
-enabled =!spinning && remaining > 0,
-modifier = Modifier.fillMaxWidth().height(54.dp),
-shape = RoundedCornerShape(50),
-colors = BlindBoxButtonColors,
-) {
-Icon(Icons.Rounded.Movie, null)
-Spacer(Modifier.width(8.dp))
-Text(if (spinning) "转动中…" else "开盲盒电影", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-}
 }
 } else {
 Column(Modifier.fillMaxSize()) {
@@ -696,7 +677,7 @@ Text(currentSong.name, color = TextMain, fontSize = 16.sp, fontWeight = FontWeig
 maxLines = 1, overflow = TextOverflow.Ellipsis)
 Text(currentSong.singer, color = TextSub, fontSize = 12.sp,
 maxLines = 1, overflow = TextOverflow.Ellipsis)
-Text("点封面再开一首 · 用下方按钮切歌", color = TextSub, fontSize = 11.sp)
+Text("点封面再开一首", color = TextSub, fontSize = 11.sp)
 }
 } else if (songs.isEmpty()) {
 EmptyWall(
@@ -709,47 +690,6 @@ loading = songsLoading,
 onRetry = { reloadTick++},
 modifier = Modifier.align(Alignment.Center),
 )
-}
-}
-Spacer(Modifier.height(14.dp))
-Row(
-Modifier.fillMaxWidth(),
-horizontalArrangement = Arrangement.spacedBy(10.dp),
-verticalAlignment = Alignment.CenterVertically,
-) {
-Button(
-onClick = { switchMusic(-1)}, enabled = songs.isNotEmpty(),
-shape = CircleShape, modifier = Modifier.size(54.dp), colors = BlindBoxButtonColors,
-) { Icon(Icons.Rounded.SkipPrevious, "上一首")}
-Button(
-onClick = { if (musicIndex < 0) openMusic() else Player.toggle()},
-enabled = songs.isNotEmpty() && remaining > 0 || musicIndex >= 0,
-modifier = Modifier.weight(1f).height(54.dp),
-shape = RoundedCornerShape(50),
-colors = BlindBoxButtonColors,
-) {
-Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
-Spacer(Modifier.width(8.dp))
-Text(
-when {
-musicIndex < 0 -> "开盲盒音乐"
-Player.playing -> "暂停"
-else -> "继续播放"
-},
-fontSize = 16.sp, fontWeight = FontWeight.Bold,
-)
-}
-Button(
-onClick = { switchMusic(1)}, enabled = songs.isNotEmpty(),
-shape = CircleShape, modifier = Modifier.size(54.dp), colors = BlindBoxButtonColors,
-) { Icon(Icons.Rounded.SkipNext, "下一首")}
-}
-if (musicIndex < 0) {
-Spacer(Modifier.height(8.dp))
-Row(verticalAlignment = Alignment.CenterVertically) {
-Icon(Icons.Rounded.MusicNote, null, tint = TextSub, modifier = Modifier.size(16.dp))
-Spacer(Modifier.width(6.dp))
-Text("随机开一首，停下点封面直接播放，上一首/下一首按钮切换", color = TextSub, fontSize = 12.sp)
 }
 }
 }

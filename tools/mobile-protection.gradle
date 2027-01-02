@@ -285,6 +285,9 @@ abstract class SealMobileApk extends DefaultTask {
         // 内置DIY主题留宿主assets：TV上插件资源包挂载(addAssetPath)可能失败/时序晚，
         // 主题在UI插件里时TV列表读到空(全部0)，留宿主两端直接列出。
         if (path.startsWith('assets/home_themes/')) return 'host'
+        // 节日启动图/纯背景留宿主assets：预览与背景都用宿主 context.assets 直接读图，
+        // 封进UI插件包时宿主读不到、预览回退旧Canvas版（小年旧图），留宿主直接读。
+        if (path.startsWith('assets/festival_splash/') || path.startsWith('assets/festival_bg/')) return 'host'
         if (path.startsWith('assets/chaquopy/') || path ==~ /lib\/[^\/]+\/.*(python|chaquopy).*\.so/) return 'python'
         if (path.startsWith('assets/nodejs/') || path ==~ /lib\/[^\/]+\/libnode(\.so|_bridge\.so|_runner\.so|_project_bridge\.so)/) return 'node'
         if (path.startsWith('assets/js/')) return 'quickjs'

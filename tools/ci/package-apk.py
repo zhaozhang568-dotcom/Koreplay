@@ -84,7 +84,7 @@ def verify_apk_contents(apk, flavor):
         clear_app_assets = [
             name for name in files
             if name.startswith("assets/")
-            and not name.startswith(("assets/dexopt/", "assets/licenses/", "assets/koreplay/"))
+            and not name.startswith(("assets/dexopt/", "assets/licenses/", "assets/koreplay/", "assets/home_themes/", "assets/festival_splash/", "assets/festival_bg/"))
         ]
         if clear_app_assets:
             raise SystemExit("Application assets leaked outside encrypted capability packs: " + ", ".join(sorted(clear_app_assets)))
